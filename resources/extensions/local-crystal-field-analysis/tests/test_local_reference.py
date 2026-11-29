@@ -73,4 +73,36 @@ class ReferenceTests(unittest.TestCase):
     def test_spinor_reference_only_transforms_spatial_frame(self):
         atoms='\n'.join(a.specie.symbol+' '+' '.join(map(str,a.frac_coords)) for a in self.structure);win(self.win,'Fe:d',atoms,10,True);write_hr(self.hr,np.kron(self.h,np.eye(2)))
         r=analyze_files(self.hr,self.win,options=self.options())['reports'][0];self.assertEqual(len(r['coordination_candidate']['metrics']['eigenvalues_ev']),10);self.assertNotIn('cubic_partition',r['coordination_candidate']['metrics'])
+    def test_pdos_reference_keeps_global_spectra_and_atoms_in_the_view(self):
+        from pdos_core import attach_local_reference, SHELLS
+        from presentation import render
+
+        spectra=[[float(i),float(i+1)] for i in range(5)]
+        shell={'l':2,'labels':SHELLS[2],'spins':[{'label':'↑','density':spectra}]}
+        model={'source':{'name':'DOS'},'energy_ev':[-1.,1.],'warnings':[],
+               'atoms':[{'atom':1,'element':'Fe','shells':[copy.deepcopy(shell)]},
+                        {'atom':2,'element':'O','shells':[copy.deepcopy(shell)]}]}
+        attach_local_reference(model,self.inputs/'POSCAR',self.options())
+        atom=model['atoms'][0]
+        self.assertEqual([a['atom'] for a in model['atoms']],[1,2])
+        self.assertEqual(atom['occupation_reference'],self.ref['sites'][0]['occupation_reference'])
+        self.assertEqual(atom['shells'],[shell])
+        self.assertEqual([p[0] for p in atom['reference_label_pairs']],SHELLS[2])
+        self.assertNotIn('reference_label_pairs',model['atoms'][1])
+        # Old frozen outputs may still contain the now retired derived-view fields.
+        atom['pdos_mapping']=[{'local':'dyz','global':['dx2-y2']}]
+        atom['shells'][0]['local_series']=[{'label':'dyz','weights':[0,0,0,0,1]}]
+        out=self.root/'view'
+        (self.root/'pdos.json').write_text(json.dumps({'mode':'pdos','models':[model]}))
+        render({'source_dir':str(self.root),'output_dir':str(out)})
+        view_atom=json.loads((out/'data.json').read_text())['models'][0]['atoms'][0]
+        self.assertNotIn('pdos_mapping',view_atom)
+        self.assertEqual(view_atom['reference_labels'],atom['reference_labels'])
+        self.assertEqual([s['labels'] for s in view_atom['shells']],[SHELLS[2]])
+        chunk=view_atom['shells'][0]['chunks'][0]
+        self.assertEqual(json.loads((out/chunk['path']).read_text())['parts'][chunk['key']]['density'],[spectra])
+    def test_occupation_reuses_axes_and_reads_its_own_matrices(self):
+        result=analyze_occupation(self.inputs/'POSCAR',self.inputs/'OUTCAR',self.options())
+        self.assertEqual(result['atoms'][0]['geometry']['axes'],self.ref['sites'][0]['geometry']['axes'])
+        self.assertEqual(result['atoms'][0]['spins'],self.model['atoms'][0]['spins'])
 if __name__=='__main__':unittest.main()

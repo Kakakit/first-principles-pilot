@@ -25,3 +25,5 @@ CLI 用法：`python scripts/cli.py check --request /absolute/request.json`，`r
 ### 可选本机结果展示
 
 支持在 presentation 声明 `location: "local"` 和 `inputs: [{path: "elements.csv"}]`。宿主只复制已回传的小文件，以本地扩展 Python 调用独立 render；缺失或超限给出错误，不自动连接服务器。缺省 source 保持旧行为。展示包、解释器及输入副本单独记录，原分析冻结配置不变。常用/高级分区可通过 ui_schema 的 ui:groups 声明，详见通用协议。
+
+开发新包时，按[运行前检查开发规范](../../docs/extensions-b/PROTOCOL.md#所有工作台后处理扩展的运行前检查)声明通用条件、选择内容探针并验证反例。

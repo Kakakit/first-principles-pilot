@@ -346,13 +346,13 @@
     {
       "id": "lcalcpol-polarization-analysis",
       "name": "形式极化与双结果比较",
-      "version": "2.2.0",
+      "version": "2.2.2",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/lcalcpol-polarization-analysis",
-      "package": "extensions/packages/lcalcpol-polarization-analysis-2.2.0.zip",
-      "sha256": "80842bd8cb985ca9950df2a75cea0a9561ad586252b816ec3b0d8eb861e96cc6",
-      "size_bytes": 33375,
+      "package": "extensions/packages/lcalcpol-polarization-analysis-2.2.2.zip",
+      "sha256": "aef1151ffa68fe018605f75bb9fcf02e5d9d3f256d59f4027ba176acfaae494e",
+      "size_bytes": 36192,
       "files": [
         {
           "path": "POLARIZATION_QUANTUM_SUBTRACTION_MATH.md",
@@ -360,7 +360,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "7acf8b9906afc57414e980532304b601ed2ebba0c3a9b85a480f1c681e79fcc3"
+          "sha256": "b0c6750cd134ddc70c5ebb098088be1340ef03fe1a4cf137e3650af334a33817"
         },
         {
           "path": "extension.json",
@@ -368,7 +368,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "7a92560a51cec9e1a1b28893224e9e148df91cb7b5add7b1c4d69afa85de2bcc"
+          "sha256": "f1138acd05a024d3b147256b099480a7f235922e75bc39c5cd942301c41ab642"
         },
         {
           "path": "extension.sdk.json",
@@ -379,12 +379,20 @@
           "sha256": "b8ced0e6c18ada17630003ea7e130064449d8a705bde2e73376b0e8a12b83578"
         },
         {
+          "path": "preflight.json",
+          "sha256": "f8ee2c41b57f6ead1299b572fffaca6d8be8b235d10316bd9f085bebe716f1e0"
+        },
+        {
           "path": "scripts/calc_lcalcpol.py",
           "sha256": "9ad91daf4aa6be5b746adca19f6c72363fbefcc925d9b60a8ae6d7f7e64a9156"
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "08a9b68c18d02571b3fe270eed6b936afbf11da9e4d9beca7013d9ebeb7bac0d"
+          "sha256": "c6791be7f5c7e5240cca9e28c32bd855457cc55de036c819fc30dcf024356beb"
+        },
+        {
+          "path": "scripts/preflight.py",
+          "sha256": "c9f8bfcdc97e27e73c36d5b4558382c55a084bd5d21a6b4fb9938882f6124dac"
         },
         {
           "path": "scripts/presentation.py",
@@ -392,7 +400,11 @@
         },
         {
           "path": "scripts/protocol_cli.py",
-          "sha256": "e0bff0c179fbfc98bc632c5707718d263dd6006d6e5f56c557f4c6b654abc826"
+          "sha256": "2683d99571a0bc54c16508aea41e04383c7ea193dcfea3a24781ebb198c9ea2c"
+        },
+        {
+          "path": "scripts/runtime_v1.py",
+          "sha256": "48fc175b7c3720d3dc8925f27b72d003fd65d7c0ba707f7977680f6f5c6b0f8d"
         },
         {
           "path": "tests/fixtures/OUTCAR",
@@ -405,6 +417,10 @@
         {
           "path": "tests/test_calc_lcalcpol.py",
           "sha256": "d4c336c81bd92aa91b45c501d71dea320926d9f32e794a8db0d4d6363f9fcac9"
+        },
+        {
+          "path": "tests/test_preflight.py",
+          "sha256": "7562a135ebea95a421d9a1245063480b4e784b473bbc0f399ba334b90f5f8439"
         },
         {
           "path": "viewer/main.js",
@@ -423,13 +439,13 @@
     {
       "id": "local-crystal-field-analysis",
       "name": "轨道占据、能级与劈裂分析",
-      "version": "2.4.3",
+      "version": "2.5.6",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/local-crystal-field-analysis",
-      "package": "extensions/packages/local-crystal-field-analysis-2.4.3.zip",
-      "sha256": "67a472e7684e5b869877a3a6a941cbed48ea51a24246f71e139798e54414cf39",
-      "size_bytes": 106039,
+      "package": "extensions/packages/local-crystal-field-analysis-2.5.6.zip",
+      "sha256": "7822d5aa150794810af8f50a6b4959e805888ff7297b6df4c4f77904eec3749b",
+      "size_bytes": 111011,
       "files": [
         {
           "path": "ALGORITHM_REVIEW.md",
@@ -437,7 +453,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "61502016a46d1254c0a7c4e142d5e0442c5ae7bf17fa5b346c2db3a69609016d"
+          "sha256": "d90095f5cad8389653b7e0d4f5133bde20ff58ab80d28803b803ad706a51c0c8"
         },
         {
           "path": "extension.json",
@@ -445,7 +461,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "a324c0e4b612c7242da202a0940ebe122a118b966640e708944cc7ab2d71c048"
+          "sha256": "fb7e899b65aa3f450f061c25dd122356575e3793d85fbc6403d9a5c60189e605"
         },
         {
           "path": "fixtures/pdos/DOSCAR",
@@ -476,12 +492,16 @@
           "sha256": "1f695156c87a84f57d35c08b8abb65134d8dc5b16f137533eace936a7cb8d5c5"
         },
         {
+          "path": "preflight.json",
+          "sha256": "db831da5b07737e6d2333a47d161dcbdeb25d16e5a02396b222cbc7c065ff2e1"
+        },
+        {
           "path": "scripts/calc_local_crystal_field.py",
           "sha256": "7a68d8e6f1a3c24751fdfd80c87de9850a5ab4469c1d92048b8852b7f48c9409"
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "7f28975652dde7ee55d4a12f0f216eca8b9584b033907973a6fd8a88a45469b4"
+          "sha256": "4c578ed3dd7b42b9072ada3ab877cc0a68889b6f0ef1b5a92e63f0ab7b5affff"
         },
         {
           "path": "scripts/compare_dense_coarse.py",
@@ -493,7 +513,7 @@
         },
         {
           "path": "scripts/occupation_core.py",
-          "sha256": "f1054d54dcda411c4ca18369928fa7f3b4ec7a081e0bd659be4bd6aaf0201507"
+          "sha256": "3334143838cfd2f94514f36e92e02928859cb61b253c38bd9c76bf2d678cff46"
         },
         {
           "path": "scripts/onsite_core.py",
@@ -501,19 +521,27 @@
         },
         {
           "path": "scripts/pdos_core.py",
-          "sha256": "ec7848cd7f7dc6dd0817554b075dccedf5ba2b28623e7525b2fd6a100eb13ecf"
+          "sha256": "ff66a9d41a3ed6ad05912bc1bef33c4ba4c20ab2abcc6fdd1aca957f244c959a"
         },
         {
           "path": "scripts/polyhedron_types.py",
           "sha256": "a0465e740875670a732fd82d384efafcfce0c056883d04ed1cfd41909b44f7d4"
         },
         {
+          "path": "scripts/preflight.py",
+          "sha256": "cee2addd8e10063b390a4e92f49d21e002d1ca0e9ac1b4ceb386e43b6f20f240"
+        },
+        {
           "path": "scripts/presentation.py",
-          "sha256": "7750b51a55483de6eed01bb692a1e807ec3960f75fc19105b2b36582cca2843b"
+          "sha256": "652c9b244ca2e0267f79b9f9262f97ad99b8a4a7c18c654da5effc5a624304b3"
         },
         {
           "path": "scripts/protocol_cli.py",
-          "sha256": "e0bff0c179fbfc98bc632c5707718d263dd6006d6e5f56c557f4c6b654abc826"
+          "sha256": "2683d99571a0bc54c16508aea41e04383c7ea193dcfea3a24781ebb198c9ea2c"
+        },
+        {
+          "path": "scripts/runtime_v1.py",
+          "sha256": "48fc175b7c3720d3dc8925f27b72d003fd65d7c0ba707f7977680f6f5c6b0f8d"
         },
         {
           "path": "scripts/wf_identity.py",
@@ -533,7 +561,7 @@
         },
         {
           "path": "tests/test_local_reference.py",
-          "sha256": "3313ad6590d19de2929b2e62b4f43dc26679a12a5e42f443ad85b18985081646"
+          "sha256": "9f30628603157dbedad3459a2f6f2d334b41f3e63b9b8b62bb39e6d07989e5a8"
         },
         {
           "path": "tests/test_occupation_core.py",
@@ -545,7 +573,7 @@
         },
         {
           "path": "tests/test_pdos_core.py",
-          "sha256": "edeab509ed1d9d78c1bef9ad9200db94b7abbb91160a2b641976f4e0af5031f6"
+          "sha256": "38f330b6d2c869ea2c97bd022dfc630def57dbbcc88567f7f1385a63505d150e"
         },
         {
           "path": "tests/test_wf_identity.py",
@@ -553,7 +581,7 @@
         },
         {
           "path": "viewer/main.js",
-          "sha256": "6fc94f42130ff782341b5d2ff71c29d115378a9e2d134f8edf270888b8260203"
+          "sha256": "29f9f6f3c612e1f71a23c202e033fd97617ddbc846cd14f33d8dc80e5c8c2ec9"
         },
         {
           "path": "viewer/math.mjs",
@@ -561,7 +589,7 @@
         },
         {
           "path": "viewer/occupation-main.js",
-          "sha256": "568c3e88f6038015ddda50af623107c465513d780d9dbe5d8fa4ab2538f1c7b9"
+          "sha256": "6753127c7cb3288b86a320f0b4f848ab4d3120d93a543ef40c0361ad73d5a53c"
         },
         {
           "path": "viewer/occupation-model.mjs",
@@ -573,7 +601,7 @@
         },
         {
           "path": "viewer/shell.html",
-          "sha256": "c0c7930172bd837858a86b9fb7d274ae9346241c8ded29f8b67946c8bdbc124f"
+          "sha256": "73308232e202006cd0430338c7d8006ee0f3ec01f0f246c45e1de58dccadfec2"
         }
       ]
     },

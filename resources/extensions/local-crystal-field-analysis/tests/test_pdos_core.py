@@ -44,7 +44,7 @@ class PdosTests(unittest.TestCase):
         for start in [7+n,8+2*n]:
             for i in range(start,start+n):raw[i]=' '.join(raw[i].split()[:7])
         (self.root/'DOSCAR').write_text('\n'.join(raw)+'\n');d=self.parsed()
-        self.assertEqual([s['l'] for s in d['atoms'][0]['shells']],[0]);self.assertTrue(any('未拆分' in w for w in d['warnings']))
+        self.assertEqual([s['labels'] for s in d['atoms'][0]['shells']],[['s'],['p'],['d']]);self.assertTrue(any('未拆分' in w for w in d['warnings']))
     def test_noncollinear_uses_charge_not_magnetization(self):
         n=81;raw=(self.root/'DOSCAR').read_text().splitlines()
         for i in range(6,6+n):raw[i]=' '.join(raw[i].split()[:3])
@@ -66,7 +66,7 @@ class PdosTests(unittest.TestCase):
         p=self.root/'OUTCAR';p.write_text('ISPIN = 2\n')
         with self.assertRaisesRegex(ValueError,'结束'):self.parsed()
     def test_presentation_frozen_data_and_old_hamiltonian(self):
-        request=self.request();r=analyze(request);self.assertEqual(r['scientific_validation'],'INSUFFICIENT')
+        request=self.request();request['options']['polyhedron_types']=['FeO6'];r=analyze(request);self.assertEqual(r['scientific_validation'],'INSUFFICIENT')
         for name in ['DOSCAR','OUTCAR','POSCAR']:(self.root/name).unlink()
         out=self.root/'view';receipt=render({'source_dir':request['output_dir'],'output_dir':str(out)})
         self.assertTrue(all((out/a['path']).is_file() for a in receipt['assets']))
@@ -75,7 +75,7 @@ class PdosTests(unittest.TestCase):
         self.assertEqual(len(arrays['energy_ev']),81);self.assertEqual(len(arrays['density'][0]),5)
     def test_check_does_not_parse_large_dos_and_frozen_size_gate(self):
         request=self.request();self.assertIn('pdos',check(request));request['inputs']['doscar'][0]['size_bytes']+=1
-        with self.assertRaisesRegex(ValueError,'大小变化'):collect(request)
+        with self.assertRaisesRegex(OSError,'大小变化'):collect(request)
     def test_mixed_modes_and_source_parent_guard(self):
         r=self.request();r['sources'].append({'id':'w','stage':'wannier90','state':'COMPLETED'})
         with self.assertRaisesRegex(ValueError,'同一种'):collect(r)

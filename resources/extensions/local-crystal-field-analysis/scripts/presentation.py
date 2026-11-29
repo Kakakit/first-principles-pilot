@@ -30,8 +30,10 @@ def render(request):
                     for start in range(0,len(m['energy_ev']),4000):
                         chunks.append(add_part(f'p{mi}-a{a["atom"]}-l{s["l"]}-{start}',{'energy_ev':m['energy_ev'][start:start+4000],'density':[[t[start:start+4000] for t in spin['density']] for spin in s['spins']]}))
                     shells.append({'l':s['l'],'labels':s['labels'],'spins':[{'label':sp['label']} for sp in s['spins']],'chunks':chunks})
-                atoms.append({**{k:v for k,v in a.items() if k!='shells'},'shells':shells})
-            models.append({**{k:v for k,v in m.items() if k not in ('atoms','energy_ev')},'atoms':atoms,'range_ev':[m['energy_ev'][0],m['energy_ev'][-1]]})
+                atoms.append({**{k:v for k,v in a.items() if k not in ('shells','pdos_mapping')},'shells':shells})
+            model={k:v for k,v in m.items() if k not in ('atoms','energy_ev')}
+            model['warnings']=[w for w in m.get('warnings',[]) if not w.startswith('已复用局域坐标及占据参考。')]
+            models.append({**model,'atoms':atoms,'range_ev':[m['energy_ev'][0],m['energy_ev'][-1]]})
         else:
             models.append({'source':m['source'],'seed':m.get('seed'),'file':write(f'h{mi}.json',m)})
     if page:write(f'pdos-page-{page_number}.json',{'parts':page})

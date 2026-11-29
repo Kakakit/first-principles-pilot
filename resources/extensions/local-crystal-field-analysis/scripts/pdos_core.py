@@ -9,6 +9,37 @@ from pymatgen.core import Structure
 LABELS=['s','py','pz','px','dxy','dyz','dz2','dxz','dx2-y2']
 SHELLS={0:['s'],1:['py','pz','px'],2:['dxy','dyz','dz2','dxz','dx2-y2']}
 
+
+def attach_local_reference(data, structure, options):
+    """Attach the selected occupation report as context for the original PDOS."""
+    from local_reference import inherit
+    from onsite_core import ORBITALS, rotation
+
+    geometry = Structure.from_file(str(structure))
+    _, reference, sites = inherit(options, geometry)
+    data['local_reference'] = reference
+    for atom in data['atoms']:
+        site = sites.get(atom['atom'])
+        if site is None:
+            continue
+        atom['polyhedron'] = site['polyhedron']
+        atom['occupation_reference'] = site.get('occupation_reference', [])
+        atom['reference_labels'] = site['orbital_labels']
+        shell = next((s for s in atom['shells'] if s['l'] == 2), None)
+        if shell and shell['labels'] == SHELLS[2] and site['orbital_labels'] == ORBITALS[2]:
+            # Rows are local d orbitals, columns are global d orbitals in canonical order.
+            weights = rotation(2, np.asarray(site['geometry']['axes'])) ** 2
+            atom['reference_label_pairs'] = []
+            atom['reference_label_components'] = {}
+            for label in shell['labels']:
+                column = weights[:, ORBITALS[2].index(label)]
+                i = int(np.argmax(column))
+                local = ORBITALS[2][i] if np.isclose(column[i], 1.0, rtol=0, atol=1e-8) else None
+                atom['reference_label_pairs'].append([label, local])
+                if local is None:
+                    atom['reference_label_components'][label] = sorted(
+                        zip(ORBITALS[2], column.tolist()), key=lambda pair: -pair[1])
+
 def values(line):
     row=[float(v.replace('D','E').replace('d','e')) for v in line.split()]
     if not row or not all(math.isfinite(v) for v in row):raise ValueError('DOSCAR 存在空行或非有限数值')
@@ -81,7 +112,7 @@ def analyze_pdos(doscar,structure,outcar):
             labels=LABELS if count in (9,16) else ['s','p','d']
             shells=[]
             for l,names in SHELLS.items():
-                if count in (3,4) and l!=0:continue
+                if count in (3,4):names=[labels[l]]
                 spins=[]
                 for spin in range(spin_count):
                     traces=[arr[:,1+labels.index(name)*components+spin].tolist() for name in names]
@@ -93,7 +124,7 @@ def analyze_pdos(doscar,structure,outcar):
         for raw in stream:
             digest.update(raw)
             if raw.strip():raise ValueError('DOSCAR 标称原子块后存在额外数据')
-    if basis in (3,4):warnings.append('只有 l 分辨总量：p/d 未拆分，不能输出三个 p 或五个 d 轨道能级')
+    if basis in (3,4):warnings.append('只有 l 分辨总量：p/d 未拆分，显示整壳投影的谱重心')
     if basis==16 or basis==4:warnings.append('源文件包含 f 投影；本版仅展示 s/p/d')
     if negative:warnings.append('PDOS 存在负值，保留原值积分；积分权重非正时不生成重心')
     warnings.extend(['轨道重心是选定积分区间的谱平均位置，不是局域本征能级或光学激发能','使用 VASP 全局轨道坐标；仅凭各条 PDOS 不能任意旋转局域基底','默认完整范围是文件已保存的范围，不保证包含全部轨道谱权重'])

@@ -8,3 +8,5 @@
 - 不启动子代理。独立提交本分支，不把整个 extensions 分支合并到 main。
 - 只重建修改过的扩展包：python scripts/package-extensions.py --extension 扩展目录名。
 - 不自动运行真实研究计算、不恢复队列、不连接服务器、不发布工作台安装器。
+
+- 所有工作台后处理扩展遵循 [运行前检查开发规范](docs/extensions-b/PROTOCOL.md#所有工作台后处理扩展的运行前检查)。新增或修改适用条件时覆盖适用与不适用样例。

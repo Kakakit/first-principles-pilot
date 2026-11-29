@@ -10,11 +10,12 @@ function hAtoms(m){const ids=[...new Set(m.reports.map(r=>r.atom))];return ids.m
 function groupKey(){return [data.mode,state.model,state.atom,state.shell,state.spin,state.kind].join(':');}
 const fail=e=>{$('error').textContent=e.message||String(e);};
 async function load(){
- const ticket=++epoch;$('error').textContent='';$('status').textContent='正在加载所选冻结数据…';
+ const ticket=++epoch;current=null;series=null;$('error').textContent='';$('status').textContent='正在加载所选冻结数据…';
  const loaded=data.mode==='pdos'?data.models[state.model]:await file(data.models[state.model].file);if(ticket!==epoch)return;model=loaded;
  const atoms=data.mode==='pdos'?model.atoms:hAtoms(model);
  state.atom=Number(choices('atom',atoms.map(a=>[String(a.atom),a.element+' 第 '+a.atom+' 号'+(a.shells.find(s=>s.polyhedron)?.polyhedron?' · '+a.shells.find(s=>s.polyhedron).polyhedron:'')]),state.atom));const atom=atoms.find(a=>a.atom===state.atom);
- state.shell=choices('shell',atom.shells.map(s=>[data.mode==='pdos'?String(s.l):s.id,'spd'[s.l]+(data.mode==='hamiltonian'?' · 径向 '+s.radial:'')+' ('+(data.mode==='pdos'?s.labels.length:s.orbital_labels.length)+' 轨道)']),state.shell);
+ const preferredShell=data.mode==='pdos'&&!['0','1','2'].includes(state.shell)?'2':state.shell;
+ state.shell=choices('shell',atom.shells.map(s=>[data.mode==='pdos'?String(s.l):s.id,'spd'[s.l]+(data.mode==='hamiltonian'?' · 径向 '+s.radial:'')+' ('+(data.mode==='pdos'?s.labels.length:s.orbital_labels.length)+' 轨道)']),preferredShell);
  selection=atom.shells.find(s=>(data.mode==='pdos'?String(s.l):s.id)===state.shell);
  if(!selection)throw Error('来源没有可分辨的 s/p/d 壳层');
  const spins=data.mode==='pdos'?selection.spins.map((s,i)=>[String(i),s.label]):[['0',model.spinors?'SOC / spinor':model.seed?.endsWith('.2')?'↓（独立模型）':model.seed?.endsWith('.1')?'↑（独立模型）':'当前模型']];
@@ -22,13 +23,32 @@ async function load(){
  $('kind-label').hidden=data.mode==='pdos';$('kind').value=state.kind;$('pdos-panel').hidden=data.mode!=='pdos';$('h-advanced').hidden=data.mode==='pdos';
  if(data.mode==='pdos'){
   const key=state.model+':'+state.atom+':'+state.shell;const parts=await Promise.all(selection.chunks.map(async c=>(await file(c.path)).parts[c.key]));if(ticket!==epoch)return;
-  series={energy:parts.flatMap(p=>p.energy_ev),density:selection.spins.map((_,si)=>selection.labels.map((_,oi)=>parts.flatMap(p=>p.density[si][oi])))};
-  if(state.windowKey!==key){state.windowKey=key;state.lower=model.range_ev[0];state.upper=model.range_ev[1];}
+  series = {energy:parts.flatMap(p => p.energy_ev),
+   density:selection.spins.map((_, si) => selection.labels.map((_, oi) => parts.flatMap(p => p.density[si][oi])))};
+  if(!(String(state.windowKey).split(':')[0]===String(state.model)&&model.range_ev[0]<=state.lower&&state.lower<state.upper&&state.upper<=model.range_ev[1]))[state.lower,state.upper]=model.range_ev;
+  state.windowKey=key;
   for(const [id,value] of [['lower',state.lower],['upper',state.upper],['lower-slider',state.lower],['upper-slider',state.upper]]){$(id).min=model.range_ev[0];$(id).max=model.range_ev[1];$(id).value=value;}
  }else{
   const frames=[['raw','原始 Wannier 基底']];if(selection.global_axes_candidate)frames.push(['global','全局轴候选']);if(selection.coordination_candidate)frames.push(['coordination','配位局域轴候选']);state.frame=choices('frame',frames,state.frame);
  }
- $('reference-status').textContent=data.mode==='pdos'?'':model.local_reference?'已继承VASP参考：'+(model.local_reference.source?.name||'冻结来源')+'；结构与局域轴匹配；最终WF成分见下方，未自动通过科学验证。':'未导入VASP参考；局域轴由本次结构独立拟合，最终WF身份仍需核验。';
+ const occupation = $('pdos-occupation');
+ occupation.hidden = data.mode !== 'pdos' || !atom.occupation_reference?.length;
+ const pairs = data.mode==='pdos' ? atom.reference_label_pairs : null;
+ $('pdos-label-pairs').hidden=!pairs?.length;
+ $('pdos-label-pairs').innerHTML=pairs?.length?table(['VASP 全局 d 轨道','局域轴对应或成分占比'],pairs.map(([global,local])=>{
+  const components=atom.reference_label_components?.[global]?.map(([label,weight])=>[label,(100*weight).toFixed(1)])
+   .filter(([,percent])=>percent!=='0.0').map(([label,percent])=>label+' '+percent+'%');
+  return [global,local??(components?.length?components.join(' · '):'局域混合，无单一标签')];
+ }))+'<p class="muted">占比来自局域轴变换的轨道重叠。</p>':'';
+ if (!occupation.hidden) {
+  $('pdos-occupation-table').innerHTML = table(['占据通道', ...atom.reference_labels, 'd 壳总占据', '自然占据数'],
+   atom.occupation_reference.map(row => [({up:'↑',down:'↓',total:'↑ + ↓'})[row.spin] || row.spin,
+       ...row.local_diagonal.map(num), num(row.trace), (row.natural_occupations||[]).map(num).join('、')]));
+ }
+ const localPdos = data.mode === 'pdos' && model.local_reference;
+ $('reference-status').textContent=data.mode==='pdos'?(localPdos
+   ? '占据报告来源 · '+(model.local_reference.source?.name||'冻结来源')+'。PDOS 按 VASP 全局坐标显示。'
+   : ''):model.local_reference?'已继承VASP参考：'+(model.local_reference.source?.name||'冻结来源')+'；结构与局域轴匹配；最终WF成分见下方，未自动通过科学验证。':'未导入VASP参考；局域轴由本次结构独立拟合，最终WF身份仍需核验。';
  const identityValid=!!model.wf_identity&&(!model.wf_identity.binding?.udis_sha256||model.wf_identity.window_validation?.status==='MATCHED_HR_DIAGONAL');$('wf-panel').hidden=data.mode==='pdos';$('wf-note').textContent=model.wf_identity_note||'此结果没有可下载的 TB2J 轨道成分文件。请在能级分析中选择同一对上、下自旋 Wannier 结果，并选入 .amn 和 _u.mat；有解缠结时还需 _u_dis.mat 和 .eig。';$('wf-download').disabled=!identityValid||!data.wf_identity_file;if (!identityValid || !data.wf_identity_file) {
    $('wf-note').textContent = model.spinors
      ? '给 TB2J 的轨道成分文件目前只支持共线上、下自旋结果。'
@@ -51,6 +71,7 @@ function frozenFermiEv() {
 }
 
 function draw(){
+ if(data.mode==='pdos'&&!series)return;
  $('error').textContent='';$('coordination-summary').textContent='';$('unit').value=state.unit;$('energy-zero').textContent='';
  const isPdos = data.mode === 'pdos';
  const fermiEv = frozenFermiEv();
@@ -59,15 +80,21 @@ function draw(){
  fermiOption.disabled = !isPdos && fermiEv === null;
  fermiOption.textContent = fermiOption.disabled ? '相对费米能级（未记录）' : '相对费米能级';
  referenceOptions.namedItem('raw-reference').hidden = isPdos;
- if (isPdos && state.reference === 'raw') state.reference = 'fermi';
+ if (isPdos) state.reference = 'fermi';
+ $('reference').disabled=isPdos;
  if (!isPdos && state.reference === 'fermi' && fermiEv === null) state.reference = 'raw';
  $('reference').value=state.reference;
- let labels,values,moments=null,h=null;
+ let labels,values,moments=null,shellMoment=null,h=null;
  try{
   if(data.mode==='pdos'){
    moments=series.density[state.spin].map(y=>moment(series.energy,y,state.lower,state.upper));values=moments.map(m=>m.centroid_ev);labels=selection.labels;
+   const weight=moments.reduce((sum,m)=>sum+m.weight,0);
+   const first=moments.reduce((sum,m)=>sum+m.first_moment_ev,0);
+   shellMoment={weight,first_moment_ev:first,centroid_ev:weight>0?first/weight:null};
    $('window-note').textContent=`积分范围 ${num(state.lower)} 至 ${num(state.upper)} eV（相对 E_F）。`+(moments.some(m=>m.negative_values)?' 含负 DOS，按原值积分。':'')+(moments.some(m=>m.centroid_ev==null)?' 有轨道积分权重非正，重心未提供。':'')+(values.some(v=>Number.isFinite(v)&&(v<state.lower||v>state.upper))?' 重心在区间外，检查负谱权重。':'');
-   drawDos();$('level-title').textContent='PDOS 轨道重心参考';$('weights').textContent='PDOS 是谱权重分布，不提供局域本征矢组成。';
+   drawDos(values,shellMoment.centroid_ev);
+   $('level-title').textContent='PDOS 轨道重心参考';
+   $('weights').textContent='重心按当前能量区间和原始全局轨道谱权重积分。';
   }else{
    h=metrics();values=hLevels(h,state.kind);labels=state.kind==='diagonal'?selection.orbital_labels:values.map((_,i)=>'能级 '+(i+1));
    $('level-title').textContent=state.kind==='diagonal'?'轨道平均能量 Hₘₘ':'局域本征能级';
@@ -78,7 +105,7 @@ function draw(){
    if(cp){const cn=selection.coordination_candidate.coordination,f=state.unit==='meV'?1000:1;const delta=cp.eg_minus_t2g_ev*(cn===4?-1:1);$('coordination-summary').textContent=(selection.polyhedron||'已指定多面体')+' · 局域配位架近似分组：'+(cn===4?'Δtet = ⟨t₂⟩ − ⟨e⟩':'Δoct = ⟨e_g⟩ − ⟨t₂g⟩')+' = '+num(delta*f)+' '+state.unit+'。基于最终 WF 身份与方向假设；不是纯静电晶场。';}
 
   }
- }catch(e){current=null;$('levels').innerHTML='';$('spectrum').textContent='当前区间无效，未生成能级。';$('groups').textContent='';$('pair-result').textContent='';fail(e);return;}
+ }catch(e){current=null;$('levels').innerHTML='';$('shell-centroid').textContent='';$('spectrum').textContent='当前区间无效，未生成能级。';$('groups').textContent='';$('pair-result').textContent='';fail(e);return;}
  const factor = state.unit === 'meV' ? 1000 : 1;
  // DOSCAR energies were shifted by E_F before integration.
  const offset = levelOffset(values, state.reference, isPdos ? 0 : fermiEv);
@@ -95,6 +122,7 @@ function draw(){
        : referenceName + '数值未提供';
  $('energy-zero').textContent = referenceText;
  current={mode:data.mode,source:model.source,atom:state.atom,shell:selection.l,labels,values_ev:values,display_ev:relative,moments,unit:state.unit,reference:state.reference,reference_energy_ev:referenceEv,display_offset_ev:offset,fermi_ev:fermiEv,frame:data.mode==='pdos'?'VASP global':state.frame,kind:data.mode==='pdos'?'spectral_centroid':state.kind,range_ev:data.mode==='pdos'?[state.lower,state.upper]:null};
+ if(isPdos)current.shell_moment=shellMoment;
  const order=values.map((_,i)=>i).filter(i=>Number.isFinite(values[i])).sort((a,b)=>values[a]-values[b]);
  $('spectrum').innerHTML=table(['条目',(isPdos?'相对费米能量':'原始能量')+' / '+state.unit,'图中能量 / '+state.unit,'至下一条 / '+state.unit,...(moments?['积分权重 / states']:['主要轨道组成'])],values.map((v,i)=>{
   const rank=order.indexOf(i),next=rank>=0?order[rank+1]:undefined;
@@ -108,11 +136,17 @@ function draw(){
  $('group-options').innerHTML=labels.map((label,i)=>`<label><input type="checkbox" value="${i}" ${values[i]==null?'disabled':''}>${esc(label)}</label>`).join('');drawGroups();
 }
 function pair(){if(!current)return;state.pairA=Number($('pair-a').value);state.pairB=Number($('pair-b').value);const a=current.values_ev[state.pairA],b=current.values_ev[state.pairB];$('pair-result').textContent='B − A = '+num(Number.isFinite(a)&&Number.isFinite(b)?(b-a)*(state.unit==='meV'?1000:1):null)+' '+state.unit;}
-function drawDos(){
+function drawDos(centroids,shellCentroid){
  const x=series.energy,ys=series.density[state.spin],bounds=ys.reduce((b,y)=>y.reduce((b,v)=>[Math.min(b[0],v),Math.max(b[1],v)],b),[0,1e-12]),[ymin,ymax]=bounds,xr=x.at(-1)-x[0],yr=ymax-ymin||1,px=v=>65+(v-x[0])/xr*790,py=v=>245-(v-ymin)/yr*210;
  const paths=ys.map((y,j)=>`<path d="${y.map((v,i)=>(i?'L':'M')+num(px(x[i]))+','+num(py(v))).join(' ')}" fill="none" stroke="${colors[j%colors.length]}" stroke-width="1.5"/>`).join('');
- $('dos').innerHTML=`<rect width="900" height="300" fill="white"/><rect x="${px(state.lower)}" y="30" width="${px(state.upper)-px(state.lower)}" height="215" fill="#dceafa"/><line x1="65" x2="855" y1="245" y2="245" stroke="#567"/>${paths}<text x="65" y="275">${num(x[0])}</text><text x="790" y="275">${num(x.at(-1))} eV</text><text x="65" y="20">PDOS / states·eV⁻¹ · 能量 E − E_F</text><text x="5" y="45">${num(ymax)}</text><text x="5" y="245">${num(ymin)}</text>`;
- $('legend').innerHTML=selection.labels.map((label,i)=>`<span style="color:${colors[i%colors.length]}">━ ${esc(label)}</span>`).join('');
+ const factor=state.unit==='meV'?1000:1;
+ const inRange=v=>Number.isFinite(v)&&v>=x[0]&&v<=x.at(-1);
+ const marker=(v,color,label,dash)=>`<line x1="${px(v)}" x2="${px(v)}" y1="30" y2="245" stroke="${color}" stroke-width="1.5" stroke-dasharray="${dash}"><title>${esc(label)}</title></line>`;
+ const fermi=inRange(0)?marker(0,'#243b53','费米能级 E_F = 0 eV','8 4'):'';
+ const lines=centroids.map((v,i)=>inRange(v)?marker(v,colors[i%colors.length],selection.labels[i]+' 重心 '+num(v*factor)+' '+state.unit,'3 4'):'').join('');
+ $('dos').innerHTML=`<rect width="900" height="300" fill="white"/><rect x="${px(state.lower)}" y="30" width="${px(state.upper)-px(state.lower)}" height="215" fill="#dceafa"/><line x1="65" x2="855" y1="245" y2="245" stroke="#567"/>${fermi}${paths}${lines}<text x="65" y="275">${num(x[0])}</text><text x="790" y="275">${num(x.at(-1))} eV</text><text x="65" y="20">PDOS / states·eV⁻¹ · 能量 E − E_F</text><text x="5" y="45">${num(ymax)}</text><text x="5" y="245">${num(ymin)}</text>`;
+ $('legend').innerHTML=(fermi?'<span>E_F = 0 eV</span>':'')+selection.labels.map((label,i)=>`<span style="color:${colors[i%colors.length]}">${esc(label)} · 重心 ${centroids[i]==null?'未提供':num(centroids[i]*factor)+' '+state.unit}</span>`).join('');
+ $('shell-centroid').textContent=`${'spd'[selection.l]} 整壳重心（相对 E_F） ${shellCentroid==null?'未提供':num(shellCentroid*factor)+' '+state.unit}`;
 }
 function drawGroups(){if(!current)return;const gs=state.groups[groupKey()]||[],f=state.unit==='meV'?1000:1,means=gs.map(g=>groupMean(current.values_ev,g.indices));$('groups').innerHTML=gs.map((g,i)=>`<p>${esc(g.name)}：${g.indices.map(j=>esc(current.labels[j])).join('、')}；重心 ${num(means[i]==null||current.display_offset_ev===null?null:(means[i]-current.display_offset_ev)*f)} ${state.unit}（图中参考） <button data-remove="${i}">移除</button></p>`).join('')+(gs.length>=2?'<p>'+gs.slice(1).map((g,i)=>esc(g.name)+' − '+esc(gs[0].name)+' = '+num(means[i+1]!=null&&means[0]!=null?(means[i+1]-means[0])*f:null)+' '+state.unit).join('；')+'</p>':'');$('groups').querySelectorAll('button').forEach(b=>b.onclick=()=>{gs.splice(Number(b.dataset.remove),1);drawGroups();});}
 function exportData(){if(!current)throw Error('当前区间无效，无法导出');return {schema:'fpilot.orbital-level-selection.v1',...current,view:state,groups:(state.groups[groupKey()]||[]).map(g=>({...g,centroid_ev:groupMean(current.values_ev,g.indices)})),evidence:data.mode==='pdos'?model.evidence:model.hr_evidence,...(data.mode==='pdos'?{energy_ev:series.energy,density:series.density[state.spin],settings:model.settings}:{metrics:metrics(),mapping:model.mapping,options:model.options,transforms:selection.transforms,local_reference:model.local_reference,reference_alignment:selection.reference_alignment,occupation_reference:selection.occupation_reference}),warnings:model.warnings,identity:data.identity};}
@@ -132,7 +166,7 @@ async function boot(){
  $('save').onclick=()=>{if(!current)return fail(Error('当前区间无效，无法保存'));rpc('save-state',{value:state}).then(()=>$('status').textContent='展示选择已保存。').catch(fail);};
  $('wf-download').onclick=async()=>{try{if(data.wf_identity_file)await download('wf-identity.json','application/json',JSON.stringify(await file(data.wf_identity_file),null,2));}catch(e){fail(e);}};
  $('json').onclick=()=>{try{download('orbital-levels.json','application/json',JSON.stringify(exportData(),null,2)).catch(fail);}catch(e){fail(e);}};
- $('csv').onclick=()=>{try{const d=exportData(),f=state.unit==='meV'?1000:1,q=v=>'"'+String(v??'').replaceAll('"','""')+'"',rows=[['source','mode','atom','l','spin_channel','kind','frame','label','raw_energy','display_energy','unit','weight_states','lower_eV_EF','upper_eV_EF','evidence_sha256']];d.labels.forEach((label,i)=>rows.push([d.source.name,d.mode,d.atom,d.shell,$('spin').selectedOptions[0].textContent,d.kind,d.frame,label,d.values_ev[i]==null?'':d.values_ev[i]*f,d.display_ev[i]==null?'':d.display_ev[i]*f,state.unit,d.moments?.[i].weight,d.range_ev?.[0],d.range_ev?.[1],data.mode==='pdos'?model.evidence.doscar_sha256:model.hr_evidence.sha256]));d.groups.forEach(g=>rows.push([d.source.name,d.mode,d.atom,d.shell,'','group_mean',d.frame,g.name,g.centroid_ev==null?'':g.centroid_ev*f,g.centroid_ev==null||d.display_offset_ev===null?'':(g.centroid_ev-d.display_offset_ev)*f,state.unit,'',d.range_ev?.[0],d.range_ev?.[1],'']));download('orbital-levels.csv','text/csv;charset=utf-8','\uFEFF'+rows.map(row=>row.map(q).join(',')).join('\r\n')).catch(fail);}catch(e){fail(e);}};
+ $('csv').onclick=()=>{try{const d=exportData(),f=state.unit==='meV'?1000:1,q=v=>'"'+String(v??'').replaceAll('"','""')+'"',rows=[['source','mode','atom','l','spin_channel','kind','frame','label','raw_energy','display_energy','unit','weight_states','lower_eV_EF','upper_eV_EF','evidence_sha256']];d.labels.forEach((label,i)=>rows.push([d.source.name,d.mode,d.atom,d.shell,$('spin').selectedOptions[0].textContent,d.kind,d.frame,label,d.values_ev[i]==null?'':d.values_ev[i]*f,d.display_ev[i]==null?'':d.display_ev[i]*f,state.unit,d.moments?.[i].weight,d.range_ev?.[0],d.range_ev?.[1],data.mode==='pdos'?model.evidence.doscar_sha256:model.hr_evidence.sha256]));if(d.shell_moment){const m=d.shell_moment,v=m.centroid_ev==null?'':m.centroid_ev*f;rows.push([d.source.name,d.mode,d.atom,d.shell,$('spin').selectedOptions[0].textContent,'shell_centroid',d.frame,'spd'[d.shell]+' 整壳',v,v,state.unit,m.weight,d.range_ev[0],d.range_ev[1],model.evidence.doscar_sha256]);}d.groups.forEach(g=>rows.push([d.source.name,d.mode,d.atom,d.shell,'','group_mean',d.frame,g.name,g.centroid_ev==null?'':g.centroid_ev*f,g.centroid_ev==null||d.display_offset_ev===null?'':(g.centroid_ev-d.display_offset_ev)*f,state.unit,'',d.range_ev?.[0],d.range_ev?.[1],'']));download('orbital-levels.csv','text/csv;charset=utf-8','\uFEFF'+rows.map(row=>row.map(q).join(',')).join('\r\n')).catch(fail);}catch(e){fail(e);}};
  $('png').onclick=async()=>{try{exportData();const svg=new XMLSerializer().serializeToString($('levels')),url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url;});const canvas=document.createElement('canvas');canvas.width=1800;canvas.height=700;canvas.getContext('2d').drawImage(image,0,0,1800,700);await download('orbital-levels.png','image/png',canvas.toDataURL('image/png').split(',')[1],'base64');}finally{URL.revokeObjectURL(url);}}catch(e){fail(e);}};
  new ResizeObserver(()=>parent.postMessage({protocol,kind:'resize',height:document.body.scrollHeight},'*')).observe(document.body);
 }

@@ -1,17 +1,38 @@
 #!/usr/bin/env python3
 from pathlib import Path
 from protocol_cli import main,file,dump,artifact
+from runtime_v1 import InputNotApplicable
+
+def check_pairs(request):
+    sources=[s['id'] for s in request['sources']]
+    if len(sources) not in (1,2) or len(set(sources))!=len(sources):
+        raise InputNotApplicable('需要一组或两组不同来源的结构与 OUTCAR')
+    for role in ('structure','outcar'):
+        items=request['inputs'].get(role,[])
+        if len(items)!=len(sources) or [item.get('source_id',source) for item,source in zip(items,sources)]!=sources:
+            raise InputNotApplicable('结构与 OUTCAR 须按同一来源成对提供')
+
+def check(request):
+    from preflight import inspect
+    check_pairs(request)
+    samples = []
+    for item in request['inputs']['outcar']:
+        path = Path(item['path'])
+        size = path.stat().st_size
+        with path.open('rb') as handle:
+            handle.seek(max(0, size - 512 * 1024))
+            samples.append({'complete': size <= 512 * 1024, 'text': handle.read(512 * 1024).decode('utf-8', errors='replace')})
+    result = inspect({'samples': samples, 'source_count': len(samples)})
+    if result['status'] == 'NOT_APPLICABLE':
+        raise InputNotApplicable(result['reason'])
+    return result['reason']
 
 def values(request):
     from calc_lcalcpol import _single_result,compare_polarizations
     tolerance=request['options']['lattice_tolerance_angstrom']
-    count=len(request['inputs']['structure'])
-    if count!=len(request['inputs']['outcar']) or count not in (1,2):raise ValueError('需要一组或两组对应的结构与 OUTCAR')
+    check_pairs(request);count=len(request['sources'])
     if count==2:return compare_polarizations(str(file(request,'outcar',0)),str(file(request,'structure',0)),str(file(request,'outcar',1)),str(file(request,'structure',1)),tolerance)
     return _single_result(str(file(request,'outcar')),str(file(request,'structure')),tolerance)
-
-def check(request):
-    values(request);return '完整 LCALCPOL 记录可读；端点不证明同分支路径'
 
 def analyze(request):
     data=values(request);data['source_labels']=[{'name':s.get('name',s.get('id','端点')),'id':s.get('id'),'files':{role:items[i]['name'] for role,items in request['inputs'].items()}} for i,s in enumerate(request['sources'])];output=Path(request['output_dir'])/'polarization.json';dump(output,data)

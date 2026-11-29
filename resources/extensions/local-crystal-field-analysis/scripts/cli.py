@@ -3,87 +3,89 @@
 import csv,hashlib,json,re
 from pathlib import Path
 from protocol_cli import main,dump,artifact
+from runtime_v1 import InputNotApplicable,input_file
 
 def selected(request,role,source,required=True):
     matches=[i for i in request['inputs'].get(role,[]) if i['source_id']==source['id']]
     if len(matches)!=1:
         if not matches and not required:return None
-        raise ValueError('同来源需选择一个 '+role)
-    item=matches[0];path=Path(item['path'])
-    if not path.is_file() or path.is_symlink() or path.stat().st_size!=item['size_bytes']:raise ValueError('冻结输入文件无效或大小变化：'+item['name'])
-    return path
+        raise InputNotApplicable('同来源需选择一个 '+role)
+    return input_file(matches[0])
 
 def collect(request,parse=True):
     from onsite_core import analyze_files
-    from pdos_core import analyze_pdos
+    from pdos_core import analyze_pdos, attach_local_reference
     from occupation_core import analyze_occupation
     from polyhedron_types import parse_types
-    parse_types(request['options'])
     from local_reference import decode_reference,inherit,export_reference,BUNDLE
-    imported=decode_reference(request['options'].get('local_reference'))
+    try:
+        parse_types(request['options'])
+        imported=decode_reference(request['options'].get('local_reference'))
+    except ValueError as exc:raise InputNotApplicable(str(exc)) from exc
     outputs=[]
     stages={s.get('stage') for s in request['sources']}
     if stages<={'dos','scf'}:mode='vasp'
     elif stages=={'wannier90'}:mode='hamiltonian'
-    else:raise ValueError('一次分析请选择同一种模式的 DOS/SCF 或 Wannier90 来源')
+    else:raise InputNotApplicable('一次分析请选择同一种模式的 DOS/SCF 或 Wannier90 来源')
     output=Path(request['output_dir']).resolve()
     for items in request['inputs'].values():
         for item in items:
             parent=Path(item['path']).resolve().parent
-            if output==parent or parent in output.parents:raise ValueError('输出目录不得覆盖或位于原输入目录内')
+            if output==parent or parent in output.parents:raise InputNotApplicable('输出目录不得覆盖或位于原输入目录内')
     for source in request['sources']:
-        if source.get('state')!='COMPLETED':raise ValueError('请选择已完成的来源')
+        if source.get('state')!='COMPLETED':raise InputNotApplicable('请选择已完成的来源')
         if mode=='vasp':
-            if imported:raise ValueError('VASP阶段请移除导入参考；局域参考在Wannier阶段使用')
             dos=selected(request,'doscar',source,False);structure=selected(request,'structure',source);outcar=selected(request,'outcar',source)
             choice=request['options'].get('vasp_quantity','auto')
-            if choice not in ('auto','occupation','pdos'):raise ValueError('VASP分析内容选项无效')
+            if choice not in ('auto','occupation','pdos'):raise InputNotApplicable('VASP分析内容选项无效')
             has_matrix=False
             if choice=='auto' and (source.get('stage')=='scf' or dos is None):
                 with outcar.open(errors='replace') as stream:has_matrix=any('onsite density matrix' in line.lower() for line in stream)
             chosen='occupation' if choice=='occupation' or choice=='auto' and has_matrix else 'pdos'
-            if chosen=='pdos' and dos is None:raise ValueError('当前来源缺少DOSCAR或最终占据矩阵，请选择对应来源/分析内容；不自动重跑')
+            if chosen=='pdos' and dos is None:raise InputNotApplicable('当前来源缺少DOSCAR或最终占据矩阵，请选择对应来源/分析内容；不自动重跑')
             if parse:
                 data=analyze_occupation(structure,outcar,request['options']) if chosen=='occupation' else analyze_pdos(dos,structure,outcar)
-                if chosen=='pdos' and request['options'].get('polyhedron_types'):
-                    from polyhedron_types import parse_types
-                    specs=parse_types(request['options']);symbols={a['element'] for a in data['atoms']}
-                    if any(c not in symbols or v['ligand'] not in symbols for c,v in specs.items()):raise ValueError('所选多面体的中心或配体不在当前结构中')
-                    data['atoms']=[a for a in data['atoms'] if a['element'] in specs]
-                    if not data['atoms']:raise ValueError('所选多面体中心在PDOS中无对应原子')
-                    data['warnings'].append('普通PDOS不包含完整轨道交叉项，不能凭多面体名称把五条谱旋转为局域坐标。')
+                if chosen=='pdos' and imported:
+                    attach_local_reference(data, structure, request['options'])
                 data['source']=source;outputs.append(data)
             else:
                 if chosen=='occupation':analyze_occupation(structure,outcar,request['options'])
+                elif imported:
+                    from pymatgen.core import Structure
+                    current = Structure.from_file(str(structure))
+                    try:inherit(request['options'],current)
+                    except ValueError as exc:raise InputNotApplicable(str(exc)) from exc
                 outputs.append({'mode':chosen})
             continue
         hr=selected(request,'hamiltonian',source);win=selected(request,'wannier-input',source);wout=selected(request,'wannier-output',source);centres=selected(request,'centres',source,False)
         names={role:next((i['name'] for i in request['inputs'].get(role,[]) if i['source_id']==source['id']),None) for role in ['hamiltonian','wannier-input','wannier-output','centres']}
         seed=names['hamiltonian'][:-7] if names['hamiltonian'].endswith('_hr.dat') else ''
-        if not seed or names['wannier-input']!=seed+'.win' or names['wannier-output']!=seed+'.wout' or centres and names['centres']!=seed+'_centres.xyz':raise ValueError('hr/win/wout/centres 前缀必须属于同一模型')
+        if not seed or names['wannier-input']!=seed+'.win' or names['wannier-output']!=seed+'.wout' or centres and names['centres']!=seed+'_centres.xyz':raise InputNotApplicable('hr/win/wout/centres 前缀必须属于同一模型')
         frozen=source.get('input_summary') or {}
-        if frozen.get('seed') and frozen['seed']!=seed:raise ValueError('文件通道与冻结 Wannier seed 不符')
-        if source.get('state')!='COMPLETED' or source.get('stage')!='wannier90':raise ValueError('请选择已完成的 Wannier90 来源')
+        if frozen.get('seed') and frozen['seed']!=seed:raise InputNotApplicable('文件通道与冻结 Wannier seed 不符')
+        if source.get('state')!='COMPLETED' or source.get('stage')!='wannier90':raise InputNotApplicable('请选择已完成的 Wannier90 来源')
         if not parse and imported:
             from onsite_core import win_model
-            inherit(request['options'],win_model(win)['structure'])
+            current = win_model(win)['structure']
+            try:inherit(request['options'],current)
+            except ValueError as exc:raise InputNotApplicable(str(exc)) from exc
         identity_files={role:selected(request,role,source,False) for role in ['wf-projections','wf-unitary','wf-disentanglement','wf-eigenvalues']}
         if any(identity_files.values()):
-            if not identity_files['wf-projections'] or not identity_files['wf-unitary']:raise ValueError('WF身份分析需同来源.amn和_u.mat；有解缠结还需_u_dis.mat')
-            if identity_files['wf-disentanglement'] and not identity_files['wf-eigenvalues']:raise ValueError('U_dis需要同来源.eig恢复解缠结外窗口能带行')
+            if not identity_files['wf-projections'] or not identity_files['wf-unitary']:raise InputNotApplicable('WF身份分析需同来源.amn和_u.mat；有解缠结还需_u_dis.mat')
+            if identity_files['wf-disentanglement'] and not identity_files['wf-eigenvalues']:raise InputNotApplicable('U_dis需要同来源.eig恢复解缠结外窗口能带行')
             for role,suffix in [('wf-projections','.amn'),('wf-unitary','_u.mat'),('wf-disentanglement','_u_dis.mat'),('wf-eigenvalues','.eig')]:
-                if identity_files[role] and next(i['name'] for i in request['inputs'][role] if i['source_id']==source['id'])!=seed+suffix:raise ValueError('WF矩阵文件前缀与冻结来源不符')
+                if identity_files[role] and next(i['name'] for i in request['inputs'][role] if i['source_id']==source['id'])!=seed+suffix:raise InputNotApplicable('WF矩阵文件前缀与冻结来源不符')
         if parse:
             data=analyze_files(hr,win,wout,centres,request['options']);data.update(source=source,seed=seed)
             if any(identity_files.values()):
                 if data['spinors']:
                     data['wf_identity_note']='SOC身份首版暂未核验，保留候选与原spinor分析'
                 elif not identity_files['wf-projections'] or not identity_files['wf-unitary']:
-                    raise ValueError('WF身份分析需同来源.amn和_u.mat；有解缠结还需_u_dis.mat')
+                    raise InputNotApplicable('WF身份分析需同来源.amn和_u.mat；有解缠结还需_u_dis.mat')
                 else:
                     for role,suffix in [('wf-projections','.amn'),('wf-unitary','_u.mat'),('wf-disentanglement','_u_dis.mat'),('wf-eigenvalues','.eig')]:
                         item=identity_files[role]
-                        if item and next(i['name'] for i in request['inputs'][role] if i['source_id']==source['id'])!=seed+suffix:raise ValueError('WF矩阵文件前缀与冻结来源不符')
+                        if item and next(i['name'] for i in request['inputs'][role] if i['source_id']==source['id'])!=seed+suffix:raise InputNotApplicable('WF矩阵文件前缀与冻结来源不符')
                     from wf_identity import analyze as identify
                     report=identify(identity_files['wf-projections'],identity_files['wf-unitary'],identity_files['wf-disentanglement'],win,data,seed,eig_path=identity_files['wf-eigenvalues']);data['wf_identity']=report
                     data['wf_identity_note']='最终WF成分已计算；当前展示原WF基底，不把几何旋转当作已完成基底对齐'
@@ -95,9 +97,9 @@ def collect(request,parse=True):
             outputs.append(data)
     if mode=='vasp':
         modes={m['mode'] for m in outputs}
-        if len(modes)!=1:raise ValueError('所选VASP来源进入不同分析内容，请分别分析，或明确选择统一内容')
+        if len(modes)!=1:raise InputNotApplicable('所选VASP来源进入不同分析内容，请分别分析，或明确选择统一内容')
         mode=next(iter(modes))
-    if not 1<=len(request['sources'])<=64:raise ValueError('需要 1–64 个来源')
+    if not 1<=len(request['sources'])<=64:raise InputNotApplicable('需要 1–64 个来源')
     return {'schema':'fpilot.occupation-bundle.v1' if mode=='occupation' else 'fpilot.pdos-bundle.v1' if mode=='pdos' else 'fpilot.onsite-bundle.v2','mode':mode,'models':outputs,'comparison':'分来源展示；PDOS 重心与 Wannier 局域能级含义不同，不做自动跨方法相减或自旋平均'}
 
 def check(request):
