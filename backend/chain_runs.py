@@ -50,6 +50,8 @@ def save(run):
         else:
             db.execute('INSERT INTO chain_runs VALUES(?,?,?,?)',
                        (run['id'], run['project_id'], run['state'], packed))
+        from .task_activity import chain_changed
+        chain_changed(db,current,updated)
         db.commit()
     return updated
 
@@ -554,8 +556,9 @@ def _capacity_wait(rendered):
 
 def pause(run_id, project_id):
     run = get(run_id)
-    if run['project_id'] != project_id or run['state'] != 'ACTIVE':
+    if run['project_id'] != project_id or not (run['state']=='ACTIVE' or run.get('awaiting_original') and run['state']=='BLOCKED'):
         raise ValueError('当前计算链不能暂停')
+    run.pop('awaiting_original',None)
     run.update(state='PAUSED',dispatch_pause_at=ex.now())
     return save(run)
 
@@ -580,6 +583,7 @@ def _recover_blocked_step(step):
                    '派发前检查未通过，没有调用调度器' in str(step.get('blocker')))
     # Reconcile only positive evidence for the same attempt. Failed/scientific
     # blockers retain their existing review and retry budget.
+    if actual=='PREPARED' and step.get('blocker_kind')=='SUBMISSION_UNKNOWN':return False
     if actual=='PREPARED' or (unknown_block and actual in ('SUBMITTED','QUEUED','RUNNING','HELD','EXITING','COMPLETED')):
         step['state'],step['blocker']=actual,None
         step.pop('blocker_kind',None)
@@ -594,6 +598,7 @@ def resume(run_id, project_id):
     run.pop('local_cleanup_blocker',None)
     if run['project_id'] != project_id or run['state'] not in ('PAUSED', 'BLOCKED'):
         raise ValueError('当前计算链不能继续')
+    run.pop('awaiting_original',None)
     was_blocked = run['state'] == 'BLOCKED'
     changed = False
     for step in run['steps']:
@@ -689,7 +694,7 @@ def tick(capacity_context=None):
     capacity_context={} if capacity_context is None else capacity_context
     with closing(database()) as db:
         ids = [row[0] for row in db.execute(
-            "SELECT id FROM chain_runs WHERE state='ACTIVE' ORDER BY rowid")]
+            "SELECT id FROM chain_runs WHERE state='ACTIVE' OR (state='BLOCKED' AND json_type(body,'$.awaiting_original')='object') ORDER BY rowid")]
     for run_id in ids:
         try:
             _tick_one(run_id,capacity_context)
@@ -725,9 +730,42 @@ def _dispatch_pass(run_id,capacity_context=None):
             _update_dispatch(run_id, state='FINISHED', finished_at=ex.now())
 
 
+def _rejoin_confirmed_attempts(run):
+    """Recover an existing submission only. Never retry a prepared/absent job."""
+    if not run.get('authorization') or any(s.get('recovery_operation_id') for s in run['steps']):
+        return False
+    confirmed = {}
+    for node, key in run['awaiting_original'].items():
+        step = next((s for s in run['steps'] if s['node_id']==node), None)
+        if not step or step.get('attempt_id')!=key:
+            return False
+        record = ex.get(key)
+        if (record.get('chain_run_id')!=run['id'] or record.get('chain_step_id')!=node
+                or record.get('chain_plan_hash')!=run.get('plan_hash')
+                or not record.get('job_id') or record['state'] not in ('SUBMITTED','QUEUED','RUNNING','HELD','EXITING','COMPLETED')):
+            return False
+        confirmed[node] = record['state']
+    for step in run['steps']:
+        if step['state']=='BLOCKED' and step['node_id'] not in confirmed and (
+                step.get('attempt_id') or step.get('blocker')!='上游分支已停止'):
+            return False
+    for step in run['steps']:
+        if step['node_id'] in confirmed or step['state']=='BLOCKED':
+            step['state']=confirmed.get(step['node_id'],'PENDING')
+            step['blocker']=None
+            step.pop('blocker_kind',None)
+    run.pop('awaiting_original')
+    run['state']='ACTIVE'
+    return True
+
+
 def _advance(run_id,capacity_context=None):
     run = get(run_id)
     if recycle.inactive('chains',run['id'],run) or run.get('local_cleanup_blocker'):return
+    if run['state']=='BLOCKED' and run.get('awaiting_original'):
+        if not _rejoin_confirmed_attempts(run):
+            return
+        run=save(run)
     if run['state'] != 'ACTIVE':
         return
     by_id = {step['node_id']: step for step in run['steps']}
@@ -740,7 +778,12 @@ def _advance(run_id,capacity_context=None):
         if get(run_id)['state'] != 'ACTIVE':
             return
         if step['state']=='BLOCKED':
-            _recover_blocked_step(step)
+            parent=by_id.get(step.get('parent_id'))
+            if (not step.get('attempt_id') and step.get('blocker')=='上游分支已停止'
+                    and parent and parent['state']!='BLOCKED'):
+                step.update(state='PENDING',blocker=None)
+            else:
+                _recover_blocked_step(step)
             run=save(run)
         if step['state'] in ('DONE', 'BLOCKED'):
             continue
@@ -922,4 +965,9 @@ def _advance(run_id,capacity_context=None):
         save(run)
     elif states <= {'DONE', 'BLOCKED'} and not any(__import__(__package__+'.task_recovery',fromlist=['holds_item']).holds_item(step.get('recovery_operation_id'),step['node_id']) for step in run['steps']):
         run['state'] = 'BLOCKED'
+        blocked=[s for s in run['steps'] if s['state']=='BLOCKED']
+        originals={s['node_id']:s['attempt_id'] for s in blocked
+                   if s.get('blocker_kind')=='SUBMISSION_UNKNOWN' and s.get('attempt_id')}
+        if originals and all(s['node_id'] in originals or not s.get('attempt_id') and s.get('blocker')=='上游分支已停止' for s in blocked):
+            run['awaiting_original']=originals
         save(run)

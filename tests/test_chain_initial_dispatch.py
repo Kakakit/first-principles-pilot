@@ -84,6 +84,42 @@ class InitialDispatchTests(unittest.TestCase):
                 chains.authorize_and_dispatch(run['id'], **changed)
             self.assertEqual(send.call_count, 2)
 
+    def test_lost_scf_receipt_two_views_and_one_dos_completion(self):
+        from backend import task_activity
+        run=self.frozen()
+        root,child=(next(s for s in run['steps'] if s['node_id']==node) for node in ('r','c'))
+        root.update(label='SCF',stage='scf')
+        child.update(label='DOS',stage='dos')
+        run.update(steps=[root,child],node_ids=['r','c'])
+        chains.save(run)
+        def lose_first_receipt(key):
+            record=ex.get(key)
+            if record['chain_step_id']=='r':
+                return ex.save({**record,'state':'UNKNOWN'})
+            return self.submit(key)
+        stack,prepare,submit=self.dispatch_mocks(submit=lose_first_receipt)
+        with stack, patch.object(chains,'convergence',return_value={'status':'CONVERGED'}):
+            payload=self.payload(run)
+            first=chains.authorize_and_dispatch(run['id'],**payload)
+            original=first['steps'][0]['attempt_id']
+            for _ in range(2):
+                chains.authorize_and_dispatch(run['id'],**payload)
+                chains.status(run['id'],'p')
+                chains.tick()
+            self.assertEqual(submit.call_count,1)
+            self.assertEqual(chains.get(run['id'])['awaiting_original'],{'r':original})
+            ex.save({**ex.get(original),'state':'COMPLETED','job_id':'123.host'})
+            chains.tick()
+            dos=chains.get(run['id'])['steps'][1]['attempt_id']
+            self.assertTrue(dos)
+            self.assertEqual(prepare.call_args.kwargs['chain_source_id'],original)
+            self.assertEqual(submit.call_count,2)
+            ex.save({**ex.get(dos),'state':'COMPLETED'})
+            chains.tick();chains.tick()
+            self.assertEqual(submit.call_count,2)
+            self.assertEqual(chains.get(run['id'])['state'],'COMPLETE')
+            self.assertEqual(len([e for e in task_activity.recent() if e['results']]),1)
+
     def test_busy_and_quota_wait_do_not_prepare_or_submit(self):
         for busy, quota, kind in [(True, True, None), (False, False, 'QUOTA')]:
             with self.subTest(busy=busy):

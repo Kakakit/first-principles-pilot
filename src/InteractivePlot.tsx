@@ -1,3 +1,5 @@
+import {openSettings} from './submissionDefaults';
+import ConnectionStatus from './ConnectionStatus';
 import {usePageVisible} from './usePageVisible';
 import {errorMessage,requestJson,requestTimeouts} from './apiClient';
 import {pollSerial} from './pollSerial';
@@ -136,12 +138,13 @@ function dosOption(data:NonNullable<PlotData['dos']>,emin:number,emax:number,com
           yAxis:{type:'value',name:'E − E_F',min:emin,max:paddedEnergyMax(emin,emax),axisLine:{show:true},splitLine:{show:true}},series} as echarts.EChartsOption;
 }
 
-function InteractivePlot({project,initialBandId='',initialDosId='',compact=false,draftNodeId}:{project:Project;initialBandId?:string;initialDosId?:string;compact?:boolean;draftNodeId?:string}){
+function InteractivePlot({project,initialBandId='',initialDosId='',compact=false,draftNodeId,quickDos=false,host}:{quickDos?:boolean;host?:string;project:Project;initialBandId?:string;initialDosId?:string;compact?:boolean;draftNodeId?:string}){
   const visible=usePageVisible();
   const projectId=project.id;
-  const draftKey=draftNodeId?`plot:${projectId}:${draftNodeId}:${initialBandId}:${initialDosId}`:null;
+  const draftKey=quickDos?null:draftNodeId?`plot:${projectId}:${draftNodeId}:${initialBandId}:${initialDosId}`:null;
   const [draft,setDraft]=useSubmissionDraft<PlotDraft>(draftKey,{bandId:initialBandId,dosId:initialDosId,selected:null,emin:-4,emax:4,pointSize:0.5,title:''});
-  const {bandId,dosId,emin,emax,pointSize,title}=draft;
+  const {emin,emax,pointSize,title}=draft;
+  const bandId=quickDos?'':draft.bandId,dosId=quickDos?initialDosId:draft.dosId;
   const selected=draft.selected??emptySelection;
   const updateDraft=(patch:Partial<PlotDraft>)=>setDraft(current=>({...current,...patch}));
   const requests=useRequestScope(JSON.stringify([projectId,bandId,dosId]));
@@ -151,6 +154,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
   const [pollError,setPollError]=useState(''),[pollRevision,setPollRevision]=useState(0),[preparing,setPreparing]=useState(false);
   const jobId=job?.id;
   const running=activePlotStates.includes(job?.state||'');
+  const [seriesRetry,setSeriesRetry]=useState(0);
   const exporting=useRef(false),[saving,setSaving]=useState(false);
   const seriesQueue=useRef<{running:boolean;pending?:()=>Promise<void>;controller?:AbortController}>({running:false});
   useEffect(()=>{
@@ -165,7 +169,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
     const when=attemptTime?`${attemptTime[1].slice(4,6)}/${attemptTime[1].slice(6,8)} ${attemptTime[2].slice(0,2)}:${attemptTime[2].slice(2,4)}`:'';
     return `${node?.data.label||item.stage} · ${item.job_id||'未提交'} · ${item.host}${when?' · '+when:''}`;
   };
-  useEffect(()=>{const controller=new AbortController();void api(`/api/interactive-plots/candidates?project_id=${encodeURIComponent(projectId)}`,undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setCandidates(value.attempts);}).catch(caught=>{if(!controller.signal.aborted)setError((caught as Error).message);});return()=>controller.abort();},[projectId]);
+  useEffect(()=>{if(quickDos)return;const controller=new AbortController();void api(`/api/interactive-plots/candidates?project_id=${encodeURIComponent(projectId)}`,undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setCandidates(value.attempts);}).catch(caught=>{if(!controller.signal.aborted)setError((caught as Error).message);});return()=>controller.abort();},[projectId,quickDos]);
   useEffect(()=>{
     setData(null);
     setJob(null);
@@ -179,7 +183,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
     if(bandId)query.set('band_attempt_id',bandId);
     if(dosId)query.set('dos_attempt_id',dosId);
     void api(`/api/interactive-plots/cached?${query}`,undefined,request.signal)
-      .then(value=>{if(request.current()&&value.state!=='ABSENT')setJob(value);})
+      .then(value=>{if(!request.current())return;if(value.state!=='ABSENT')setJob(value);else if(quickDos)void prepare();})
       .catch(caught=>{if(request.current())setError(errorMessage(caught));});
   },[requests]);
   useEffect(()=>{
@@ -207,7 +211,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
   const legendGroups=useMemo(()=>available.map(({element})=>({element,orbitals:selected.filter(item=>item.startsWith(`${element}|`)).map(item=>item.split('|')[1])})).filter(group=>group.orbitals.length),[available,selected]);
   useEffect(()=>{
     if(job?.state!=='READY'||!meta)return;
-    if(draft.selected===null){const defaults=[key('Fe','d'),key('Cr','d'),key('O','p')].filter(value=>{const [element,group]=value.split('|');return available.some(item=>item.element===element&&(item.orbitals.includes(group)||groups[group]?.some(name=>item.orbitals.includes(name))))});updateDraft({selected:defaults});}
+    if(!quickDos&&draft.selected===null){const defaults=[key('Fe','d'),key('Cr','d'),key('O','p')].filter(value=>{const [element,group]=value.split('|');return available.some(item=>item.element===element&&(item.orbitals.includes(group)||groups[group]?.some(name=>item.orbitals.includes(name))))});updateDraft({selected:defaults});}
   },[job?.state,meta,available]);
   useEffect(()=>{
     if(!visible||job?.state!=='READY'||!Number.isFinite(emin)||!Number.isFinite(emax)||emin>=emax)return;
@@ -220,7 +224,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
         queue.controller=controller;
         try{
           const value=await api('/api/interactive-plots/series',{cache_id:job.id,selected:selected.map(item=>{const [element,orbital]=item.split('|');return {element,orbital};}),emin,emax},controller.signal);
-          if(!cancelled)setData(value);
+          if(!cancelled){setData(value);setError('');}
         }catch(caught){if(!cancelled)setError(errorMessage(caught));}
         finally{queue.controller=undefined;}
       };
@@ -229,7 +233,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
     };
     const timer=window.setTimeout(()=>void run(),remote?500:120);
     return ()=>{cancelled=true;if(!remote)controller.abort();window.clearTimeout(timer);};
-  },[visible,job?.state,job?.id,selected,emin,emax]);
+  },[visible,job?.state,job?.id,selected,emin,emax,seriesRetry]);
   const prepare=async(force=false)=>{
     const request=requests.start('selection');
     setPreparing(true);
@@ -290,26 +294,31 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
     const items:Array<{id:string;title:string;height:number;build:()=>echarts.EChartsOption}>=[];
     if(data?.band){const band=data.band;for(let i=0;i<band.spins;i++)items.push({id:'spin'+i,title:band.spins===1?'能带与 fatband · 电荷投影':label(i),height:compact?300:390,build:()=>bandOption(band,i,emin,emax,pointSize,componentColor)});
       if(band.spins===2)items.push({id:'combined',title:'上下自旋叠加',height:compact?300:390,build:()=>bandOption(band,undefined,emin,emax,pointSize,componentColor)});}
-    if(data?.dos){const dos=data.dos;items.push({id:'dos',title:dos.spins===2?'上下自旋镜像 PDOS':'PDOS',height:compact?320:460,build:()=>dosOption(dos,emin,emax,componentColor)});}
+    if(data?.dos){const dos=data.dos;items.push({id:'dos',title:quickDos&&!dos.traces.length?'总态密度':dos.spins===2?'上下自旋镜像 DOS':'态密度',height:compact?320:460,build:()=>dosOption(dos,emin,emax,componentColor)});}
     return items;
-  },[data,emin,emax,pointSize,componentColor,compact]);
-  return <section className="input-submit-card interactive-plot-workspace"><h3>内置交互式 fatband／PDOS</h3>
+  },[data,emin,emax,pointSize,componentColor,compact,quickDos,selected.length]);
+  const issue=job?.error||error;
+  const chartPanels=data&&<div className={`interactive-plot-panels${data.band?.spins===1?" single-channel":""}`}>{plotBuilders.map(plot=><article key={plot.id} className={plot.id==="dos"?"interactive-dos-panel":""}><h4>{plot.title}</h4><DeferredChart build={plot.build} height={plot.height}/></article>)}</div>;
+  return <section className="input-submit-card interactive-plot-workspace"><h3>{quickDos?"态密度":"内置交互式 fatband／PDOS"}</h3>
+    {quickDos&&chartPanels}{quickDos&&!data&&!issue&&<p role="status">{running||preparing?"正在从服务器提取 DOS…":"正在读取本次 DOS…"}</p>}
+    {!quickDos&&<>
     <div className="parameter-grid"><label className="field">已完成能带 attempt<select value={bandId} onChange={e=>selectSource({bandId:e.target.value})}><option value="">不显示 fatband</option>{candidates.filter(item=>item.stage==='bands').map(item=><option key={item.id} value={item.id} title={attemptLabel(item,project,true)}>{candidateLabel(item)}</option>)}</select></label><label className="field">已完成 DOS attempt<select value={dosId} onChange={e=>selectSource({dosId:e.target.value})}><option value="">不显示 PDOS</option>{candidates.filter(item=>item.stage==='dos').map(item=><option key={item.id} value={item.id} title={attemptLabel(item,project,true)}>{candidateLabel(item)}</option>)}</select></label></div>
     {(bandId||dosId)&&<p>来源：{candidates.filter(item=>item.id===bandId||item.id===dosId).map(item=>`${candidateLabel(item)} · ${item.scf_attempt_id?'使用相连 SCF 参考':'使用本任务参考'}`).join('；')}</p>}
     <button className="button primary" disabled={!bandId&&!dosId||preparing||running} onClick={()=>void prepare()}>{preparing?'正在准备绘图数据…':job?.state==='READY'?'使用本机绘图缓存':'准备本地绘图数据'}</button>
-    {job?.state==='READY'&&<button className="button" disabled={preparing} onClick={()=>void prepare(true)}>刷新远端来源</button>}
-    {job&&<p role="status">{job.state} · {bytes(job.downloaded_bytes||0)} / {bytes(job.total_bytes||0)} · 本机可用 {job.available_bytes?bytes(job.available_bytes):'未记录'} {job.current_file||''}{job.error&&` · ${job.error}`}</p>}
+    </>}{!quickDos&&job?.state==='READY'&&<button className="button" disabled={preparing} onClick={()=>void prepare(true)}>刷新远端来源</button>}
+    {!quickDos&&job&&<p role="status">{job.state} · {bytes(job.downloaded_bytes||0)} / {bytes(job.total_bytes||0)} · 本机可用 {job.available_bytes?bytes(job.available_bytes):'未记录'} {job.current_file||''}{job.error&&` · ${job.error}`}</p>}
     {pollError&&<div><p role="alert" className="structure-error">绘图状态暂时读取失败，稍后会继续查询。{pollError}</p><button className="button" type="button" onClick={()=>setPollRevision(value=>value+1)}>重新读取状态</button></div>}
-    {meta&&<><p>{meta.sources.length} 个来源文件 · 绘图数据已保存到本机</p><p>能带 E_F：{meta.band?.energy_reference.fermi_eV??'未选'} eV；DOS E_F：{meta.dos?.energy_reference.fermi_eV??'未选'} eV。各图按各自来源归零。</p><details><summary>本机文件大小与来源</summary>{meta.sources.map((source,index)=><p key={index}>{source.name} · {bytes(source.size_bytes)} · <code>{source.local_path}</code></p>)}</details>{meta.dos?.projection_note&&<p className="handoff-warning">{meta.dos.projection_note}</p>}{meta.compatibility_note&&<p className="handoff-warning">{meta.compatibility_note}</p>}
+    {quickDos&&issue&&<div role="alert"><p>{issue}</p>{/numpy|no module named|python.*not found/i.test(issue)&&<button className="button" onClick={()=>openSettings("extensions",{alias:host})}>选择分析环境</button>}{host&&<ConnectionStatus alias={host}/>}<button className="button" disabled={preparing||running} onClick={()=>{if(job?.state==="READY"){setError("");setSeriesRetry(n=>n+1);}else void prepare();}}>重新读取 DOS</button></div>}
+    {quickDos&&meta?.dos?.projection_note&&<p>{meta.dos.projection_note}</p>}{meta&&<details open={!quickDos||undefined}><summary>{quickDos?"分波、能量范围与来源":"绘图设置与来源"}</summary><p>{meta.sources.length} 个来源文件 · 绘图数据已保存到本机</p><p>能带 E_F：{meta.band?.energy_reference.fermi_eV??'未选'} eV；DOS E_F：{meta.dos?.energy_reference.fermi_eV??'未选'} eV。各图按各自来源归零。</p><details><summary>本机文件大小与来源</summary>{meta.sources.map((source,index)=><p key={index}>{source.name} · {bytes(source.size_bytes)} · <code>{source.local_path}</code></p>)}</details>{!quickDos&&meta.dos?.projection_note&&<p className="handoff-warning">{meta.dos.projection_note}</p>}{meta.compatibility_note&&<p className="handoff-warning">{meta.compatibility_note}</p>}
       {meta.band&&<BandEdges reference={meta.band.energy_reference}/>}<div className="parameter-grid"><label className="field">能量下界 E−E_F / eV<input type="number" step="0.1" value={emin} onChange={e=>{setData(null);updateDraft({emin:Number(e.target.value)});}}/></label><label className="field">能量上界 E−E_F / eV<input type="number" step="0.1" value={emax} onChange={e=>{setData(null);updateDraft({emax:Number(e.target.value)});}}/></label></div>
       {meta.band&&<label className="field fatband-point-size">彩点大小 · {pointSize.toFixed(1)} 倍<input type="range" min="0.1" max="1.5" step="0.1" value={pointSize} onChange={e=>updateDraft({pointSize:Number(e.target.value)})}/></label>}
       <div className="orbital-selector">{available.map(({element,orbitals})=><fieldset key={element}><legend>{element}</legend>{Object.entries(groups).map(([group,components])=><div key={group}><label><input type="checkbox" checked={selected.includes(key(element,group))} disabled={!components.some(name=>orbitals.includes(name))&&!orbitals.includes(group)} onChange={()=>toggle(key(element,group))}/>{group}-all</label><div className="orbital-components">{components.filter(name=>group!=='s').map(name=><label key={name}><input type="checkbox" checked={selected.includes(key(element,name))} disabled={!orbitals.includes(name)} onChange={()=>toggle(key(element,name))}/>{name}</label>)}</div></div>)}</fieldset>)}</div>
-    </>}
+    </details>}
     {!data&&(preparing||running)&&<div className="plot-space-reserve" aria-hidden="true" style={{minHeight:bandId?(compact?300:390):(compact?320:460)}}/>}
-    {data&&<div className={`interactive-plot-panels${data.band?.spins===1?' single-channel':''}`}>{plotBuilders.map(plot=><article key={plot.id} className={plot.id==='dos'?'interactive-dos-panel':''}><h4>{plot.title}</h4><DeferredChart build={plot.build} height={plot.height}/></article>)}</div>}
+    {!quickDos&&chartPanels}
     {data&&<div className="plot-color-legend" aria-label="元素与轨道颜色图例">{legendGroups.map(group=><div className="plot-legend-group" key={group.element}><strong>{group.element}</strong>{group.orbitals.map(orbital=><span key={orbital}><i className="plot-legend-dot" style={{backgroundColor:componentColor(group.element,orbital)}}/>{orbital==='p'?'p-all':orbital==='d'?'d-all':orbital}</span>)}</div>)}{(data.band?.spins===2||data.dos?.spins===2)&&<small>自旋：实线／圆点为 up，虚线／三角为 down；颜色由元素和轨道决定。</small>}</div>}
     {data&&<><label className="field">图片标题<input value={title} onChange={e=>updateDraft({title:e.target.value})} placeholder="例如 CrFeO 投影能带与 DOS"/></label><button className="button primary" disabled={saving} onClick={()=>void save()}>{saving?'正在保存…':'保存当前图与曲线数据'}</button></>}
-    {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="structure-error">{error}</p>}
+    {message&&<p role="status">{message}</p>}{!quickDos&&error&&<p role="alert" className="structure-error">{error}</p>}
   </section>;
 }
 

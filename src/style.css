@@ -886,9 +886,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .extension-field-explained aside p{margin:0}.extension-advanced{margin:20px 0;padding:14px;border:1px solid var(--color-border);border-radius:var(--radius)}.extension-advanced>summary{cursor:pointer;font-weight:600}.extension-array-action{margin:4px 6px 4px 0;min-height:32px}.extension-options input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--color-accent)}
 @media(max-width:800px){.extension-field-explained{grid-template-columns:1fr;gap:6px}}
 
-/* Frozen notes are inspectable without stretching the run selector. */
-.result-full-note{margin:8px 0;max-width:100%;overflow-wrap:anywhere}.result-full-note p{white-space:pre-wrap;max-height:160px;overflow:auto}
-
 /* Common result host: all installed extensions share these location receipts. */
 .extension-remote-storage{margin:16px 0;padding:16px;border:1px solid var(--color-success);border-left-width:4px;border-radius:var(--radius);background:var(--color-success-soft)}
 .extension-remote-storage>strong{font-size:var(--font-size);color:var(--color-success)}
@@ -900,3 +897,8 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .extension-downloads>div{max-width:100%}
 
 .extension-remote-only{margin-top:16px;padding-top:12px;border-top:1px solid var(--color-border)}
+
+.activity-anchor{position:relative}
+.activity-popover{position:absolute;z-index:40;right:0;top:100%;width:min(24rem,85vw);max-height:65vh;overflow:auto;padding:1rem;background:var(--color-surface-raised);color:var(--color-text);box-shadow:0 6px 28px #0004;border-radius:12px}
+.activity-popover article{padding:.75rem 0}.activity-popover small{display:block;margin-top:.3rem}.activity-popover p{margin:.35rem 0}
+.canvas-chain-progress{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:.3rem 1rem;background:var(--color-surface);font-size:.85rem}

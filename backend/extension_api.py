@@ -62,6 +62,11 @@ def sources(project_id:str):return call(runs.source_catalog,project_id)
 @router.post('/context')
 def context(payload:dict):return call(runs.context,payload)
 
+@router.post('/preflight')
+def preflight(payload:dict):
+    from .extension_preflight import preflight as inspect
+    return call(inspect,payload)
+
 @router.post('/check')
 def check(payload:dict):return call(runs.check,payload)
 

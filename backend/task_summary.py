@@ -44,8 +44,8 @@ def scan(row):
 
 def project(project_id):
     return {'attempts':attempts(project_id),'scans':{'batches':[scan(r) for r in scans.history(project_id)]},
-            'chains':{'runs':[{k:r[k] for k in ('id','state') if k in r} | {
-                'steps':[{k:s[k] for k in ('node_id','state') if k in s} for s in r['steps']]}
+            'chains':{'runs':[{k:r[k] for k in ('id','state','awaiting_original') if k in r} | {
+                'steps':[{k:s[k] for k in ('node_id','state','label','parent_id','waiting_reason','blocker','attempt_id') if k in s} for s in r['steps']]}
                 for r in chain_runs.history(project_id)]}}
 
 

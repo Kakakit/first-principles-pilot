@@ -1695,6 +1695,12 @@ def execution_history(project_id: Optional[str]=None, view: str='full', limit: i
     return execution.history(project_id)
 
 
+@app.get('/api/task-activity')
+def task_activity_list():
+    from .task_activity import recent
+    return recent()
+
+
 @app.get('/api/projects/{project_id}/task-summary')
 def project_task_summary(project_id: str):
     from . import task_summary

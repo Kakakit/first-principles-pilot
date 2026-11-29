@@ -113,7 +113,14 @@ try:
     if candidate.stat().st_size>10485760:
         receipt.update(remote_only=True,remote_directory=str(work))
         receipt.pop('eigenval_text',None)
-        np.savez_compressed(str(candidate),metadata=np.array(json.dumps(receipt)))
+        small={}
+        if REQUEST['kind']=='dos':
+            small={name:arrays[name] for name in ('dos_energy','dos_total')}
+            receipt['metadata']['local_total']=True
+        np.savez_compressed(str(candidate),metadata=np.array(json.dumps(receipt)),**small)
+        if small and candidate.stat().st_size>10485760:
+            receipt['metadata'].pop('local_total')
+            np.savez_compressed(str(candidate),metadata=np.array(json.dumps(receipt)))
         if candidate.stat().st_size>10485760:raise ValueError('绘图摘要仍超过 10 MiB，原始数据保留在服务器')
     candidate.replace(out)
 finally:
@@ -194,7 +201,8 @@ def selected_series(meta, selected, emin, emax, directory):
     def part(kind):
         info={**meta,'band':meta['band'] if kind=='band' else None,'dos':meta['dos'] if kind=='dos' else None}
         remote=meta.get('remote_parts',{}).get(kind)
-        if not remote:return plots._series_data(info,directory,selected,emin,emax)
+        if not remote or (kind=='dos' and not selected and meta['dos'].get('local_total')):
+            return plots._series_data(info,directory,selected,emin,emax)
         record=execution.get(remote['attempt_id']);recycle.assert_available('attempts',record['id'],record)
         root=remote['remote_directory']
         functions=(' _selection _orbital_indexes _reciprocal_lattice _series_data').split()

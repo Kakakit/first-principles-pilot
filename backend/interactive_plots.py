@@ -208,6 +208,7 @@ def cached(project_id: str, band_attempt_id: str | None = None, dos_attempt_id: 
             return dict(job)
     meta = _metadata(CACHE_ROOT / key)
     if not meta or meta.get('project_id') != project_id or meta.get('band_attempt_id') != band_attempt_id or meta.get('dos_attempt_id') != dos_attempt_id:
+        if job and job['state']=='FAILED':return dict(job)
         return {'id': key, 'state': 'ABSENT'}
     _available(meta)
     return {'id': key, 'state': 'READY', 'metadata': meta,
@@ -711,7 +712,7 @@ def _series_data(meta, directory, selected, emin, emax):
     if meta.get('dos'):
         info=meta['dos']; energy=np.load(directory/'dos_energy.npy',mmap_mode='r')
         total=np.load(directory/'dos_total.npy',mmap_mode='r')
-        projected=np.load(directory/'dos_projected.npy',mmap_mode='r')
+        projected=np.load(directory/'dos_projected.npy',mmap_mode='r') if selection else None
         mask=(energy-info['energy_reference']['fermi_eV']>=emin)&(energy-info['energy_reference']['fermi_eV']<=emax)
         traces=[]
         for element, orbital in selection:

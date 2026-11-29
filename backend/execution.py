@@ -114,6 +114,8 @@ def save(record, expected_updated_at=False):
                 allowed += ('status_receipt','evidence','updated_at')
             record={**record,**existing,**{k:record[k] for k in allowed if k in record}}
         if existing.get('state') != record['state']:
+            from .task_activity import attempt_changed
+            attempt_changed(c, record)
             control.journal(c,record['id'],'STATE_CHANGED',{'from':existing.get('state'),'to':record['state'],'job_id':record.get('job_id')})
         from . import branch_bindings
         branch_bindings.commit(c,record)
@@ -781,6 +783,8 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
     record={'id':key,'state':'PREPARED','created_at':now(),'bundle_id':bundle_id,'config':stored_config,
             'probe_id':probe_id,'node':node,'cores':cores,'reason':reason,'profile':rendered['profile'],
             'project_id':identity['project_id'],'flow_id':identity['flow_id'],'node_id':identity['node_id'],
+            'project_name':project.get('name'),
+            'node_label':next((n.get('data',{}).get('label') for n in project.get('nodes',[]) if n.get('id')==identity['node_id']),None),
             'project_slug':identity['project_slug'],'flow_slug':identity['flow_slug'],
             'stage_sequence':identity['stage_sequence'],'stage_slug':identity['stage_slug'],
             'attempt_segment':attempt_segment,

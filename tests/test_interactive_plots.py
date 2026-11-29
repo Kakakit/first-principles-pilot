@@ -22,6 +22,34 @@ Direct
 
 
 class InteractivePlotTests(unittest.TestCase):
+    def test_two_pages_opening_dos_share_one_prepare(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from backend.analysis_queue import executor
+        barrier=Barrier(2)
+        def record(*_):
+            barrier.wait(timeout=5)
+            return {'id':'dos'}
+        with tempfile.TemporaryDirectory() as folder, patch.object(plots,'CACHE_ROOT',Path(folder)), patch.dict(plots.JOBS,{},clear=True), patch.object(plots,'_record',side_effect=record), patch('backend.recycle.assert_available'), patch.object(executor,'submit') as extraction:
+            with ThreadPoolExecutor(2) as pool:
+                results=list(pool.map(lambda _:plots.prepare('p',dos_attempt_id='dos'),range(2)))
+            self.assertEqual(results[0]['id'],results[1]['id'])
+            extraction.assert_called_once()
+            self.assertEqual(plots.cached('p',dos_attempt_id='dos')['state'],'GENERATING')
+
+    def test_total_curve_from_large_dos_is_available_offline_at_another_range(self):
+        import numpy as np
+        from backend import compact_plots, remote_cache
+        with tempfile.TemporaryDirectory() as folder, patch.object(remote_cache,'ROOT',Path(folder)), patch.object(compact_plots.safe_files,'pull_many',side_effect=AssertionError('unexpected SSH')):
+            directory=Path(folder)
+            np.save(directory/'dos_energy.npy', [3.,4.,5.])
+            np.save(directory/'dos_total.npy', [[1.,2.,3.]])
+            meta={'id':'x','sources':[],'band':None,'dos':{'local_total':True,'elements':[],'orbitals':[],'spins':1,'energy_reference':{'fermi_eV':4.}},'remote_parts':{'dos':{'attempt_id':'dos'}}}
+            for lo,hi,expected in [(-4,4,[1.,2.,3.]),(0,1,[2.,3.])]:
+                result=compact_plots.selected_series(meta,[],lo,hi,directory)
+                self.assertEqual(result['dos']['total'],[expected])
+                self.assertEqual(result['dos']['traces'],[])
+
     def test_pband_file_groups_exclude_soc_magnetization_components(self):
         self.assertEqual(plots._pband_names(['Fe','O'],{
             'PBAND_Fe_SOC.dat','PBAND_O_SOC.dat','PBAND_Fe_SOC_SX.dat',

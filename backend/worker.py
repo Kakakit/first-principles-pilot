@@ -77,7 +77,6 @@ def tick(refresh=None, notify=False, *, tracking_only=False):
                     updated=ex.refresh(r['id'],poll_receipt=scheduler.get(r['id']),automatic=True,**options)
                 checked+=1
                 if not tracking_only and updated['state']=='FAILED':control.freeze_failure(r['id'])
-                if notify and updated['state'] in ('FAILED','COMPLETED') and not recycle.inactive('attempts',r['id'],r):notify_terminal(r['id'])
             except Exception as exc:
                 if recycle.inactive('attempts',r['id'],r):continue
                 message=control.redact(str(exc))[:1000]
@@ -94,7 +93,9 @@ def tick(refresh=None, notify=False, *, tracking_only=False):
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(4,len(groups)))) as pool:
         for count,failures in pool.map(isolated_host,groups.items()):
             checked+=count;errors.extend(failures)
+    from .task_activity import deliver
     if tracking_only:
+        if notify:deliver()
         return {'checked':checked,'errors':errors}
     with closing(ex.db()) as c:
         failed=[row[0] for row in c.execute("SELECT id FROM attempts WHERE state='FAILED'")]
@@ -124,15 +125,8 @@ def tick(refresh=None, notify=False, *, tracking_only=False):
     from . import file_lifecycle
     try:file_lifecycle.tick()
     except Exception as exc:errors.append({'batch':'remote-cleanup','message':control.redact(str(exc))[:1000]})
+    if notify:deliver()
     return {'checked':checked,'errors':errors}
-
-
-def notify_terminal(key):
-    record=ex.get(key)
-    if record.get('notification') or sys.platform!='darwin':return
-    message='{} {}：{}，科学结论未审核'.format(record['config']['alias'],record.get('job_id'),record['state'])
-    result=subprocess.run(['osascript','-e','on run argv','-e','display notification (item 1 of argv) with title "计算工作台" sound name "Glass"','-e','end run',message],capture_output=True,text=True,timeout=10)
-    record=ex.get(key);record['notification']={'returncode':result.returncode,'stderr':result.stderr[:500]};ex.save(record)
 
 
 def interval_seconds(override=None):
@@ -179,7 +173,7 @@ def run(interval=None, once=False, mode='advance'):
                     heartbeat.update(heartbeat_epoch=time.time(),interval_seconds=interval_seconds(interval))
                     control.write_json(ex.ROOT/'worker-state.json',heartbeat)
                     try:
-                        result=tick(tracking_only=True) if mode=='track' else tick(notify=os.environ.get('FPILOT_NOTIFICATIONS','1')!='0')
+                        result=tick(tracking_only=mode=='track',notify=os.environ.get('FPILOT_NOTIFICATIONS','1')!='0')
                     except Exception as exc:
                         result={'checked':0,'errors':[{'batch':'worker-cycle','message':control.redact(str(exc))[:1000]}]}
                     heartbeat.update(heartbeat_epoch=time.time(),last_cycle=result)

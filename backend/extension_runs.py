@@ -248,7 +248,7 @@ def context(payload):
     for item in p.catalog():
         if not item.get('enabled'):continue
         # Stage/role filtering comes only from the manifest, never an ID branch.
-        if any(s['kind'] not in item['contexts'] or item['stages'] and s['stage'] not in item['stages'] for s in sources):continue
+        if not payload.get('selection_only') and any(s['kind'] not in item['contexts'] or item['stages'] and s['stage'] not in item['stages'] for s in sources):continue
         reasons=blockers(item,sources,payload.get('location','local'))
         if not hasattr(reasons,'issues'):
             from .action_issues import IssueMessages
@@ -257,14 +257,14 @@ def context(payload):
         if location in item['execution']['locations']:
             try:
                 runtime=environments.resolve(item['id'],location,payload.get('alias',''))
-                if location=='local':
+                if location=='local' and not payload.get('selection_only'):
                     environment=p.doctor(p.installed(item['id']),python=runtime['python'],background=True)
                     if environment and not environment['ready']:reasons.add('extension.environment','本机缺依赖或 Python 不可用：'+', '.join(environment.get('missing') or [environment.get('reason') or '请重新检查环境']),'settings.extensions',page='settings',section='extensions',subpage=None)
             except ValueError as exc:reasons.add('extension.runtime',str(exc),'settings.extensions',page='settings',section='extensions',subpage=None)
         try:display=p.mode_manifest(item,sources)
         except ValueError:display=item
         rows.append({**display,'blockers':reasons,'blocking_issues':reasons.issues,'runtime':runtime,'runtime_doctor':environment,
-                     'environment_checking':location=='local' and runtime is not None and environment is None})
+                     'environment_checking':not payload.get('selection_only') and location=='local' and runtime is not None and environment is None})
     return {'extensions':rows,'sources':[{k:v for k,v in s.items() if k!='poscar'} for s in sources]}
 
 
@@ -321,6 +321,24 @@ def preview_binding(binding, manifest):
     return {**binding, 'sources': normalized}
 
 
+def _preview_digest(binding, manifest):
+    normalized = preview_binding(binding, manifest)
+    return hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+
+def _save_preview(binding, manifest, resources, compact):
+    if compact:
+        # Repeated form edits must not archive copies of uploaded option files.
+        digest = _preview_digest(binding, manifest)
+        key = digest[:32]
+        value = {'binding_digest':digest}
+    else:
+        key = uuid.uuid4().hex
+        value = {'binding':binding}
+    p.atomic_json(ROOT/'analysis-previews'/(key+'.json'),{**value,'created_at':now(),'resources':resources})
+    return key
+
+
 def _analysis_root(payload,sources,runtime):
     """Follow the primary source's frozen project, or the current project layout."""
     from . import remote_paths
@@ -372,7 +390,10 @@ def _start(payload):
     if location!='local' or payload.get('preview_id'):
         approval=json.loads((ROOT/'analysis-previews'/(payload.get('preview_id','')+'.json')).read_text()) if __import__('re').fullmatch(r'[a-f0-9]{32}',payload.get('preview_id','')) else None
         binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,**remote_binding}
-        if not approval or preview_binding(approval['binding'],manifest)!=preview_binding(binding,manifest):raise ValueError('来源、选项、分析目录或运行环境已改变，请重新预览')
+        matches = approval and (
+            approval['binding_digest'] == _preview_digest(binding,manifest) if 'binding_digest' in approval
+            else preview_binding(approval['binding'],manifest) == preview_binding(binding,manifest))
+        if not matches:raise ValueError('来源、选项、分析目录或运行环境已改变，请重新预览')
         runtime=copy.deepcopy(runtime)
     environment=p.doctor(receipt,python=runtime['python']) if location=='local' else None
     if environment is not None and not environment['ready']:raise ValueError('本地环境未满足：'+', '.join(environment.get('missing') or [environment.get('reason') or '请检查依赖']))
@@ -668,23 +689,24 @@ def output(key,name):
     return p.inside(dest/'outputs',name),item['media_type']
 
 
-def preview(payload):
-    receipt=p.installed(payload['extension_id']);manifest=receipt['manifest']
+def preview(payload, *, sources=None, receipt=None, runtime=None, compact=False):
+    receipt=receipt or p.installed(payload['extension_id']);manifest=receipt['manifest']
     if not receipt['enabled']:raise ValueError('扩展已停用')
-    sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=True);options=p.options_for(manifest,payload.get('options') or {})
+    if sources is None:sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=True)
+    options=p.options_for(manifest,payload.get('options') or {})
     location=payload.get('location','local');reasons=blockers(manifest,sources,location)
     if reasons:raise ValueError('；'.join(reasons))
-    runtime=environments.resolve(manifest['id'],location,payload.get('alias',''));environments.expected(runtime,payload)
+    runtime=runtime or environments.resolve(manifest['id'],location,payload.get('alias',''));environments.expected(runtime,payload)
     if location=='local':
-        key=uuid.uuid4().hex;binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime}
-        p.atomic_json(ROOT/'analysis-previews'/(key+'.json'),{'created_at':now(),'binding':binding,'resources':{'ready':True}})
+        binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime}
+        key=_save_preview(binding,manifest,{'ready':True},compact)
         return {'preview_id':key,'ready':True,'runtime':runtime,'options':copy.deepcopy(options),'reason':'使用选定本地解释器，在独立目录运行'}
     if any(s.get('alias') and s['alias']!=runtime['alias'] for s in sources):raise ValueError('远端来源需与运行主机相同')
     analysis_root=_analysis_root(payload,sources,runtime)
     resources={'ready':True}
     if not resources['ready']:return resources
-    key=uuid.uuid4().hex;binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,'remote_analysis_root':analysis_root,'project_id':payload.get('project_id')}
-    p.atomic_json(ROOT/'analysis-previews'/(key+'.json'),{'created_at':now(),'binding':binding,'resources':resources})
+    binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,'remote_analysis_root':analysis_root,'project_id':payload.get('project_id')}
+    key=_save_preview(binding,manifest,resources,compact)
     text=remote.script(runtime,analysis_root+'/analysis-preview',manifest['entrypoint'],location,(resources.get('selection') or {}).get('requested_cores'),manifest['execution']['timeout_seconds'])
     return {'preview_id':key,'ready':True,'resources':resources,'runtime':runtime,'script':text,'remote_analysis_root':analysis_root,'reason':'分析保存位置：'+analysis_root+'/<analysis ID>。将在独立子目录执行 doctor、check、run；来源文件只读','options':copy.deepcopy(options)}
 
