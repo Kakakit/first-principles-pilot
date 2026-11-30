@@ -35,6 +35,6 @@ export default function PyW90PreDosPanel({project,nodeId,projectionText,onProjec
  <p>{result.data.numerics?.method==='gauss300'?'300 点高斯积分':'三次样条直接积分'}</p><PyW90ProjectionDiagnostic selection={result.data.dos_selection} projections={result.data.projections}/>
  <button className="button" disabled={busy||!fresh||!result.data.projections.length} onClick={()=>{const after=result.data.projections.join('\n');setAdoption({before:projectionText,after});onProjections(after);}}>用建议替换投影</button>
  {adoption&&<button className="button" disabled={projectionText!==adoption.after} onClick={()=>{onProjections(adoption.before);setAdoption(null);}}>撤销采用投影</button>}
- <details><summary>命令、完整输出与来源核验</summary>{result.data.runs.map((r,i)=><pre className="input-text" key={i}>{r.arguments.join(' ')}{'\n'}{r.stdout}{'\n'}{r.stderr}</pre>)}<pre>{JSON.stringify({attempt:result.data.source_attempt_id,files:result.data.source_hashes},null,2)}</pre></details></div>}
+ <details><summary>命令、完整输出与来源核验</summary>{result.data.runs.map((r,i)=><pre className="input-text" key={i}>{r.arguments.join(' ')}{'\n'}{r.stdout}{'\n'}{r.stderr}</pre>)}<p>来源文件：{Object.keys(result.data.source_hashes).join('、')||'未记录'}</p></details></div>}
  </section>;
 }

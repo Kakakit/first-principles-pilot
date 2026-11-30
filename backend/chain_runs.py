@@ -12,6 +12,7 @@ from . import artifacts, band_path, execution as ex, execution_control as contro
 from . import inputs, servers, recycle, source_contracts
 from .storage import validate_workspace
 from .platform_runtime import exclusive_lock
+from . import structure_batch_runs
 
 KINDS = ('relax', 'scf', 'bands', 'dos', 'vasp-wannier')
 MODEL_TAGS = ('GGA', 'ENCUT', 'PREC', 'ISPIN', 'LDAU', 'LDAUTYPE',
@@ -39,6 +40,15 @@ def save(run):
         if current and current['revision'] != run['revision']:
             db.rollback()
             raise ValueError('计算链状态已变化，请刷新后重试')
+        if current and run.get('authorization') and not current.get('authorization'):
+            for (body,) in db.execute("SELECT body FROM chain_runs WHERE project_id=? AND id<>? AND state IN ('ACTIVE','PAUSED','BLOCKED')",
+                                      (run['project_id'], run['id'])):
+                other = json.loads(body)
+                if ((run.get('structure_batch') or other.get('structure_batch')) and other.get('authorization')
+                        and set(other['node_ids']).intersection(run['node_ids'])
+                        and (other['state'] != 'BLOCKED' or other.get('awaiting_original') or any(s.get('blocker_kind')=='SUBMISSION_UNKNOWN' for s in other['steps']))
+                        and not recycle.inactive('chains',other['id'],other)):
+                    raise ValueError('所选节点已有活动授权，请查看原运行')
         if current == run:
             db.rollback()
             return run
@@ -135,10 +145,10 @@ def history(project_id):
     return [item for row in rows if not recycle.inactive('chains',(item := json.loads(row[0]))['id'],item)]
 
 
-def _selected(project, node_ids):
+def _selected(project, node_ids, limit=64):
     validate_workspace({'activeId': project['id'], 'projects': [project]})
-    if not isinstance(node_ids, list) or not 1 <= len(node_ids) <= 64 or len(node_ids) != len(set(node_ids)):
-        raise ValueError('请选择 1–64 个不重复的 VASP 计算节点')
+    if not isinstance(node_ids, list) or not 1 <= len(node_ids) <= limit or len(node_ids) != len(set(node_ids)):
+        raise ValueError(f'请选择 1–{limit} 个不重复的 VASP 计算节点')
     nodes = {item['id']: item for item in project['nodes']}
     if any(key not in nodes or nodes[key]['data']['kind'] not in KINDS for key in node_ids):
         raise ValueError('首版计算链仅接受 VASP 计算节点')
@@ -300,20 +310,26 @@ def _reuse(project, nodes, parents, ordered, reports, source_alias, choices, mod
     return bindings, sources
 
 
-def preview(project, node_ids, source_alias=None, reuse_sources=None, verification_mode='lightweight'):
-    return _preview(project, node_ids, source_alias, reuse_sources, verification_mode)[0]
+def preview(project, node_ids, source_alias=None, reuse_sources=None, verification_mode='lightweight', batch_id=None, max_parallel=None):
+    return _preview(project, node_ids, source_alias, reuse_sources, verification_mode, batch_id, max_parallel)[0]
 
 
-def _preview(project, node_ids, source_alias=None, reuse_sources=None, verification_mode='lightweight'):
+def _preview(project, node_ids, source_alias=None, reuse_sources=None, verification_mode='lightweight', batch_id=None, max_parallel=None):
     if verification_mode not in ('lightweight', 'full'):
         raise ValueError('文件核验策略无效')
-    nodes, parents, ordered = _selected(project, node_ids)
+    batch = None
+    if batch_id is not None or max_parallel is not None:
+        validate_workspace({'activeId':project['id'], 'projects':[project]})
+        project, batch = structure_batch_runs.review_scope(project, node_ids, batch_id, max_parallel)
+    nodes, parents, ordered = _selected(project, node_ids, 500 if batch else 64)
     effective, output_diff = _workflow_project(project, ordered)
     effective_nodes = {item['id']: item for item in effective['nodes']}
     context = inputs.GenerationContext(effective)
     steps, reports = [], {}
     for key in ordered:
         report = inputs.generate(effective, key, context)
+        if batch and parents[key] in ordered and not report.get('dependencies'):
+            report['errors'].append('此成员步骤缺少实际的上游输入依赖，请在计算来源中核对')
         if source_alias:
             from . import branch_bindings
             try: branch_bindings.check(effective,key,source_alias)
@@ -368,7 +384,7 @@ def _preview(project, node_ids, source_alias=None, reuse_sources=None, verificat
         policy = b.get('source_plan')
         if policy and policy['electronic_usage'] == 'none' and 'WAVECAR' not in policy['required_files']:
             continue
-        if policy and a.get('files', {}).get('INCAR') and b.get('files', {}).get('INCAR'):
+        if policy and a.get('potcar') and a.get('files', {}).get('INCAR') and b.get('files', {}).get('INCAR'):
             review = source_contracts.review_inputs(policy, {'INCAR': a['files']['INCAR'].encode(),
                                                         **{k:v.encode() for k,v in a['files'].items() if k in ('KPOINTS','POSCAR')},
                                                         'POTCAR': inputs.potcar_bytes(a['potcar']['sha256'])}, b)
@@ -391,20 +407,28 @@ def _preview(project, node_ids, source_alias=None, reuse_sources=None, verificat
                                        'reuse_bindings': bindings, 'verification_mode': verification_mode}),
             'max_jobs': sum(2 if step['stage'] in ('relax', 'scf') else 1 for step in steps),
             'ready': all(not step['errors'] for step in steps)}
+    if batch:
+        result['structure_batch'] = batch
+        result['definition_hash'] = digest([result['definition_hash'], batch])
+        result['max_jobs'] = len(steps)
+        for step in steps:
+            step['conditional_retry'] = None
+            step['member_id'] = nodes[step['node_id']]['data']['batchMember']['member']
     return result, effective, reports
 
 
-def freeze(project, node_ids, reason, expected_definition_hash, source_alias=None, reuse_sources=None, verification_mode='lightweight'):
+def freeze(project, node_ids, reason, expected_definition_hash, source_alias=None, reuse_sources=None, verification_mode='lightweight', batch_id=None, max_parallel=None):
     if not isinstance(reason, str) or len(reason) > 2000:
         raise ValueError('请填写计算链输入理由')
-    report, effective, reports = _preview(project, node_ids, source_alias, reuse_sources, verification_mode)
+    report, effective, reports = _preview(project, node_ids, source_alias, reuse_sources, verification_mode, batch_id, max_parallel)
     if not report['ready'] or report['definition_hash'] != expected_definition_hash:
         raise ValueError('计算链输入或预览已变化；请重新预览')
     steps = []
+    branches = structure_batch_runs.components(effective) if batch_id else {}
     for item in report['steps']:
         parent_id=next(e['source'] for e in effective['edges'] if e['target']==item['node_id'])
         parent_node=next(n for n in effective['nodes'] if n['id']==parent_id)
-        frozen = inputs.freeze(effective, item['node_id'], reason, report=reports[item['node_id']], verification_mode=verification_mode, defer_sources=parent_node['data']['kind']!='scan')
+        frozen = inputs.freeze(branches.get(item['node_id'],effective), item['node_id'], reason, report=reports[item['node_id']], verification_mode=verification_mode, defer_sources=parent_node['data']['kind']!='scan')
         steps.append({**item, 'bundle_id': frozen['id'], 'state': 'PENDING',
                       'attempts': [], 'attempt_id': None, 'final_attempt_id': None,
                       'convergence': None, 'blocker': None})
@@ -416,6 +440,8 @@ def freeze(project, node_ids, reason, expected_definition_hash, source_alias=Non
            'mismatch_hash': report['mismatch_hash'], 'mismatches': report['mismatches'],
            'max_jobs': report['max_jobs'], 'reason': reason.strip(),
            'state': 'FROZEN', 'revision': 0, 'created_at': ex.now()}
+    if batch_id is not None:
+        run['structure_batch'] = report['structure_batch']
     run['plan_hash'] = digest({key: run[key] for key in ('definition_hash', 'mismatch_hash', 'max_jobs', 'node_ids')})
     return save(run)
 
@@ -438,8 +464,8 @@ def authorize(run_id, project_id, plan_hash, mismatch_hash, config, resources, a
     from . import branch_bindings
     for node_id in run['node_ids']:branch_bindings.check(run['project'],node_id,config['alias'])
     checked = {}
-    if run.get('reuse_bindings') and config.get('alias') != run.get('source_alias'):
-        raise ValueError('执行主机须与冻结的历史来源主机一致')
+    if (run.get('reuse_bindings') or run.get('structure_batch') and run.get('source_alias')) and config.get('alias') != run.get('source_alias'):
+        raise ValueError('执行主机须与冻结的审查主机一致')
     probes = servers.dispatch_probes([_node_config(config, resources[key]) for key in run['node_ids']])
     by_id = {step['node_id']: step for step in run['steps']}
     for key in run['node_ids']:
@@ -569,7 +595,7 @@ def _attempt_blocker(attempt):
     return attempt.get('note') or 'attempt '+attempt['state']+'；须核对原作业'
 
 
-def _recover_blocked_step(step):
+def _recover_blocked_step(step, run=None):
     if step['state']!='BLOCKED' or not step.get('attempt_id'):return False
     attempt=ex.get(step['attempt_id'])
     actual=attempt['state']
@@ -583,6 +609,10 @@ def _recover_blocked_step(step):
                    '派发前检查未通过，没有调用调度器' in str(step.get('blocker')))
     # Reconcile only positive evidence for the same attempt. Failed/scientific
     # blockers retain their existing review and retry budget.
+    if run and run.get('structure_batch') and unknown_block and actual!='UNKNOWN':
+        if (not attempt.get('job_id') or attempt.get('chain_run_id')!=run['id'] or
+                attempt.get('chain_step_id')!=step['node_id'] or attempt.get('chain_plan_hash')!=run['plan_hash']):
+            return False
     if actual=='PREPARED' and step.get('blocker_kind')=='SUBMISSION_UNKNOWN':return False
     if actual=='PREPARED' or (unknown_block and actual in ('SUBMITTED','QUEUED','RUNNING','HELD','EXITING','COMPLETED')):
         step['state'],step['blocker']=actual,None
@@ -608,7 +638,7 @@ def resume(run_id, project_id):
                 if was_blocked:
                     raise ValueError('仍有 UNKNOWN attempt，须先核对原作业')
                 continue
-            changed = _recover_blocked_step(step) or changed
+            changed = _recover_blocked_step(step,run) or changed
         elif (step['state'] == 'BLOCKED' and not step.get('attempt_id') and
               'UNKNOWN' not in str(step.get('blocker'))):
             step['state'] = 'RETRY_PENDING' if step['stage'] in ('relax', 'scf') and len(step['attempts']) == 1 else 'PENDING'
@@ -632,8 +662,9 @@ def refresh(run_id, project_id):
                 ex.refresh(attempt['id'])
     # Reload after remote reads, preserving a concurrent pause or authorization.
     run=get(run_id)
-    for step in run['steps']:
-        _recover_blocked_step(step)
+    if not run.get('awaiting_original'):
+        for step in run['steps']:
+            _recover_blocked_step(step,run)
     return save(run)
 
 
@@ -734,6 +765,15 @@ def _rejoin_confirmed_attempts(run):
     """Recover an existing submission only. Never retry a prepared/absent job."""
     if not run.get('authorization') or any(s.get('recovery_operation_id') for s in run['steps']):
         return False
+    if run.get('structure_batch'):
+        resolved = False
+        for step in run['steps']:
+            if step.get('attempt_id') and run['awaiting_original'].get(step['node_id'])==step['attempt_id']:
+                resolved = _recover_blocked_step(step,run) or resolved
+        if resolved:
+            run.pop('awaiting_original')
+            run['state']='ACTIVE'
+        return resolved
     confirmed = {}
     for node, key in run['awaiting_original'].items():
         step = next((s for s in run['steps'] if s['node_id']==node), None)
@@ -783,7 +823,7 @@ def _advance(run_id,capacity_context=None):
                     and parent and parent['state']!='BLOCKED'):
                 step.update(state='PENDING',blocker=None)
             else:
-                _recover_blocked_step(step)
+                _recover_blocked_step(step,run)
             run=save(run)
         if step['state'] in ('DONE', 'BLOCKED'):
             continue
@@ -835,6 +875,13 @@ def _advance(run_id,capacity_context=None):
             step['waiting_reason'] = '等待上游 '+parent['label']+' 完成并通过审核'
             run = save(run)
             continue
+        if run.get('structure_batch'):
+            with closing(ex.db()) as db:
+                at_limit = structure_batch_runs.inflight(db, run_id, control.ACTIVE) >= run['structure_batch']['max_parallel']
+            if at_limit:
+                step.update(waiting_kind='QUOTA', waiting_reason='已达到本次批量授权的在途作业上限')
+                run = save(run)
+                continue
         if not _quota_available(authorization['config']['alias']):
             step['waiting_kind'] = 'QUOTA'
             step['waiting_reason'] = '服务器在途任务数或核数预算已达上限，等待额度释放'
@@ -854,6 +901,10 @@ def _advance(run_id,capacity_context=None):
         node_config = _node_config(authorization['config'], resource)
         if step['state'] != 'PREPARED':
             retry = step['state'] == 'RETRY_PENDING'
+            if run.get('structure_batch') and (retry or step['attempts']):
+                step.update(state='BLOCKED',blocker='本步骤的单次授权已使用，请审查新运行')
+                run=save(run)
+                continue
             binding = run.get('reuse_bindings', {}).get(step['parent_id'])
             source_id = step['attempts'][-1] if retry else parent['final_attempt_id'] if parent else binding['attempt_id'] if binding else None
             source_kind = step['stage'] + '-restart' if retry else 'dependency' if source_id else None
@@ -968,6 +1019,6 @@ def _advance(run_id,capacity_context=None):
         blocked=[s for s in run['steps'] if s['state']=='BLOCKED']
         originals={s['node_id']:s['attempt_id'] for s in blocked
                    if s.get('blocker_kind')=='SUBMISSION_UNKNOWN' and s.get('attempt_id')}
-        if originals and all(s['node_id'] in originals or not s.get('attempt_id') and s.get('blocker')=='上游分支已停止' for s in blocked):
+        if originals and (run.get('structure_batch') or all(s['node_id'] in originals or not s.get('attempt_id') and s.get('blocker')=='上游分支已停止' for s in blocked)):
             run['awaiting_original']=originals
         save(run)

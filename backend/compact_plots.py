@@ -2,7 +2,7 @@
 
 Only derived, individually bounded files cross the controlled transfer boundary.
 """
-import inspect
+import ast
 import gzip
 import json
 import shlex
@@ -33,23 +33,45 @@ def local(record, kind):
     return {**value, 'cached': True, 'directory': str(directory)}
 
 
+def _parser_source(names):
+    """Resolve top-level definitions by name in one consistent source snapshot."""
+    path = Path(__file__).with_name('interactive_plots.py')
+    source = path.read_text(encoding='utf-8')
+    lines = source.splitlines(keepends=True)
+    definitions = {}
+    for node in ast.parse(source, filename=str(path)).body:
+        if isinstance(node, ast.FunctionDef):
+            name = node.name
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+        else:
+            continue
+        if name in names:
+            definitions[name] = ''.join(lines[node.lineno - 1:node.end_lineno])
+    return '\n'.join(definitions[name] for name in names)
+
+
+def _python_command(alias, source):
+    from .analysis_queue import interpreter
+    compile(source, '<工作台绘图脚本>', 'exec')
+    return shlex.quote(interpreter(alias)) + ' -c ' + shlex.quote(source)
+
+
 def script(record, kind, output):
-    from . import interactive_plots as plots
     from .extension_remote import runtimes
     cores=max(1,int(runtimes().get(record['config']['alias'],{}).get('cores') or 1))
     functions = ['_sha','_pband_names','_species','_canonical','_doscar','_eigenval','_pband',
                  '_outcar_info','_check_procar_eigenval','_procar','_kpath_labels']
-    source = '\n'.join(inspect.getsource(getattr(plots,name)) for name in functions)
+    source = _parser_source(['NUMBER', 'PBAND_COLUMNS', *functions])
     source = ('from __future__ import annotations\nimport os,json,re,math,hashlib,stat,time\n'
               'from pathlib import Path\n'
               'for name in ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS","NUMEXPR_NUM_THREADS"):os.environ[name]='+repr(str(cores))+'\n'
               'import numpy as np\n'
-              +'NUMBER='+repr(plots.NUMBER)+'\nPBAND_COLUMNS='+repr(plots.PBAND_COLUMNS)+'\n'+source)
+              +source)
     request = {'root': execution.attempt_path(record)['shell'], 'output': output, 'kind':kind,
                'attempt_id':record['id'],'host':record['config']['alias']}
     source += '\nREQUEST='+repr(request)+'\n'+EXTRACT
-    from .analysis_queue import interpreter
-    return shlex.quote(interpreter(record['config']['alias']))+' -c '+shlex.quote(source)
+    return _python_command(record['config']['alias'], source)
 
 
 EXTRACT = r'''
@@ -207,8 +229,7 @@ def selected_series(meta, selected, emin, emax, directory):
         root=remote['remote_directory']
         functions=(' _selection _orbital_indexes _reciprocal_lattice _series_data').split()
         source='from __future__ import annotations\nimport json,math,gzip,os,re,time\nfrom pathlib import Path\nimport numpy as np\n'
-        source+='ORBITAL_GROUPS='+repr(plots.ORBITAL_GROUPS)+'\n'
-        source+='\n'.join(inspect.getsource(getattr(plots,name)) for name in functions)
+        source+=_parser_source(['ORBITAL_GROUPS', *functions])
         # The same series function uses the attempt POSCAR for reciprocal coordinates.
         source+='\nmeta='+repr(info)+'\nroot=Path('+repr(root)+')\n'
         source+='folder=root/'+repr(record['id'])+';folder.mkdir(exist_ok=True)\n'
@@ -220,8 +241,8 @@ def selected_series(meta, selected, emin, emax, directory):
         source+=SELECTION_SWEEP
         source+='with gzip.open(str(output),"wt") as stream:json.dump(data,stream)\n'
         source+='if output.stat().st_size>10485760:raise ValueError("所选投影仍超过 10 MiB，请减少同时显示的轨道；不缩减 k 点或能带")\n'
-        from .analysis_queue import slot,interpreter,environment
-        command=environment()+shlex.quote(interpreter(record['config']['alias']))+' -c '+shlex.quote(source)
+        from .analysis_queue import slot,environment
+        command=environment()+_python_command(record['config']['alias'], source)
         with slot(record['config']['alias']),tempfile.TemporaryDirectory(prefix='fpilot-selected-') as temp:
             recycle.assert_available('attempts',record['id'],record)
             target=Path(temp)/'selected.json.gz'

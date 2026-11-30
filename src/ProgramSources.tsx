@@ -39,12 +39,12 @@ export default function ProgramSources({project,nodeId,alias,sources,occupied,on
  }
  return <details onToggle={e=>setOpen(e.currentTarget.open)}><DisclosureLabel>上游文件{sources.length?' · '+sources.length:''}</DisclosureLabel>
  {open&&<fieldset disabled={copying}>
- {sources.map((s,i)=><div className="action-row" key={i}><span>{project.nodes.find(n=>n.id===s.node_id)?.data.label||'原节点'} · {s.file} · {s.source_attempt_id.slice(0,8)}</span>
+ {sources.map((s,i)=><div className="action-row" key={i}><span>{project.nodes.find(n=>n.id===s.node_id)?.data.label||'原节点'} · {s.file}</span>
  <label>输入文件名<input value={s.name} onChange={e=>onChange(sources.map((r,j)=>i===j?{...r,name:e.target.value}:r))}/></label>
  <button className="text-button" onClick={()=>onChange(sources.filter((_,j)=>i!==j))}>移除引用</button></div>)}
  {!parents.length?<p>在画布上将计算节点的输出端连接到本节点，即可选择来源文件。</p>:!alias?<p>先选择运行服务器。</p>:<>
  <label>来源节点<select value={owner} onChange={e=>setParent(e.target.value)}>{parents.map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select></label>
- <label>已完成运行<select value={attempt} onChange={e=>{setError('');setAttempt(e.target.value)}}><option value="">{loading?'正在读取…':rows.length?'选择运行':'该服务器暂无已完成运行'}</option>{rows.map(r=><option key={r.id} value={r.id}>{new Date(r.created_at).toLocaleString()} · {r.id.slice(0,8)}</option>)}</select></label>
+ <label>已完成运行<select value={attempt} onChange={e=>{setError('');setAttempt(e.target.value)}}><option value="">{loading?'正在读取…':rows.length?'选择运行':'该服务器暂无已完成运行'}</option>{rows.map((r,i)=><option key={r.id} value={r.id}>{new Date(r.created_at).toLocaleString()} · 运行 {rows.length-i}</option>)}</select></label>
  {attempt&&<label>来源文件<select value={file} onChange={e=>{setFile(e.target.value);setError('')}}><option value="">{reading?'正在读取目录…':'选择文件'}</option>{names.map(n=><option key={n}>{n}</option>)}</select></label>}
  {file&&<div className="action-row"><button className="button" onClick={()=>{if(available()){onChange([...sources,{node_id:owner,source_attempt_id:attempt,file,name:file}]);setFile('');setError('')}}}>引用文件</button><button className="button" onClick={()=>void copy()}>复制为独立文本</button></div>}</>}
  {error&&<p role="alert">{error}</p>}</fieldset>}</details>;

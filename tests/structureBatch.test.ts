@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import {newProject,parseWorkspace} from '../src/model';
+import {instantiateBatch,memberOf,templateChain} from '../src/structureBatch';
+import {rememberWorkspace} from '../src/workspaceHistory';
+import {copyDraftNode} from '../src/nodeTypes';
+
+const structure=JSON.parse(fs.readFileSync(new URL('./fixtures/Si.structure.json',import.meta.url),'utf8'));
+test('50 members have independent structures, edges, parameters and reloadable membership',()=>{
+  const project=newProject('批量验收',true);
+  const [root,relax,scf,,dos]=project.nodes;
+  relax.data.parameters={values:{ENCUT:'520'},moments:{Si1:'4'}};
+  relax.data.inputDraft={poscar_text:'old',grid:'4 4 4',potcar_id:'old'};
+  dos.data.sourceDraft={mode:'upstream',attempt_id:'old'};
+  const selected=[dos.id,scf.id,relax.id];
+  const before=structuredClone(project),undo=rememberWorkspace([],{activeId:project.id,projects:[project]});
+  const next=instantiateBatch(project,selected,Array.from({length:50},(_,i)=>({name:i+'/POSCAR',structure})));
+  const saved=parseWorkspace(JSON.stringify({activeId:project.id,projects:[next]})).projects[0];
+  const added=saved.nodes.slice(project.nodes.length);
+  assert.equal(added.length,200);
+  assert.equal(new Set(added.map(n=>memberOf(n)?.member)).size,50);
+  assert.equal(new Set(saved.nodes.map(n=>n.id)).size,saved.nodes.length);
+  const byId=new Map(added.map(n=>[n.id,n]));
+  for(const edge of saved.edges.slice(project.edges.length))assert.equal(memberOf(byId.get(edge.source))!.member,memberOf(byId.get(edge.target))!.member);
+  assert.equal(saved.edges.length-project.edges.length,150);
+  assert.deepEqual(added[1].data.parameters,{values:{ENCUT:'520'}});
+  assert.deepEqual(added[1].data.inputDraft,{grid:'4 4 4'});
+  assert.deepEqual(added[3].data.sourceDraft,{mode:'upstream'});
+  assert.equal(memberOf(copyDraftNode(saved,added[1])),undefined);
+  added[1].data.parameters!.values.ENCUT='600';
+  assert.equal(added[5].data.parameters!.values.ENCUT,'520');
+  assert.deepEqual(project,before);assert.deepEqual(undo[0].workspace.projects[0],before);
+  assert.deepEqual(templateChain(project,selected).map(n=>n.id),[root.id,relax.id,scf.id,dos.id]);
+});
+test('incomplete paths, multiple branches and excessive batches leave template intact',()=>{
+  const project=newProject('limits',true);
+  assert.throws(()=>templateChain(project,[project.nodes[4].id]),/选齐/);
+  assert.throws(()=>templateChain(project,project.nodes.map(n=>n.id)),/分支/);
+  assert.throws(()=>instantiateBatch(project,[project.nodes[1].id],Array(250).fill({name:'same',structure})),/500/);
+  assert.equal(project.nodes.length,5);
+});

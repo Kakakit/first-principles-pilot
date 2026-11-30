@@ -16,7 +16,7 @@ export function independentBranch(project:Project,nodeId:string):Project {
   for(const key of Object.keys(draft))if(/attempt|source|hash|bundle|authorization|remote|probe/i.test(key))delete draft[key];
   const data={...structuredClone(n.data),inputDraft:draft,sourceDraft:{mode:'new',purpose:'charge',files:'charge'},stageSequence:STAGE_SEQUENCES[n.data.kind]};
   if(Object.keys(staticDefaults(data.kind)).length)data.parameters={...data.parameters,values:{...staticDefaults(data.kind),...data.parameters?.values}};
-  for(const key of Object.keys(data))if(/authorization|binding|attempt|result|prepared|chainState|execution_scope|remote|wannierDrafts|activeWannierDraft|windowAdoption/i.test(key))delete (data as Record<string,unknown>)[key];
+  for(const key of Object.keys(data))if(key==='batchMember'||/authorization|binding|attempt|result|prepared|chainState|execution_scope|remote|wannierDrafts|activeWannierDraft|windowAdoption/i.test(key))delete (data as Record<string,unknown>)[key];
   return {...n,id:mapping.get(n.id)!,selected:false,data};
  });
  const kept=new Set(nodes.map(n=>n.id));

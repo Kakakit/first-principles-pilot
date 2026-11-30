@@ -1053,6 +1053,8 @@ cat .job-id
         current=c.execute('SELECT state FROM attempts WHERE id=?',(key,)).fetchone()
         if not current or current[0]!='PREPARED':c.rollback();return get(key)
         recycle.assert_available('attempts',key,record)
+        from .structure_batch_runs import check_dispatch
+        check_dispatch(c,record,control.ACTIVE)
         control.enforce_limits(c,record)
         branch_bindings.reserve(c,record)
         changed=c.execute('UPDATE attempts SET state=? WHERE id=? AND state=?',('DISPATCHING',key,'PREPARED')).rowcount

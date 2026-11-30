@@ -10,7 +10,7 @@ test('attempt caption uses frozen note before IDs and chain job name only as a f
  assert.ok(attemptLabel(row).includes('22837.demo'));
  assert.equal(attemptName({...row,input_note:''}),'chain-job');
  assert.equal(attemptName({...row,input_note:null,chain_run_id:undefined}),'未填写备注');
- assert.ok(attemptLabel({id:row.id}).includes('attempt abcdef01'));
+ assert.ok(attemptLabel({id:row.id}).includes('暂无作业号'));
 });
 test('long Chinese captions preserve the full frozen note and handle Unicode without mutation',()=>{
  const note='检查晶胞与电子收敛🧪'.repeat(12),row={id:'x',input_note:note};

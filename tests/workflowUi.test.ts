@@ -57,7 +57,7 @@ test('only omitted immediate calculation parents need a historical source',async
 
 test('freeze receipt and run history identify separately frozen versions with the same reason',async()=>{
  const {inputVersionLabel}=await import('../src/humanLabels.ts');
- assert.equal(inputVersionLabel('0123456789',' 复核\nU 值 '),'复核 U 值 · 01234567');
- assert.notEqual(inputVersionLabel('0123456789','SCF'),inputVersionLabel('abcd56789','SCF'));
- assert.equal(inputVersionLabel('0123456789',null),'冻结输入 · 01234567');
+ assert.equal(inputVersionLabel('0123456789',' 复核\nU 值 '),'复核 U 值');
+ assert.notEqual(inputVersionLabel('0123456789','SCF','2026-01-01T10:00:00Z'),inputVersionLabel('abcd56789','SCF','2026-01-02T10:00:00Z'));
+ assert.equal(inputVersionLabel('0123456789',null),'冻结输入');
 });

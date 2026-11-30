@@ -53,8 +53,8 @@ export default function ProjectSync({project,disk,onChanged}:{project:Project;di
   {cleanup&&<section className="sync-preview">
    <p>{cleanup.server.host} · <code>{cleanup.server.root}</code></p>
    {!cleanup.candidates.length&&<p>没有可清理的未发布附件。</p>}
-   <div className="lifecycle-assets">{cleanup.candidates.map(file=><label key={file.sha256}><input type="checkbox" checked={cleanupSelected.includes(file.sha256)} disabled={busy}
-    onChange={e=>setCleanupSelected(old=>e.target.checked?[...old,file.sha256]:old.filter(sha=>sha!==file.sha256))}/> <code>{file.sha256.slice(0,16)}</code> · {file.size_bytes.toLocaleString()} B</label>)}</div>
+   <div className="lifecycle-assets">{cleanup.candidates.map((file,index)=><label key={file.sha256}><input type="checkbox" checked={cleanupSelected.includes(file.sha256)} disabled={busy}
+    onChange={e=>setCleanupSelected(old=>e.target.checked?[...old,file.sha256]:old.filter(sha=>sha!==file.sha256))}/> 未发布附件 {index+1} · {file.size_bytes.toLocaleString()} B</label>)}</div>
    {cleanup.candidates.length>0&&<button className="button danger" disabled={busy||!cleanupSelected.length} onClick={()=>void run(async()=>{
     const result=await requestJson(`/api/projects/${project.id}/sync/cleanup-objects`,{preview:cleanup,selected:cleanupSelected});
     setCleanup(null);setCleanupSelected([]);setMessage(`已删除 ${result.deleted.length} 个选中的未发布附件。`);

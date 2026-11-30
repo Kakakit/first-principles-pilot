@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -109,6 +110,17 @@ class ProcarReaderTests(unittest.TestCase):
             (root / 'PROCAR').write_text(text.rsplit('1 -9.000000', 1)[0])
             with self.assertRaisesRegex(ValueError, '不完整'):
                 plots._procar(root / 'PROCAR', ['Fe', 'O', 'Fe'], root, True)
+
+    def test_script_ignores_obsolete_line_numbers_in_running_backend(self):
+        lines = Path(plots.__file__).read_text().splitlines()
+        callback = next(i for i, line in enumerate(lines, 1) if line.strip() == 'def receive(chunk):')
+        stale = types.FunctionType(plots._species.__code__.replace(co_firstlineno=callback), vars(plots))
+        with patch.object(plots, '_species', stale), patch.object(execution, 'attempt_path', return_value={'shell':'/fixture'}), \
+             patch('backend.extension_remote.runtimes', return_value={}), patch.object(analysis_queue, 'interpreter', return_value=sys.executable):
+            source = shlex.split(compact_plots.script({'id':'fixture','config':{'alias':'fixture'}}, 'band', '/fixture/out'))[-1]
+        self.assertIn('def _species(', source)
+        self.assertNotIn('def receive(chunk):', source)
+        compile(source, '<regression>', 'exec')
 
     def test_compact_script_uses_builtin_reader_without_incar_doscar_or_external_program(self):
         for spins, soc in ((1, False), (2, False), (1, True)):

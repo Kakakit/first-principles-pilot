@@ -142,3 +142,18 @@
 .canvas-multi-actions {position:absolute;z-index:6;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 12px;background:var(--color-surface);border-radius:10px;box-shadow:0 2px 12px #0002;white-space:nowrap}
 .canvas-compare-records {display:grid;gap:8px;margin-bottom:12px}
 .canvas-compare-records label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.structure-batch-dialog { width:min(760px,94vw); max-height:85vh; overflow:auto }
+.structure-batch-dialog label,.batch-members label { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; margin:.45rem 0 }
+.batch-row-list { max-height:34vh; overflow:auto }
+.batch-row-list table { width:100%; text-align:left }
+.batch-row-list td { padding:.3rem; overflow-wrap:anywhere }
+.batch-members { padding:0 1rem }
+.batch-members select { max-width:min(70vw,36rem) }
+.structure-batch-results { width:min(1100px,96vw); max-height:90vh; overflow:auto }
+.batch-results-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin:.7rem 0 }
+.batch-results-scroll { overflow:auto; max-height:58vh }
+.batch-results-scroll table { width:100%; text-align:left; border-collapse:collapse }
+.batch-results-scroll td,.batch-results-scroll th { padding:.6rem; vertical-align:top; min-width:12rem; overflow-wrap:anywhere }
+.batch-results-scroll th { background:var(--color-surface); position:sticky; top:0 }
+.batch-results-scroll tbody th { position:static; min-width:8rem }

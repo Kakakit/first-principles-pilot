@@ -12,11 +12,11 @@ export function attemptLabel(record:LabelRecord,project?:Project,full=false){
  const node=project?.nodes.find(n=>n.id===(record.owner_node_id||record.execution_scope||record.node_id));
  if(record.parameter_summary)return [`${node?.data.label||record.batch_reason||'迭代'} · Case ${(record.case_index??0)+1} · ${record.parameter_summary}`,channelLabel(record.seed),record.job_id||timeLabel(record.created_at)].filter(Boolean).join(' · ');
  const name=attemptName(record).replace(/\s+/g,' '),short=Array.from(name);
- return [node?.data.label,full||short.length<=48?name:short.slice(0,48).join('')+'…',channelLabel(record.seed),timeLabel(record.created_at),record.job_id||(record.id?'attempt '+record.id.slice(0,8):'未提交'),record.state?statusLabel(record.state):''].filter(Boolean).join(' · ');
+ return [node?.data.label,full||short.length<=48?name:short.slice(0,48).join('')+'…',channelLabel(record.seed),timeLabel(record.created_at),record.job_id||(record.id?'暂无作业号':'未提交'),record.state?statusLabel(record.state):''].filter(Boolean).join(' · ');
 }
 export function frozenLabel(record:LabelRecord,project?:Project){const node=project?.nodes.find(n=>n.id===record.node_id);return [record.input_reason||node?.data.label||'冻结输入',channelLabel(record.seed),timeLabel(record.created_at)].filter(Boolean).join(' · ');}
 
-export function inputVersionLabel(id:string,reason?:string|null){
+export function inputVersionLabel(_id:string,reason?:string|null,at?:string){
  const note=reason?.trim().replace(/\s+/g,' ');
- return [note||'冻结输入',id.slice(0,8)].join(' · ');
+ return [note||'冻结输入',at&&timeLabel(at)].filter(Boolean).join(' · ');
 }

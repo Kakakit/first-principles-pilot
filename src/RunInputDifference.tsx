@@ -1,3 +1,4 @@
+import {difference} from './contentEvidence';
 import {useEffect,useState} from 'react';
 import type {Project} from './model';
 import {requestJson,errorMessage} from './apiClient';
@@ -15,7 +16,7 @@ export default function RunInputDifference({project,nodeId,bundleId}:{project:Pr
  const {rows,errors}=comparison;
  if(!rows.length&&!errors.length)return <p>当前草稿与所选输入版本一致。</p>;
  return <details><summary>当前草稿与所选版本{rows.length?'有 '+rows.length+' 处差异':''}{errors.length?' · 对比受限':''}</summary>
- {rows.map(row=><p key={row.field}>{row.field}：{String(row.frozen??'未设置')} → {String(row.draft??'未设置')}</p>)}
+ {rows.map(row=><p key={row.field}>{row.field}：{difference(row.frozen,row.draft)}</p>)}
  {errors.map((error,i)=><p key={i}>{error}</p>)}
  </details>;
 }

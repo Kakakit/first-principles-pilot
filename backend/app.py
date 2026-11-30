@@ -273,6 +273,8 @@ from . import chain_runs
 class ChainRequest(BaseModel):
     project: dict
     node_ids: list[str]
+    batch_id: Optional[str] = None
+    max_parallel: Optional[int] = Field(None, strict=True, ge=1, le=500)
     reason: str = ''
     expected_definition_hash: Optional[str] = None
     source_alias: Optional[str] = None
@@ -310,7 +312,7 @@ def chain_resources_preview(run_id: str, payload: ChainResources):
 def chain_preview(payload: ChainRequest):
     try:
         return chain_runs.preview(payload.project, payload.node_ids, payload.source_alias,
-                                  payload.reuse_sources, payload.verification_mode)
+                                  payload.reuse_sources, payload.verification_mode, payload.batch_id, payload.max_parallel)
     except (ValueError, KeyError, TypeError, OSError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -320,7 +322,7 @@ def chain_freeze(payload: ChainRequest):
     try:
         return chain_runs.freeze(payload.project, payload.node_ids, payload.reason,
                                  payload.expected_definition_hash, payload.source_alias,
-                                 payload.reuse_sources, payload.verification_mode)
+                                 payload.reuse_sources, payload.verification_mode, payload.batch_id, payload.max_parallel)
     except (ValueError, KeyError, TypeError, OSError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -2492,3 +2494,12 @@ def project_source_plan_summary(payload: dict):
     from .source_summary import project
     try:return project(payload['project'])
     except (ValueError,KeyError,TypeError) as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@app.get('/api/projects/{project_id}/structure-batches/{batch_id}/results')
+def structure_batch_results(project_id: str, batch_id: str, run_id: Optional[str] = None):
+    from . import structure_batch_results as results
+    try:
+        return results.read(project_id,batch_id,run_id) if run_id else {'plans':results.plans(project_id,batch_id)}
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(422,str(exc)) from exc

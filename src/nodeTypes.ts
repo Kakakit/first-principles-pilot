@@ -5,6 +5,7 @@ import {clearExecutionBindings,nextStageSequence,staticDefaults,STAGE_SEQUENCES,
 export type VaspKind=typeof VASP_KINDS[number];
 export function copyDraftNode(project:Project,node:Step):Step {
   const data=clearExecutionBindings(node.data);
+  delete data.batchMember;
   if(Object.keys(staticDefaults(data.kind)).length)data.parameters={...data.parameters,values:{...staticDefaults(data.kind),...data.parameters?.values}};
   data.label=`${node.data.label} 副本`.slice(0,100);
   if(project.stagePolicy==='kind-fixed-v1')data.stageSequence=STAGE_SEQUENCES[data.kind];

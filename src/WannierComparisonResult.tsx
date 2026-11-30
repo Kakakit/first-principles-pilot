@@ -1,3 +1,4 @@
+import {evidenceDetails} from './contentEvidence';
 import type {Project} from './model';
 import {attemptLabel} from './humanLabels';
 import AnalysisDatasetRegister from './AnalysisDatasetRegister';
@@ -29,7 +30,7 @@ export default function WannierComparisonResult({record,project,bandLabel,busy,o
   <p className="pyw90-status" role="status">PyW90 AbAk 评分：{legacy?'旧版匹配结果，请重新生成叠图':partial?'参考不完整，不计算总分':native?.status==='COMPLETED'&&native.quality_value!=null?`${number(native.quality_value)} ${native.quality_unit||'meV'}`:status}{!partial&&!legacy&&native?.dft_band_first!=null?` · ${native.band_matching==='caller_fixed_reference'?'固定':'自动匹配'} DFT 带 ${native.dft_band_first}–${native.dft_band_last}`:''}</p>
   {!partial&&native?.reason&&<p>{native.reason}</p>}
   <div className="saved-plot-links">{(metrics?['comparison.png','comparison.svg','curves.csv','diagnostics.json','per_band.csv','groups.csv']:['comparison.png','comparison.svg','curves.csv']).map(name=><a className="button" key={name} href={`/api/wannier90/comparisons/${record.id}/files/${name}?project_id=${encodeURIComponent(project.id)}`} download>{name}</a>)}{metrics&&!partial&&!legacy&&!['COMPLETED','NOT_APPLICABLE'].includes(native?.status||'')&&<button className="button" disabled={busy} onClick={onDiagnose}>补充 PyW90 评分</button>}</div>
-  <details><summary>评价方法与来源</summary><p>主指标固定带段和 DFT 采样点，逐路径段线性插值，不做平滑；偏出范围的 Wannier 误差仍保留。</p><p>新版 PyW90 AbAk 沿用同一参考带段，并使用平滑加权；不与未平滑主指标混为同一评分。参考不完整时仅显示局部统计。</p><pre>{JSON.stringify({reference:metrics?.reference,revision:metrics?.revision,native,created_at:record.created_at},null,2)}</pre><button className="button" onClick={()=>void navigator.clipboard.writeText(record.local_path)}>复制本机路径</button></details>
+  <details><summary>评价方法与来源</summary><p>主指标固定带段和 DFT 采样点，逐路径段线性插值，不做平滑；偏出范围的 Wannier 误差仍保留。</p><p>新版 PyW90 AbAk 沿用同一参考带段，并使用平滑加权；不与未平滑主指标混为同一评分。参考不完整时仅显示局部统计。</p><pre>{evidenceDetails({reference:metrics?.reference,revision:metrics?.revision,native,created_at:record.created_at})}</pre><button className="button" onClick={()=>void navigator.clipboard.writeText(record.local_path)}>复制本机路径</button></details>
   <AnalysisDatasetRegister kind="comparison" sourceId={record.id} state="COMPLETED"/>
  </div>;
 }
