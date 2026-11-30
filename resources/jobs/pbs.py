@@ -13,7 +13,7 @@ import shlex
 import subprocess
 import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 PROFILE_SCHEMA = "fpilot.pbs-site.v1"
@@ -107,7 +107,7 @@ def load_profile(profile):
     if not re.fullmatch(r"(?:[0-9]{2}:)?[0-9]{2}:[0-9]{2}", value["walltime"]):
         raise PBSJobError("PBS profile walltime must be HH:MM:SS")
     for key in ("mpi_executable", "vasp_executable"):
-        if not Path(value[key]).is_absolute():
+        if not PurePosixPath(value[key]).is_absolute():
             raise PBSJobError("PBS profile {} must be an absolute path".format(key))
     if not isinstance(value["environment"], list) or any(
         not isinstance(line, str) or "\n" in line or "\r" in line for line in value["environment"]

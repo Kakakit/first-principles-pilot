@@ -9,6 +9,7 @@ import socket
 import tarfile
 import tempfile
 import unittest
+from contextlib import closing
 from unittest.mock import Mock, patch
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -55,7 +56,7 @@ class InstalledLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             controller=launcher.Controller(Path(tmp))
             controller.workspace.mkdir()
-            with sqlite3.connect(controller.workspace/'execution.sqlite3') as c:
+            with closing(sqlite3.connect(controller.workspace/'execution.sqlite3')) as c, c:
                 c.execute('CREATE TABLE attempts(state TEXT)')
                 c.execute("INSERT INTO attempts VALUES('DISPATCHING')")
                 c.executemany('INSERT INTO attempts VALUES(?)',[('COMPLETED',)]*200)
