@@ -4,6 +4,7 @@ Copied into an independent analysis directory. It imports no workbench module.
 The launch reservation is never removed, including after a lost SSH receipt.
 """
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -66,7 +67,10 @@ def inspect(directory):
             with path.open('rb') as stream:
                 stream.seek(max(0, path.stat().st_size - 1500))
                 logs[name] = stream.read().decode(errors='replace')
-    return {'exit': read(root / 'exit.json'), 'launch': marker,
+    progress = root / '.progress'
+    with progress.open('rb') if progress.is_file() else contextlib.nullcontext() as stream:
+        label = stream.read(1024).decode(errors='replace') if stream else None
+    return {'progress': label, 'exit': read(root / 'exit.json'), 'launch': marker,
             'stop_unconfirmed': read(root / 'stop-unconfirmed.json'),
             'process_alive': alive(marker), 'run_receipt': receipt,
             'job_id': (root / 'job.id').read_text().strip().split(';')[0] if (root / 'job.id').is_file() else None,
@@ -98,6 +102,12 @@ def stop_descendants(process, root=None):
 
 def cli(seconds, command):
     root=pathlib.Path.cwd()
+    if (root/'.readonly-inputs').is_file():
+        scratch=str(root/'.scratch')
+        outputs=str(root/'outputs')
+        command=['bwrap','--ro-bind','/','/','--dev-bind','/dev','/dev','--proc','/proc',
+                 '--bind',outputs,outputs,'--bind',scratch,scratch,'--setenv','TMPDIR',scratch,
+                 '--setenv','XDG_CACHE_HOME',scratch,'--',*command]
     process=subprocess.Popen(command,start_new_session=True)
     atomic(root/'cli-group.json',identity(process.pid) or {'pid':process.pid})
     try:

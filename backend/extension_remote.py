@@ -127,6 +127,14 @@ def resource_preview(runtime):
     return {'ready':True,'waiting':False,'selection':selection,'probe':report['id']}
 
 
+def progress_marker(label):
+    return 'printf %s ' + shlex.quote(label) + ' > .progress.tmp && mv -- .progress.tmp .progress'
+
+
+def linked_input(item):
+    return item['size_bytes'] > artifacts.MAX_PULL_BYTES or item['name'].lower().endswith(('.amn', '.mmn'))
+
+
 def script(runtime, directory, entrypoint, mode, cores=None, timeout=300):
     config=runtime['config'];scheduler=servers.normalize_scheduler(config['scheduler'])
     header=['#!/bin/bash']
@@ -144,14 +152,18 @@ def script(runtime, directory, entrypoint, mode, cores=None, timeout=300):
     header += ['set -u','cd '+remote_paths.shell_path(directory)+' || exit "$?"','export PYTHONDONTWRITEBYTECODE=1',
                'export OMP_NUM_THREADS='+str(cores or runtime.get('cores') or 1),
                'export OPENBLAS_NUM_THREADS=$OMP_NUM_THREADS MKL_NUM_THREADS=$OMP_NUM_THREADS NUMEXPR_NUM_THREADS=$OMP_NUM_THREADS',
+               progress_marker('环境自检'),
                command('doctor',protocol.DOCTOR_TIMEOUT_SECONDS)+' > doctor.json 2> doctor.err',
                'code=$?', 'if test "$code" -eq 0; then',
                shlex.quote(runtime['python'])+" -c 'import json,sys; sys.exit(0 if json.load(open(\"doctor.json\")).get(\"ready\") is True else 4)'",'code=$?','fi', 'if test "$code" -eq 0; then',
+               progress_marker('检查输入适用性'),
                command('check',min(timeout,60))+' --request request.json > check.json 2> check.err','code=$?','fi',
                'if test "$code" -eq 0; then',
                shlex.quote(runtime['python'])+" -c 'import json; import sys; sys.exit(0 if json.load(open(\"check.json\")).get(\"status\")==\"APPLICABLE\" else 3)'",'code=$?','fi',
                'if test "$code" -eq 0; then',
+               progress_marker('执行扩展分析'),
                command('run',timeout)+' --request request.json > stdout.log 2> stderr.log','code=$?','fi',
+               'if test "$code" -eq 0; then '+progress_marker('扩展已结束，等待收集结果')+'; fi',
                "printf '{\"exit_code\":%s}\\n' \"$code\" > exit.json.tmp",'mv exit.json.tmp exit.json','exit "$code"']
     return '\n'.join(header)+'\n'
 
@@ -183,9 +195,19 @@ def stage(record,directory,request):
                     source=remote_paths.shell_path(raw)
                     expected=str(item['size_bytes'])+':'+str(item['mtime_epoch'])
                     quoted=shlex.quote(target)
-                    copies += ['test -f '+source+'; test ! -L '+source,
+                    link = linked_input(item)
+                    label = ('链接原计算文件' if link else '准备输入') + ' · ' + item['name']
+                    if link:
+                        if not any('bwrap --ro-bind' in step for step in copies):
+                            copies.append('if command -v bwrap >/dev/null && bwrap --ro-bind / / --dev-bind /dev /dev -- true 2>/dev/null; then touch .readonly-inputs; mkdir -p .scratch; fi')
+                        failure = shlex.quote(item['name']+' 无法建立只读链接或写时复制引用。请检查服务器的 bwrap 权限及来源和分析目录的文件系统。')
+                        prepare = ('if test -f .readonly-inputs && ln -- '+source+' '+quoted+'; then :; '
+                                   'else cp --reflink=always -- '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }; fi')
+                    else:
+                        prepare = 'if cp --reflink=auto -- '+source+' '+quoted+'; then :; else cp -- '+source+' '+quoted+'; fi'
+                    copies += [progress_marker(label), 'test -f '+source+'; test ! -L '+source,
                                'before=$(stat -c \'%s:%Y\' -- '+source+'); test "$before" = '+shlex.quote(expected),
-                               'if cp --reflink=auto -- '+source+' '+quoted+'; then :; else cp -- '+source+' '+quoted+'; fi',
+                               prepare,
                                'test "$(stat -c \'%s:%Y\' -- '+source+')" = "$before"',
                                'test "$(stat -c %s -- '+quoted+')" = '+str(item['size_bytes'])]
             item['path']='__WORKDIR__/'+target
@@ -199,7 +221,7 @@ def stage(record,directory,request):
         if (directory/'inputs').exists(): archive.add(directory/'inputs',arcname='inputs')
     python=shlex.quote(runtime['python'])
     rewrite="import json,os; p='request.json'; v=json.load(open(p)); t=json.dumps(v).replace('__WORKDIR__',os.getcwd()); open(p,'w').write(t)"
-    command='set -e\ndest='+remote_paths.shell_path(remote_dir)+'\nmkdir -p -- "$(dirname -- "$dest")"\nmkdir -- "$dest"\ncd "$dest"\nprintf %s '+shlex.quote(record['id'])+' > .fpilot-analysis-owner\ntar -xzf - -C "$dest"\nmkdir -p inputs outputs\n'+python+' -c '+shlex.quote(rewrite)+'\n'+'\n'.join(copies)+'\npwd -P\n'
+    command='set -e\ndest='+remote_paths.shell_path(remote_dir)+'\nmkdir -p -- "$(dirname -- "$dest")"\nmkdir -- "$dest"\ncd "$dest"\nprintf %s '+shlex.quote(record['id'])+' > .fpilot-analysis-owner\ntrap \'s=$?; if test "$s" -ne 0 && test -f .progress; then cat .progress >&2; fi\' EXIT\n'+progress_marker('上传扩展与运行配置')+'\ntar -xzf - -C "$dest"\nmkdir -p inputs outputs\n'+python+' -c '+shlex.quote(rewrite)+'\n'+'\n'.join(copies)+'\n'+progress_marker('输入已就绪，等待启动')+'\npwd -P\n'
     receipt=ex.ssh(runtime['alias'],command,stream.getvalue(),timeout=180)
     if receipt.get('exit_code')!=0: raise ValueError('独立分析目录准备失败：'+receipt.get('stderr','')[-1000:])
     absolute=receipt['stdout'].strip().splitlines()[-1]

@@ -228,6 +228,14 @@ class InitialDispatchTests(unittest.TestCase):
             chains.tick()
             self.assertEqual(send.call_count, 2)
 
+    def test_status_retains_current_wait_reason_over_old_preparation_note(self):
+        run = self.frozen()
+        step = run['steps'][0]
+        step.update(state='PREPARED', attempt_id='original', waiting_kind='QUOTA', waiting_reason='等待空闲额度')
+        with patch.object(chains,'get',return_value=run), patch.object(ex,'get',return_value={'state':'PREPARED','note':'输入已准备'}):
+            status = chains.status(run['id'],run['project_id'])
+        self.assertEqual(status['steps'][0]['waiting_reason'],'等待空闲额度')
+
     def test_api_uses_initial_dispatch_and_local_status(self):
         from backend import app
         run = self.frozen()

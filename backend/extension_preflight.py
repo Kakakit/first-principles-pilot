@@ -82,6 +82,7 @@ def preflight(payload):
     runs.environments.expected(runtime, payload)
     binding = runs.preview_binding(dict(revision=receipt['revision'], sources=sources, options=options,
                                         location=location, runtime=runtime, project=payload.get('project_id')), manifest)
+    binding.update(runs.artifact_binding(payload, manifest, options, sources))
     from .site_registration import connection_identity
     aliases = sorted({s['alias'] for s in sources if s.get('alias')} | ({runtime['alias']} if location=='ssh' else set()))
     identity = remote_cache.key('preflight-inputs-v1',[binding, [connection_identity(a) for a in aliases],

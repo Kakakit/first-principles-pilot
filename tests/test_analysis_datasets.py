@@ -63,6 +63,22 @@ class AnalysisDatasetTests(unittest.TestCase):
             self.assertEqual({row['kind'] for row in result_catalog.listing(self.project['id'])},{'attempt','v2','snapshot'})
             self.assertEqual(result_catalog.listing('other-project'),[])
 
+    def test_calculation_dataset_keeps_specific_run_after_removal(self):
+        from backend import execution,artifacts,result_overview
+        key=self.attempt['id']
+        with patch.object(execution,'ROOT',self.root),patch.object(artifacts,'ROOT',self.root):
+            result_overview.cache(self.attempt,{'metrics':{'energy_eV':-4.0}})
+            result=datasets.register('attempt',key)
+            self.assertEqual(result['source_names'],['极化 noSOC'])
+            self.assertEqual(result['analysis']['overview']['metrics']['energy_eV'],-4.0)
+            self.assertTrue(datasets.register('attempt',key)['duplicate'])
+            with sqlite3.connect(self.root/'execution.sqlite3') as db:
+                db.execute('DELETE FROM attempts WHERE id=?',(key,))
+            self.assertTrue(datasets.get(result['id'])['source_deleted'])
+            path,media=datasets.output(result['id'],'calculation.json')
+            self.assertEqual(json.loads(path.read_text())['id'],key)
+            self.assertEqual(media,'application/json')
+
     def test_comparison_registers_old_record_independently_and_survives_removal(self):
         record={'schema':'fpilot.wannier-band-comparison.v1','id':'e'*32,'project_id':self.project['id'],
                 'wannier_attempt_id':self.attempt['id'],'band_attempt_id':self.attempt['id'],'created_at':self.record['created_at'],

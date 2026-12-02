@@ -155,7 +155,7 @@ class ExtensionHostTests(unittest.TestCase):
         self.install('sample-attempt');self.mock_attempts({'aa':{'POSCAR':SI.encode(),'OUTCAR':b'x'}},evidence={'vasp_timing':True})
         sources=runs.describe_sources([{'kind':'attempt','attempt_id':'aa'}],'project');m=p.installed('sample-attempt')['manifest'];self.assertIn('已完成运行：缺少 ediff_reached 证据',runs.blockers(m,sources))
         sources[0]['evidence']['ediff_reached']=True;sources[0]['files'][1]['size_bytes']=artifacts.MAX_PULL_BYTES+1
-        self.assertFalse(runs.blockers(m,sources,'local'));self.assertFalse(runs.blockers(m,sources,'ssh'));self.assertTrue(runs.blockers(m,sources,'scheduler'))
+        self.assertIn('来源服务器',str(runs.blockers(m,sources,'local')));self.assertFalse(runs.blockers(m,sources,'ssh'));self.assertTrue(runs.blockers(m,sources,'scheduler'))
     def test_64_sources_manifest_and_request_share_limits(self):
         from jsonschema import Draft7Validator
         package=self.root/'many';shutil.copytree(TEMPLATE,package)
@@ -402,6 +402,29 @@ class ExtensionHostTests(unittest.TestCase):
         self.assertEqual(ssh.call_args.args[1].count('before=$(stat'),1)
         self.assertIn('cp --reflink=auto',ssh.call_args.args[1])
         text=ssh.call_args.args[1];self.assertIn('dest=/workspace/project/analyses/'+record['id'],text);self.assertIn('stat -c',text);self.assertIn('cp --',text);self.assertNotIn('sha256',text);self.assertNotIn('ln ',text)
+
+    def test_large_input_staging_and_progress_are_read_only(self):
+        payload=self.remote_payload('ssh')
+        receipt=runs.start(payload);record=runs.get(receipt['analysis_id'])
+        dest=runs.directory(record['id'])
+        (dest/'launch.sh').write_text('fixture')
+        item={'name':'seed.mmn','remote_path':'/workspace/seed.mmn','size_bytes':2,'mtime_epoch':1}
+        request={'inputs':{'wf':[item],'duplicate':[dict(item)]}}
+        folder=remote.analysis_directory(record)
+        with patch.object(ex,'ssh',return_value={'exit_code':0,'stdout':folder}) as ssh:
+            remote.stage(record,dest,request)
+        command=ssh.call_args.args[1]
+        self.assertEqual(command.count('ln -- /workspace/seed.mmn'),1)
+        self.assertIn('cp --reflink=always',command)
+        self.assertNotIn('cp -- ',command)
+        self.assertNotIn('cp --reflink=auto',command)
+        subprocess.run(['bash','-n'],input=command,text=True,check=True)
+        record.update(state='DISPATCHING',remote_dir_planned=folder)
+        runs.save(record)
+        with patch.object(ex,'ssh',return_value={'exit_code':0,'stdout':'链接原计算文件 · seed.mmn'}) as ssh:
+            self.assertIn('seed.mmn',runs.progress(record['id'])['label'])
+            self.assertFalse(ssh.call_args.kwargs['mutating'])
+            self.assertEqual(runs.get(record['id'])['state'],'DISPATCHING')
 
     def test_partial_staging_records_frozen_location_before_first_write(self):
         payload=self.remote_payload('ssh')

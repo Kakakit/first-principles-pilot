@@ -87,7 +87,7 @@ def refresh(key):
     started=time.time()
     folder=ROOT/'artifact-cache';folder.mkdir(parents=True,exist_ok=True)
     with FileLock(str(folder/(key+'.lock')),timeout=50):
-        record=execution.get(key);cached=_observation(record)
+        record=execution.get(key);cached=observed_listing(record)
         if cached and cached.get('checked_epoch',0)>=started-0.25:
             return {**cached,'cached':True,'needs_refresh':False,'refreshing':False}
         from .extension_protocol import atomic_json
@@ -156,18 +156,18 @@ def cached_listing(record):
     return None
 
 
-def _observation(record):
+def observed_listing(record):
     try:
         value=json.loads((ROOT/'artifact-cache'/(record['id']+'.json')).read_text())
         if value.get('source_identity')==_identity(record):return value
-    except (OSError,ValueError):pass
+    except (OSError,ValueError,KeyError):pass
     return None
 
 
 def listing(key):
     from . import remote_health
     record = execution.get(key)
-    result=_observation(record)
+    result=observed_listing(record)
     try:refreshing=time.time()-json.loads((ROOT/'artifact-cache'/(key+'.refreshing.json')).read_text())['at']<50
     except (OSError,ValueError,KeyError):refreshing=False
     hosts=remote_health.status(record['config']['alias']);host=hosts[0] if hosts else {}

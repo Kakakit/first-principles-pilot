@@ -65,12 +65,12 @@ def validate_workspace(w):
             raise ValueError('节点或连接数量超过上限。')
         nodes = set()
         for n in p['nodes']:
-            if not n.get('id') or n['id'] in nodes or n['data']['kind'] not in ('structure','relax','scf','bands','dos','vasp-wannier','wannier90','scan','program'):
+            if not n.get('id') or n['id'] in nodes or n['data']['kind'] not in ('structure','relax','scf','bands','dos','vasp-wannier','wannier90','scan','program','analysis'):
                 raise ValueError('节点无效。')
             mode = n['data'].get('executionMode')
             sequence = n['data'].get('stageSequence')
             slug = n['data'].get('stageSlug')
-            if (n['data']['kind']=='program') != (mode=='program') or mode not in ('vasp', 'wannier90', 'scan','program') or (n['data']['kind'] == 'scan') != (mode == 'scan') or (n['data']['kind'] == 'wannier90') != (mode == 'wannier90'):
+            if (n['data']['kind']=='program') != (mode=='program') or (n['data']['kind']=='analysis') != (mode=='analysis') or mode not in ('vasp', 'wannier90', 'scan','program','analysis') or (n['data']['kind'] == 'scan') != (mode == 'scan') or (n['data']['kind'] == 'wannier90') != (mode == 'wannier90'):
                 raise ValueError('节点执行类型无效。')
             if type(sequence) is not int or not 1 <= sequence <= 999 or not isinstance(slug, str) or len(slug) > 48 or not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?', slug):
                 raise ValueError('远程阶段标识无效。')
@@ -78,6 +78,15 @@ def validate_workspace(w):
                 from .node_editability import STAGE_SEQUENCES
                 if sequence != STAGE_SEQUENCES[n['data']['kind']]:
                     raise ValueError('新项目的阶段编号须与节点类型一致。')
+            if 'analysisBinding' in n['data']:
+                binding = n['data']['analysisBinding']
+                def identifier(value):
+                    return isinstance(value, str) and 0 < len(value.strip()) and len(value) <= 200
+                if (mode != 'analysis' or not isinstance(binding, dict)
+                        or any(not identifier(binding[k]) for k in ('attemptId','resultId') if k in binding)
+                        or ('report' in binding and (not isinstance(binding['report'], dict)
+                            or not all(identifier(binding['report'].get(k)) for k in ('nodeId','analysisId','path'))))):
+                    raise ValueError('后处理来源引用无效。')
             if 'programDraft' in n['data']:
                 draft = n['data']['programDraft']
                 if (mode != 'program' or not isinstance(draft, dict)

@@ -77,7 +77,14 @@ def preview(payload:dict):return call(runs.preview,payload)
 def start(payload:dict):return call(runs.start,payload)
 
 @router.get('/analyses')
-def history(project_id:str=None,attempt_id:str=None):return {'analyses':call(runs.history,project_id,attempt_id)}
+def history(project_id:str=None,attempt_id:str=None,ids:str=None):
+    if ids is not None:
+        return {'analyses':call(runs.card_records,project_id,ids)}
+    return {'analyses':call(runs.history,project_id,attempt_id)}
+
+@router.get('/reusable-analyses')
+def reusable_analyses(project_id:str,analysis_id:str,extension_id:str):
+    return {'analyses':call(runs.reusable_analyses,project_id,analysis_id,extension_id)}
 
 @router.get('/project-artifacts')
 def project_artifacts(project_id:str,producer:str,name:str):
@@ -85,6 +92,9 @@ def project_artifacts(project_id:str,producer:str,name:str):
 
 @router.get('/analyses/{key}')
 def analysis(key:str):return call(runs.get,key)
+
+@router.get('/analyses/{key}/progress')
+def progress(key:str):return call(runs.progress,key)
 
 @router.post('/analyses/{key}/refresh')
 def refresh(key:str):return call(runs.refresh,key)

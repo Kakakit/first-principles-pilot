@@ -7,6 +7,8 @@ test('chain phases distinguish submission, capacity, dependency and unknown rece
  assert.equal(chainStepPhase({state:'PENDING',waiting_kind:'DEPENDENCY'}),'等待上游');
  assert.equal(chainStepPhase({state:'PENDING',waiting_kind:'QUOTA'}),'等待额度');
  assert.equal(chainStepPhase({state:'PENDING',waiting_reason:'GPU busy'}),'等待资源');
+ assert.equal(chainStepPhase({state:'PREPARED',attempt_state:'PREPARED',waiting_kind:'QUOTA'}),'等待额度');
+ assert.equal(chainStepPhase({state:'PREPARED',attempt_state:'SUBMITTED',waiting_kind:'QUOTA'}),'已提交');
  assert.equal(chainStepPhase({state:'PREPARED',attempt_state:'UNKNOWN'}),'状态待核查');
  assert.equal(chainStepPhase({state:'PREPARED',attempt_state:'SUBMITTED',job_id:'12'}),'已提交');
  assert.equal(latestChain({id:'new',revision:3},{id:'old',revision:4})?.id,'new');

@@ -96,7 +96,7 @@ def status(run_id, project_id):
             continue
         step['attempt_state'] = attempt['state']
         step['job_id'] = attempt.get('job_id')
-        if attempt.get('note') and attempt['state'] in ('PREPARED', 'UNKNOWN'):
+        if attempt.get('note') and (attempt['state']=='UNKNOWN' or attempt['state']=='PREPARED' and not step.get('waiting_reason')):
             step['waiting_reason'] = attempt['note']
     return run
 

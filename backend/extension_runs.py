@@ -1,4 +1,5 @@
 """Generic source resolver, asynchronous analyses and immutable run snapshots."""
+import base64
 import copy
 import hashlib
 import json
@@ -72,6 +73,64 @@ def history(project_id=None,attempt_id=None,include_recycled=False):
                 rows.append(_presentation_record(record))
         except (OSError,ValueError,KeyError):continue
     return sorted(rows,key=lambda r:r['created_at'],reverse=True)
+
+
+def card_records(project_id, ids):
+    keys = set(ids.split(','))
+    if not project_id or len(keys) > 502:
+        raise ValueError('分析卡片引用范围无效')
+    records = []
+    for key in keys:
+        try:
+            record = get(key)
+        except FileNotFoundError:
+            continue
+        if record.get('project_id') == project_id and not inactive('analyses', key, record):
+            records.append(record)
+    return records
+
+
+def _report_bytes(record, item):
+    size = item['size_bytes']
+    if not 0 < size <= p.MAX_OPTION_FILE_DATA:
+        raise ValueError('上游报告为空或超过文件选项大小上限')
+    with p.inside(directory(record['id'])/'outputs', item['path']).open('rb') as stream:
+        content = stream.read(size + 1)
+    if len(content) != size:
+        raise ValueError('上游报告大小已变化，请重新读取')
+    return content
+
+
+def reusable_analyses(project_id, analysis_id, extension_id):
+    """Find completed consumers of these exact bytes and this calculation source set."""
+    rule = p.installed(extension_id)['manifest'].get('ui_schema', {}).get('ui:projectArtifact') or {}
+    if rule.get('match') != 'same_sources':
+        return []
+    records = card_records(project_id, analysis_id)
+    if len(records) != 1:
+        return []
+    source = records[0]
+    ids = sorted(s.get('attempt_id') or '' for s in source['sources'])
+    name = rule['path']
+    item = next((out for out in source['outputs'] if out['path'] == name and out.get('available')), None)
+    if (not item or not ids or not all(ids) or source['extension_id'] != rule['producer']
+            or source['state'] != 'COMPLETED' or (rule.get('source_count') and len(ids) != rule['source_count'])):
+        return []
+    encoded = base64.b64encode(_report_bytes(source, item)).decode()
+    matches = []
+    for record in history(project_id, ids[0]):
+        if record['state'] != 'COMPLETED' or record['extension_id'] != extension_id:
+            continue
+        if sorted(s.get('attempt_id') or '' for s in record['sources']) != ids:
+            continue
+        ref = record.get('upstream_artifact')
+        value = record['options'].get(rule['field'])
+        if ((ref and (ref['analysis_id'] != analysis_id or ref['path'] != name))
+                or (rule.get('auto_when') and not record['options'].get(rule['auto_when']))
+                or not isinstance(value, str) or value.partition(';base64,')[2] != encoded):
+            continue
+        matches.append({'id':record['id'], 'name':record['manifest']['name'], 'created_at':record['created_at']})
+    return matches
 
 
 def active_usage():
@@ -236,6 +295,8 @@ def blockers(manifest,sources,location='local'):
             try:candidate=selected_input(role,source)
             except ValueError as exc:reasons.add('extension.input-selection',source['name']+'：'+str(exc),'extension.sources',page='results',subpage='post');continue
             if candidate is None and not role.get('required',True):continue
+            if candidate and source['kind']=='attempt' and location=='local' and remote.linked_input(candidate):
+                reasons.add('extension.large-input',candidate['name']+' 请在来源服务器运行，以链接复用文件','extension.location',page='results',subpage='post')
             if not candidate or not 0<candidate['size_bytes']<=role['max_bytes']:
                 reasons.add('extension.input-file',source['name']+('：文件清单待更新' if source.get('needs_refresh') or source.get('files_incomplete') else '：缺少有效 '+role['title']),'extension.sources',page='results',subpage='post')
 
@@ -268,7 +329,7 @@ def context(payload):
     return {'extensions':rows,'sources':[{k:v for k,v in s.items() if k!='poscar'} for s in sources]}
 
 
-def _input_request(record,dest):
+def _input_request(record,dest,*,report_progress=False):
     manifest=p.mode_manifest(record['manifest'],record['sources'])
     inputs={r['role']:[] for r in manifest['inputs']};local_copies={}
     for index,source in enumerate(record['sources']):
@@ -281,6 +342,10 @@ def _input_request(record,dest):
             item={'name':name,'source_id':source['id'],'path':str(target),'size_bytes':fact['size_bytes']}
             if source['kind']=='structure':target.write_text(source['poscar'])
             elif record['location']=='local':
+                if remote.linked_input(fact):
+                    raise ValueError(name+' 需要在来源服务器链接复用，请选择服务器运行')
+                if report_progress:
+                    record['progress_detail']='准备输入 · '+name;save(record)
                 identity=(source['alias'],source['remote_root'],name,fact['size_bytes'],fact['modified_at'])
                 if identity not in local_copies:
                     if target.is_file() and not target.is_symlink() and target.stat().st_size==fact['size_bytes']:
@@ -319,6 +384,37 @@ def preview_binding(binding, manifest):
                 k: fact[k] for k in ('name','path','size_bytes','modified_at') if k in fact}
         normalized.append(item)
     return {**binding, 'sources': normalized}
+
+
+def artifact_binding(payload, manifest, options, sources):
+    ref = payload.get('upstream_artifact')
+    if ref is None:
+        return {}
+    rule = manifest.get('ui_schema', {}).get('ui:projectArtifact') or {}
+    if not isinstance(ref, dict) or not rule or ref.get('path') != rule.get('path'):
+        raise ValueError('扩展未声明该上游产物')
+    record = get(ref.get('analysis_id'))
+    assert_available('analyses', record['id'], record)
+    if (record['project_id'] != payload.get('project_id') or record['state'] != 'COMPLETED'
+            or record['extension_id'] != rule['producer']):
+        raise ValueError('上游报告的项目、扩展或完成状态不匹配')
+    ids = [s.get('attempt_id') for s in sources]
+    if rule.get('source_count') and len(ids) != rule['source_count']:
+        raise ValueError('计算来源数量与报告要求不符')
+    if rule.get('match') == 'same_sources' and (not all(ids) or
+            sorted(ids) != sorted(s.get('attempt_id') or '' for s in record['sources'])):
+        raise ValueError('计算来源与报告不一致')
+    if rule.get('auto_when') and options.get(rule['auto_when']) is not True:
+        raise ValueError('尚未启用使用此报告的分析选项')
+    name = rule['path']
+    item = next((f for f in record.get('outputs', []) if f['path'] == name and f.get('available')), None)
+    encoded = options.get(rule['field'])
+    if not item or not isinstance(encoded, str) or ';base64,' not in encoded:
+        raise ValueError('上游报告不可用或未选入')
+    content = _report_bytes(record, item)
+    if base64.b64encode(content).decode() != encoded.split(';base64,', 1)[1]:
+        raise ValueError('上游报告内容已变化，请重新读取')
+    return {'upstream_artifact': {'analysis_id':record['id'], 'path':name, 'sha256':hashlib.sha256(content).hexdigest()}}
 
 
 def _preview_digest(binding, manifest):
@@ -383,13 +479,14 @@ def _start(payload):
     if reasons:raise ValueError('；'.join(reasons))
     runtime=environments.resolve(manifest['id'],location,payload.get('alias',''))
     environments.expected(runtime,payload)
+    artifact=artifact_binding(payload,manifest,options,sources)
     remote_binding={}
     if location!='local':
         if any(s.get('alias') and s['alias']!=runtime['alias'] for s in sources):raise ValueError('远端来源需与运行主机相同')
         remote_binding={'remote_analysis_root':_analysis_root(payload,sources,runtime),'project_id':payload.get('project_id')}
     if location!='local' or payload.get('preview_id'):
         approval=json.loads((ROOT/'analysis-previews'/(payload.get('preview_id','')+'.json')).read_text()) if __import__('re').fullmatch(r'[a-f0-9]{32}',payload.get('preview_id','')) else None
-        binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,**remote_binding}
+        binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,**remote_binding,**artifact}
         matches = approval and (
             approval['binding_digest'] == _preview_digest(binding,manifest) if 'binding_digest' in approval
             else preview_binding(approval['binding'],manifest) == preview_binding(binding,manifest))
@@ -402,7 +499,7 @@ def _start(payload):
     record={'schema':'fpilot.analysis.v2','id':key,'project_id':payload.get('project_id') or 'geometry',
             'extension_id':manifest['id'],'manifest':manifest,'revision':receipt['revision'],'sources':sources,'options':options,
             'location':location,'runtime':runtime,'runtime_doctor':environment,'state':'QUEUED','created_at':now(),'result':None,'outputs':[],
-            'scientific_validation':'NOT_PERFORMED','verification':'小型本地输入内容身份；远端输入来源与大小/修改时间核验'}
+            **artifact,'scientific_validation':'NOT_PERFORMED','verification':'小型本地输入内容身份；远端输入来源与大小/修改时间核验'}
     from .file_lifecycle import _analysis_owner
     record['owner_node_id']=_analysis_owner(record)
     if remote_binding:record['remote_analysis_root']=remote_binding['remote_analysis_root']
@@ -476,20 +573,20 @@ def _check_result(value):
 
 def _local(record):
     assert_available('analyses',record['id'],record)
-    dest=directory(record['id']);record.update(state='RUNNING',owner_pid=os.getpid());save(record)
+    dest=directory(record['id']);record.update(state='RUNNING',owner_pid=os.getpid(),progress_detail='环境自检');save(record)
     python=(record.get('runtime') or {}).get('python') or sys.executable
     environment=p.doctor(p.inspect_package(dest/'package'),python=python);record['runtime_doctor']=environment;save(record)
     if not environment['ready']:raise ValueError('本地环境未满足：'+', '.join(environment.get('missing') or [environment.get('reason') or '请检查依赖']))
     record['preparation_state']='RUNNING';save(record)
-    request=_input_request(record,dest);p.atomic_json(dest/'request.json',request)
-    record['preparation_state']='COMPLETED';save(record)
+    request=_input_request(record,dest,report_progress=True);p.atomic_json(dest/'request.json',request)
+    record.update(preparation_state='COMPLETED',progress_detail='检查输入适用性');save(record)
     checked=_check_result(p.invoke(dest/'package','check',dest/'request.json',python=python,timeout=min(record['manifest']['execution']['timeout_seconds'],60)))
     assert_available('analyses',record['id'],record)
     record['check']=checked;save(record)
     if checked['status']!='APPLICABLE':record.update(state='NOT_APPLICABLE',error=checked['reason']);save(record);return
     from .analysis_queue import subprocess_environment
     with (dest/'stdout.log').open('w') as stdout,(dest/'stderr.log').open('w') as stderr:
-        record['analysis_started']=True;save(record)
+        record.update(analysis_started=True,progress_detail='执行扩展分析');save(record)
         process=subprocess.Popen([python,str(p.inside(dest/'package',record['manifest']['entrypoint'])),'run','--request',str(dest/'request.json')],cwd=dest,stdout=stdout,stderr=stderr,start_new_session=True,env=subprocess_environment((record.get('runtime') or {}).get('cores')))
         with _process_lock:_local_processes[record['id']]=process
         try:
@@ -506,7 +603,7 @@ def _local(record):
 
 
 def _collect(record):
-    record.update(computation_state='COMPLETED',collection_state='RUNNING');save(record)
+    record.update(computation_state='COMPLETED',collection_state='RUNNING',progress_detail='收集结果摘要 · result.json');save(record)
     dest=directory(record['id']);path=dest/'outputs/result.json'
     if not path.exists():
         size = remote.output_info(record, ['result.json'])['result.json']['size_bytes']
@@ -522,6 +619,7 @@ def _collect(record):
             file=dest/'outputs'/name
             if not file.exists():
                 try:
+                    record['progress_detail']='收集产物 · '+name;save(record)
                     remote.pull(record,'outputs/'+name,file)
                 except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                     raise ValueError(f'远端程序已完成；回传 {name} 失败：{exc}') from exc
@@ -529,10 +627,34 @@ def _collect(record):
     _complete(record)
 
 
+def progress(key):
+    record=get(key)
+    state=record['state']
+    label=record.get('progress_detail') or {'QUEUED':'等待分析开始','WAIT_RESOURCE':'等待可用资源','DISPATCHING':'准备运行目录'}.get(state,'尚无步骤记录')
+    if state=='COMPLETED':return {'label':'结果已收集'}
+    folder=record.get('remote_dir') or record.get('remote_dir_planned')
+    if not folder or state not in ACTIVE_REMOTE or record.get('collection_state') in ('RUNNING','FAILED') or inactive('analyses',key,record):
+        return {'label':label}
+    from .site_registration import connection_identity
+    from . import remote_paths
+    import shlex
+    alias=record['runtime']['alias']
+    if record.get('remote_connection') and record['remote_connection']!=connection_identity(alias):
+        raise ValueError('来源服务器连接已变化')
+    path=remote_paths.shell_path(folder)
+    command='cd '+path+' && test "$(cat .fpilot-analysis-owner)" = '+shlex.quote(key)+' && { if test -f .progress; then head -c 1024 .progress; fi; }'
+    result=ex.ssh(alias,command,timeout=10,mutating=False)
+    if result.get('exit_code')!=0:
+        if record.get('remote_stage')=='creating':return {'label':'准备远端目录，等候服务器回执'}
+        raise ValueError('服务器进度暂时不可读')
+    return {'label':result.get('stdout','').strip() or label}
+
+
 def _refresh(record):
     receipt=remote.inspect(record)
     record['last_checked_at']=now()
     record['remote_logs']=receipt.get('logs') or {}
+    if receipt.get('progress'):record['progress_detail']=receipt['progress']
     if receipt.get('stop_unconfirmed'):
         record.update(state='UNKNOWN',error='分析已超时，无法确认进程退出；保留原目录，不自动重新执行',
                       stop_unconfirmed=receipt['stop_unconfirmed'])
@@ -697,15 +819,16 @@ def preview(payload, *, sources=None, receipt=None, runtime=None, compact=False)
     location=payload.get('location','local');reasons=blockers(manifest,sources,location)
     if reasons:raise ValueError('；'.join(reasons))
     runtime=runtime or environments.resolve(manifest['id'],location,payload.get('alias',''));environments.expected(runtime,payload)
+    artifact=artifact_binding(payload,manifest,options,sources)
     if location=='local':
-        binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime}
+        binding={**artifact,'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime}
         key=_save_preview(binding,manifest,{'ready':True},compact)
         return {'preview_id':key,'ready':True,'runtime':runtime,'options':copy.deepcopy(options),'reason':'使用选定本地解释器，在独立目录运行'}
     if any(s.get('alias') and s['alias']!=runtime['alias'] for s in sources):raise ValueError('远端来源需与运行主机相同')
     analysis_root=_analysis_root(payload,sources,runtime)
     resources={'ready':True}
     if not resources['ready']:return resources
-    binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,'remote_analysis_root':analysis_root,'project_id':payload.get('project_id')}
+    binding={**artifact,'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,'remote_analysis_root':analysis_root,'project_id':payload.get('project_id')}
     key=_save_preview(binding,manifest,resources,compact)
     text=remote.script(runtime,analysis_root+'/analysis-preview',manifest['entrypoint'],location,(resources.get('selection') or {}).get('requested_cores'),manifest['execution']['timeout_seconds'])
     return {'preview_id':key,'ready':True,'resources':resources,'runtime':runtime,'script':text,'remote_analysis_root':analysis_root,'reason':'分析保存位置：'+analysis_root+'/<analysis ID>。将在独立子目录执行 doctor、check、run；来源文件只读','options':copy.deepcopy(options)}

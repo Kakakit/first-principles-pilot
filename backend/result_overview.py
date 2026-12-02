@@ -80,9 +80,14 @@ def read_cache(record):
 def summary(project_id,key):
     record=ex.get(key)
     if record.get('project_id')!=project_id:raise ValueError('结果不属于当前项目')
-    cached=read_cache(record)
     from .analysis_datasets import context
-    projects,attempts=context();project=projects.get(project_id) or {}
+    return summarize_record(record,*context())
+
+
+def summarize_record(record,projects,attempts):
+    key=record['id']
+    cached=read_cache(record)
+    project=projects.get(record.get('project_id')) or {}
     source_rows=sources(record)
     for source in source_rows:
         item=attempts.get(source.get('attempt_id')) or {}

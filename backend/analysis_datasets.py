@@ -66,7 +66,11 @@ def read_json(path, max_bytes=MAX_BYTES):
 
 
 def identity(kind, key):
-    source_path(kind, key)
+    if kind=='attempt':
+        if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}',key):
+            raise ValueError('计算运行标识无效')
+    else:
+        source_path(kind,key)
     return hashlib.sha256((kind + ':' + key).encode()).hexdigest()
 
 
@@ -159,7 +163,54 @@ def available(project_id=None):
     return sorted(rows, key=lambda item: item['created_at'], reverse=True)
 
 
+def calculation_detail(key):
+    from . import result_overview, artifacts
+    from .calculation_nodes import owner, case_info
+    identity('attempt',key)
+    projects,attempts=context()
+    record=attempts.get(key)
+    if not record or recycle.inactive('attempts',key,record):
+        raise ValueError('原计算运行不存在或已回收')
+    if record.get('state') not in ('COMPLETED','FAILED','CANCELLED'):
+        raise ValueError('请在该次运行结束后登记计算结果')
+    project_id=record.get('project_id')
+    node_id=owner(record)
+    item=summary('attempt',{**record,'attempt_id':key,'manifest':{'name':'计算结果'}},projects,attempts)
+    node=next((n for n in projects.get(project_id,{}).get('nodes',[]) if n['id']==node_id),{})
+    name=node.get('data',{}).get('label') or record.get('stage_slug') or record.get('kind') or '计算节点'
+    case=case_info(record)
+    if case:name+=' · Case '+str(case['case_index']+1)
+    run=record.get('job_id') or record.get('created_at','')[:19].replace('T',' ')
+    item.update(source_names=[name],title=' · '.join(filter(None,[item['project_name'],name,run,'计算结果'])),
+                summary='已保存本次运行的冻结输入摘要、结束证据及登记时本机已有的指标和文件清单。')
+    overview=result_overview.summarize_record(record,projects,attempts)
+    inventory=artifacts.observed_listing(record) or {}
+    snapshot={k:record.get(k) for k in ('id','project_id','kind','state','created_at','job_id','remote_path_absolute','remote_workspace_root','remote_relative_path')}
+    snapshot.update(node_id=node_id,server=(record.get('config') or {}).get('alias'),overview=overview,
+                    file_inventory={k:inventory[k] for k in ('files','refreshed_at','truncated') if k in inventory})
+    return {**item,'analysis':snapshot,'files':[]}
+
+
+def register_calculation(key, dest, source_id, title, note):
+    item=calculation_detail(source_id)
+    item.update(metadata(title if title is not None else item['title'],note))
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage=Path(tmp)/'dataset'
+        raw=stage/'files/calculation.json'
+        atomic_json(raw,item['analysis'])
+        data=raw.read_bytes()
+        item.update(id=key,schema='fpilot.analysis-dataset.v1',registered_at=now(),
+                    files=[{'path':'calculation.json','media_type':'application/json','available':True,
+                            'size_bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}])
+        atomic_json(stage/'record.json',item)
+        read_json(stage/'record.json')
+        os.replace(stage,dest)
+    recycle.reactivate('analysis-datasets',key)
+    return {**get(key),'duplicate':False}
+
+
 def history_detail(kind, key):
+    if kind=='attempt':return calculation_detail(key)
     record = source_record(kind, key)
     projects, attempts = context()
     item = summary(kind, record, projects, attempts)
@@ -235,6 +286,7 @@ def register(kind, source_id, title=None, note=''):
         if (dest / 'record.json').is_file():
             recycle.reactivate('analysis-datasets', key)
             return {**get(key), 'duplicate': True}
+        if kind=='attempt':return register_calculation(key,dest,source_id,title,note)
         original = source_path(kind, source_id)
         record = source_record(kind, source_id)
         with original.open('rb') as stream:
@@ -327,8 +379,16 @@ def get(key):
     item = read_json(directory(key) / 'record.json')
     if item.get('id') != key or identity(item['source_kind'], item['source_id']) != key:
         raise ValueError('数据集身份校验失败')
-    original = source_path(item['source_kind'], item['source_id'])
-    item['source_deleted'] = not original.is_file() or recycle.inactive(SOURCES[item['source_kind']][2], item['source_id'], item)
+    if item['source_kind']=='attempt':
+        db=ROOT/'execution.sqlite3'
+        exists=False
+        if db.is_file():
+            with sqlite3.connect('file:'+str(db.resolve())+'?mode=ro',uri=True) as conn:
+                exists=conn.execute('SELECT 1 FROM attempts WHERE id=?',(item['source_id'],)).fetchone() is not None
+        item['source_deleted']=not exists or recycle.inactive('attempts',item['source_id'],item)
+    else:
+        original = source_path(item['source_kind'], item['source_id'])
+        item['source_deleted'] = not original.is_file() or recycle.inactive(SOURCES[item['source_kind']][2], item['source_id'], item)
     item['source_deleted'] = item['source_deleted'] or any(recycle.inactive('attempts', source_id) for source_id in item.get('source_attempt_ids', []))
     return item
 

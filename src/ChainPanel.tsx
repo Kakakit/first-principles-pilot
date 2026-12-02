@@ -1,5 +1,7 @@
-import {restoredHost} from './submissionDefaults';
 import {contentIdentity,difference} from './contentEvidence';
+import {pollSerial} from './pollSerial';
+import {usePageVisible} from './usePageVisible';
+import {restoredHost,openSettings} from './submissionDefaults';
 import DisclosureLabel from './DisclosureLabel';
 import {taskSummary} from './taskSummary';
 import TaskRecovery from './TaskRecovery';
@@ -38,6 +40,8 @@ const api=requestJson;
 
 export default function ChainPanel({project,chainId,view='run',onReview,onConfigure,onOpenStep}:{project:Project;initialNodeId:string|null;chainId?:string;view?:'config'|'run';onReview?:(id:string)=>void;onConfigure?:()=>void;onOpenStep?:(nodeId:string,attemptId?:string|null)=>void}){
  const [openedChain,setOpenedChain]=useState<string>(),[openError,setOpenError]=useState(''),[openRetry,setOpenRetry]=useState(0);
+ const pageVisible=usePageVisible();
+ const [monitor,setMonitor]=useState<{checked?:string;warning?:string;error?:string}>({});
  const allNodes=useMemo(()=>chainNodes(project),[project]);
  const [draftBatch,setDraftBatch]=useSubmissionDraft('chain:'+project.id+':batch','');
  const [limit,setLimit]=useSubmissionDraft('chain:'+project.id+':batchLimit',2);
@@ -50,6 +54,7 @@ export default function ChainPanel({project,chainId,view='run',onReview,onConfig
  const [reuseSources,setReuseSources]=useState<Record<string,string>>({}),[verificationMode,setVerificationMode]=useState('lightweight');
  const [reason,setReason]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [run,setRun]=useSubmissionDraft<ChainRun|null>('chain:'+project.id+':run',null),[history,setHistory]=useState<ChainRun[]>([]);
+ const currentRun=useRef(run);currentRun.current=run;
  const activeRunId=useRef(run?.id);activeRunId.current=run?.id;
  const draftKey='chain:'+project.id;
  const [projectStamp,setProjectStamp]=useSubmissionDraft(draftKey+':stamp',project.updatedAt||'');
@@ -95,6 +100,31 @@ export default function ChainPanel({project,chainId,view='run',onReview,onConfig
   if(!dispatchRunId||dispatchRunId!==run?.id)return;
   return pollInitialChain(()=>readRun(dispatchRunId),value=>{acceptRun(value);if(value.state==='FROZEN'&&!pendingAuthorization.current)setDispatchRunId(null);},()=>setDispatchRunId(null));
  },[dispatchRunId,project.id,run?.id]);
+ const monitorId=view==='run'&&pageVisible&&!dispatchRunId&&(run?.state==='ACTIVE'||run?.awaiting_original)?run?.id:undefined;
+ useEffect(()=>{
+   setMonitor({});
+   if(!monitorId)return;
+   let active=true;
+   const controller=new AbortController();
+   const options={signal:controller.signal};
+   const poll=async()=>{
+     const [chain,control]=await Promise.allSettled([
+       api('/api/chains/'+encodeURIComponent(monitorId)+'?project_id='+encodeURIComponent(project.id),undefined,undefined,options),
+       api('/api/execution-control',undefined,undefined,options),
+     ]);
+     if(!active||activeRunId.current!==monitorId)return;
+     if(chain.status==='fulfilled'){
+       const value:ChainRun=chain.value;
+       if(JSON.stringify(value)!==JSON.stringify(currentRun.current))acceptRun(value);
+     }
+     const worker=control.status==='fulfilled'?control.value.worker:null;
+     const warning=!worker?'无法读取后台监控状态':!worker.running?'后台监控未运行，后续步骤等待启动':worker.mode==='track'?'后台仅追踪已有作业，后续步骤等待开启自动推进':!worker.healthy?'后台心跳已过期，请核查监控进程':undefined;
+     setMonitor(old=>({checked:chain.status==='fulfilled'?new Date().toLocaleTimeString():old.checked,warning,
+       error:chain.status==='rejected'?'读取计算链失败，稍后自动重试 · '+errorMessage(chain.reason):undefined}));
+   };
+   const stop=pollSerial(poll,()=>{},10000,0);
+   return ()=>{active=false;controller.abort();stop();};
+ },[monitorId,project.id]);
  useEffect(()=>{
    if(!chainId)return;
    let active=true;setOpenError('');
@@ -152,7 +182,7 @@ export default function ChainPanel({project,chainId,view='run',onReview,onConfig
   {!(view!=='run')&&<div  className="simple-submit"><section className="input-submit-card"><h3>1 · 输入</h3><label className="workbench-field-line"><span className="field-line-name">冻结计算链</span><select value={run?.id||''} disabled={busy} onChange={e=>{setDispatchRunId(null);setRun(history.find(h=>h.id===e.target.value)||null);setScripts({});}}><option value="">请选择已冻结计划</option>{history.map(h=><option key={h.id} value={h.id}>{h.steps.map(s=>s.label).join(' → ')} · {statusLabel(h.state)}</option>)}</select></label><button className="text-button" onClick={onConfigure}>计算链定义与冻结</button>{run&&<><p>{run.steps.length} 个节点 · 最多 {run.max_jobs} 个作业{run.structure_batch&&' · 在途上限 '+run.structure_batch.max_parallel}</p><p>关闭网页后，本机后台可继续推进。电脑休眠或关机期间，已提交作业由服务器继续执行；本机后台恢复后先核查原任务，再推进后续步骤。</p>{executionSummary}</>}</section>
   {run?.state==='FROZEN'&&<><ServerPanel programs={Array.from(new Set(run.steps.map(step=>step.requires_ncl?'vasp_ncl':'vasp_std')))} program={run.steps[0]?.requires_ncl?'vasp_ncl':'vasp_std'} purpose="chain" project={project} scopeId={run.steps[0]?.node_id} config={config} profiles={profiles} probe={probe} preview={serverPreview} node="" cores="" reason="" busy={busy} canProbe status={notice} error={error} progressLabel={busyStep} onConfigChange={value=>{setConfig(value);if(!sameCapacityTarget(config,value)){setProbe(null);setPool([]);}setScripts({});setServerPreview(null);setConfirmOpen(false);}} onNodeChange={()=>{}} onCoresChange={()=>{}} onReasonChange={()=>{}} onSaveAndProbe={()=>void probeServer(true)} onProbe={()=>void probeServer()} onPreview={()=>{}} resourceExtra={<CandidateNodePool queued={config?.resource_policy==='scheduler_queue'} nodes={nodes} selected={pool} busy={busy} onChange={next=>{setPool(next);setScripts({});}}/>}/>
   <section className="input-submit-card"><h3>4 · 提交</h3>{run&&Object.keys(scripts).length>0&&<div className="chain-resource-issues">{chainResourceIssues(run.steps,pool,scripts).map(issue=><div key={issue.nodeId+issue.node} role="alert"><strong>{issue.label} · {issue.node}</strong>{issue.reasons.map((text,i)=><p key={i}>{text}</p>)}</div>)}</div>}<button className="button primary" disabled={!readyToPrepare||busy} onClick={()=>void prepareSubmission()}>准备提交</button></section></>}
-  {run&&run.state!=='FROZEN'&&<section className="input-submit-card run-history"><p>{statusLabel(run.state)}{run.structure_batch&&' · '+Object.keys(run.structure_batch.members).length+' 个材料 · 在途上限 '+run.structure_batch.max_parallel}</p><p role="status">{taskSummary(run.steps)}</p>{run.initial_dispatch?.state==='IN_PROGRESS'&&<p role="status">正在准备并提交首批节点</p>}<ul>{run.steps.map(step=><li key={step.node_id}><strong>{step.label}</strong> · {chainStepPhase(step,run.initial_dispatch?.state==='IN_PROGRESS')}{step.job_id&&<span> · 作业号 {step.job_id}</span>}{step.attempt_id&&<CancelTask key={step.attempt_id} projectId={project.id} attemptId={step.attempt_id} state={step.attempt_state||step.state} label={step.label} onChanged={async()=>acceptRun(await readRun(run.id))}/>} {step.waiting_reason&&<p>{step.waiting_reason}</p>}{step.blocker&&<p role="alert">{step.blocker} {onOpenStep&&<button className="text-button" onClick={()=>onOpenStep(step.node_id,step.attempt_id)}>打开此步骤</button>}</p>}<TaskRecovery projectId={project.id} kind="chains" targetId={run.id} itemId={step.node_id} onChanged={async()=>acceptRun(await readRun(run.id))}/></li>)}</ul>{run.state==='PAUSED'&&<button className="button" disabled={busy} onClick={()=>void action('resume')}>继续已授权步骤</button>}{(run.state==='ACTIVE'||run.awaiting_original)&&<button className="button" disabled={busy} onClick={()=>void action('pause')}>暂停后续步骤</button>}<TaskRecovery projectId={project.id} kind="chains" targetId={run.id} remaining onChanged={async()=>acceptRun(await readRun(run.id))}/><button className="button" disabled={busy||Boolean(dispatchRunId)} onClick={refresh}>刷新运行状态</button>{run.last_worker_error&&<p role="alert">{run.last_worker_error}</p>}<details><DisclosureLabel>冻结计划与来源证据</DisclosureLabel><p>{run.steps.length} 个冻结步骤 · {new Date(run.created_at||'').toLocaleString()}</p>{run.mismatches.map((m,i)=><p key={i}>{m.field}：{difference(m.before,m.after)}</p>)}{Object.values(run.reuse_bindings||{}).map(source=><p key={source.attempt_id}>{source.attempt_id} · {source.verification_mode}</p>)}</details></section>}
+  {run&&run.state!=='FROZEN'&&<section className="input-submit-card run-history"><p>{statusLabel(run.state)}{run.structure_batch&&' · '+Object.keys(run.structure_batch.members).length+' 个材料 · 在途上限 '+run.structure_batch.max_parallel}</p><p role="status">{taskSummary(run.steps)}</p>{monitorId&&<><small>{monitor.checked?'本机进度更新于 '+monitor.checked:'正在读取本机进度…'}</small>{monitor.warning&&<p className="handoff-warning">{monitor.warning} <button className="text-button" onClick={()=>openSettings('operations')}>打开任务与监控设置</button></p>}{monitor.error&&<p role="status">{monitor.error}</p>}</>}{run.initial_dispatch?.state==='IN_PROGRESS'&&<p role="status">正在准备并提交首批节点</p>}<ul>{run.steps.map(step=><li key={step.node_id}><strong>{step.label}</strong> · {chainStepPhase(step,run.initial_dispatch?.state==='IN_PROGRESS')}{step.job_id&&<span> · 作业号 {step.job_id}</span>}{step.attempt_id&&<CancelTask key={step.attempt_id} projectId={project.id} attemptId={step.attempt_id} state={step.attempt_state||step.state} label={step.label} onChanged={async()=>acceptRun(await readRun(run.id))}/>} {step.waiting_reason&&<p>{step.waiting_reason}</p>}{step.blocker&&<p role="alert">{step.blocker} {onOpenStep&&<button className="text-button" onClick={()=>onOpenStep(step.node_id,step.attempt_id)}>打开此步骤</button>}</p>}<TaskRecovery projectId={project.id} kind="chains" targetId={run.id} itemId={step.node_id} onChanged={async()=>acceptRun(await readRun(run.id))}/></li>)}</ul>{(run.state==='PAUSED'||run.state==='BLOCKED'&&!run.awaiting_original)&&<button className="button" disabled={busy} onClick={()=>void action('resume')}>{run.state==='BLOCKED'?'核对阻塞并继续已授权步骤':'继续已授权步骤'}</button>}{(run.state==='ACTIVE'||run.awaiting_original)&&<button className="button" disabled={busy} onClick={()=>void action('pause')}>暂停后续步骤</button>}<TaskRecovery projectId={project.id} kind="chains" targetId={run.id} remaining onChanged={async()=>acceptRun(await readRun(run.id))}/><button className="button" disabled={busy||Boolean(dispatchRunId)} onClick={refresh}>核对原作业状态</button>{run.last_worker_error&&<p role="alert">{run.last_worker_error}</p>}<details><DisclosureLabel>冻结计划与来源证据</DisclosureLabel><p>{run.steps.length} 个冻结步骤 · {new Date(run.created_at||'').toLocaleString()}</p>{run.mismatches.map((m,i)=><p key={i}>{m.field}：{difference(m.before,m.after)}</p>)}{Object.values(run.reuse_bindings||{}).map(source=><p key={source.attempt_id}>{source.attempt_id} · {source.verification_mode}</p>)}</details></section>}
   </div>}{confirmOpen&&run&&<SubmitConfirmation confirmLabel={`授权并运行 ${run.steps.length} 个步骤`} title="确认计算链授权" busy={busy} onClose={()=>setConfirmOpen(false)} onConfirm={()=>{setConfirmOpen(false);void authorize();}}><p>{config?.alias} · 最多 {run.max_jobs} 个作业</p>{run.structure_batch&&<p>{Object.keys(run.structure_batch.members).length} 个材料 · 每步一次 · 同时在途上限 {run.structure_batch.max_parallel}</p>}{executionSummary}{run.mismatches.map((m,i)=><p key={i}>{m.field}：{difference(m.before,m.after)}</p>)}{run.steps.map(step=><details key={step.node_id} open={!run.structure_batch}><DisclosureLabel>{step.label}</DisclosureLabel>{pool.map(name=><div key={name}><h4>{name}</h4>{scripts[step.node_id]?.[name]?.script_warnings?.map((warning,i)=><p key={i}>{warning}</p>)}{scripts[step.node_id]?.[name]?.script_diff&&<details><DisclosureLabel>原稿与本次单节点脚本的差异</DisclosureLabel><pre className="input-text">{scripts[step.node_id]?.[name]?.script_diff}</pre></details>}<ProgramAdaptation change={scripts[step.node_id]?.[name]?.program_adaptation} diff={scripts[step.node_id]?.[name]?.program_diff}/><pre className="input-text">{scripts[step.node_id]?.[name]?.script}</pre></div>)}</details>)}</SubmitConfirmation>}
   <section className="input-submit-card"><details><DisclosureLabel>历史计算链</DisclosureLabel><HistoryList rows={history} kind="chains" limit={3} pinnedId={run?.id} context={project.id} render={item=><div className="history-row" key={item.id}><button className="text-button" disabled={busy} onClick={()=>{setDispatchRunId(null);setRun(item);setPreview(null);void readRun(item.id).then(acceptRun).catch(e=>setError(errorMessage(e)));}}>{new Date(item.created_at||'').toLocaleString()} · {statusLabel(item.state)} · {item.steps.length} 节点</button><DeleteRecord kind="chains" id={item.id} state={item.state} label={'计算链 · '+new Date(item.created_at||'').toLocaleString()} onChanged={async()=>{if(run?.id===item.id){setRun(null);setScripts({});}setHistory((await api('/api/chains?project_id='+encodeURIComponent(project.id))).runs);}}/></div>}/><RecycleBin key={project.id} kind="chains" projectId={project.id} title="计算链回收区" onChanged={async()=>setHistory((await api('/api/chains?project_id='+encodeURIComponent(project.id))).runs)}/></details></section>
   {busy&&<RemoteProgress label={busyStep}/>}{error&&<p role="alert" className="structure-error">{error}</p>}{notice&&<p role="status">{notice}</p>}

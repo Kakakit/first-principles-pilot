@@ -43,7 +43,7 @@ function dataUrl(blob:Blob,name:string):Promise<string>{
  });
 }
 
-export function useProjectArtifact(rule:ArtifactRule|undefined, projectId:string|undefined, attempts:string[], manual:boolean, allowAuto:boolean, contextVersion:string){
+export function useProjectArtifact(rule:ArtifactRule|undefined, projectId:string|undefined, attempts:string[], manual:boolean, allowAuto:boolean, contextVersion:string, pinnedId?:string){
  const project=rule&&projectId&&attempts.length?new URLSearchParams({project_id:projectId,producer:rule.producer,name:rule.path}).toString():'';
  const lookup=project&&(!rule?.source_count||attempts.length===rule.source_count)?project:'';
  const [response,setResponse]=useState<{key:string;items:ProjectArtifact[];error?:string}>();
@@ -68,7 +68,7 @@ export function useProjectArtifact(rule:ArtifactRule|undefined, projectId:string
  const list=lookupKey&&response?.key===lookupKey?response.items:[];
  const candidates=rule?matchingArtifacts(rule,list,attempts):[];
  const auto=allowAuto&&rule?.match==='same_sources'&&candidates.length===1?candidates[0].id:'';
- const selected=choice?.scope===scope?choice.id:auto;
+ const selected=pinnedId||(choice?.scope===scope?choice.id:auto);
  const candidate=candidates.find(item=>item.id===selected);
  const key=!manual&&candidate&&rule?JSON.stringify([scope,candidate.id,rule.path]):'';
  useEffect(()=>{
