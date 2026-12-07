@@ -237,6 +237,35 @@ def preview(kind,key,project_id=None):
         elif kind=='analyses' and record.get('location')=='local':
             remote_note='这次分析在本机运行，结果只保存在本机。'
     plan={'kind':kind,'key':key,'records':[{'kind':k,'key':v} for k,v in candidates],'assets':assets}
+    targets=set(candidates)
+    handoffs=[]
+    for row in _analysis_rows():
+        if project_id and row.get('project_id')!=project_id:continue
+        if ('analyses',row['id']) in targets:continue
+        consumer=(row.get('manifest') or {}).get('name') or row.get('extension_id','分析')
+        refs=list((row.get('upstream_artifacts') or {}).values())
+        if row.get('upstream_artifact'):refs.append(row['upstream_artifact'])
+        for ref in refs:
+            if ('analyses',ref.get('analysis_id')) in targets:
+                handoffs.append(dict(consumer=consumer,date=row.get('created_at'),detail=ref['path']+' · 此次运行已保存报告快照'))
+        for source in row.get('sources',[]):
+            if ('attempts',source.get('attempt_id')) in targets:
+                handoffs.append(dict(consumer=consumer,date=row.get('created_at'),detail='重新从该次计算分析时，仍需相应来源文件'))
+    from .analysis_datasets import canvas_projects
+    for project in canvas_projects(recycle.ROOT).values():
+        if project_id and project['id']!=project_id:continue
+        for node in project['nodes']:
+            data=node['data']
+            binding=data.get('analysisBinding') or {}
+            if ('nodes',node['id']) in targets or ('projects',project['id']) in targets:continue
+            pins=list((binding.get('reports') or {}).values())
+            if binding.get('report'):pins.append(binding['report'])
+            for pin in pins:
+                if ('analyses',pin['analysisId']) in targets:
+                    handoffs.append(dict(consumer=data['label'],detail=pin['path']+' · 卡片当前配置仍引用原报告，回收后需重新选择'))
+            if ('attempts',binding.get('attemptId')) in targets:
+                handoffs.append(dict(consumer=data['label'],detail='卡片当前配置引用这次计算，重新运行需要原输入'))
+    plan['handoffs']=handoffs
     if remote_note:plan['remote_note']=remote_note
     return plan
 

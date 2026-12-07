@@ -157,3 +157,7 @@
 .batch-results-scroll td,.batch-results-scroll th { padding:.6rem; vertical-align:top; min-width:12rem; overflow-wrap:anywhere }
 .batch-results-scroll th { background:var(--color-surface); position:sticky; top:0 }
 .batch-results-scroll tbody th { position:static; min-width:8rem }
+
+.green-workbench .flow-surface .step-card.analysis-chip{display:flex;align-items:center;gap:8px;width:210px;min-height:38px;padding:6px 12px;background:var(--color-surface);color:var(--color-muted-text);border:1px solid var(--ui-divider);border-radius:7px;box-shadow:none}
+.green-workbench .flow-surface .analysis-chip>strong{display:block;min-height:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-secondary);color:var(--color-text);font-weight:500;flex:1}
+.green-workbench .flow-surface .analysis-chip.is-selected{outline:2px solid var(--color-accent)}

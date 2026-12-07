@@ -69,8 +69,8 @@ def preflight(payload):
     if not receipt['enabled']:
         raise ValueError('扩展已停用')
     manifest = receipt['manifest']
-    options = p.options_for(manifest, payload.get('options') or {})
     sources = runs.describe_sources(payload['sources'], payload.get('project_id'))
+    options,artifact=runs.bound_options(payload,manifest,sources)
     location = payload.get('location','local')
     for source in sources:
         if source.get('host_state') in ('COOLDOWN','PAUSED'):
@@ -82,7 +82,7 @@ def preflight(payload):
     runs.environments.expected(runtime, payload)
     binding = runs.preview_binding(dict(revision=receipt['revision'], sources=sources, options=options,
                                         location=location, runtime=runtime, project=payload.get('project_id')), manifest)
-    binding.update(runs.artifact_binding(payload, manifest, options, sources))
+    binding.update(artifact)
     from .site_registration import connection_identity
     aliases = sorted({s['alias'] for s in sources if s.get('alias')} | ({runtime['alias']} if location=='ssh' else set()))
     identity = remote_cache.key('preflight-inputs-v1',[binding, [connection_identity(a) for a in aliases],
@@ -105,6 +105,6 @@ def preflight(payload):
             else:
                 return {'status':'CHECK_ERROR','reason':'扩展预检未完成。' + (exc.stderr or '')[-350:]}
         if result['status'] != 'NOT_APPLICABLE':
-            preview = runs.preview(payload, sources=sources, receipt=receipt, runtime=runtime, compact=True)
+            preview = runs.preview(payload, sources=sources, receipt=receipt, runtime=runtime, compact=True, prepared=(options,artifact))
             result.update(preview_id=preview['preview_id'],script=preview.get('script'))
         return remote_cache.write('extension-preflight', identity, result)

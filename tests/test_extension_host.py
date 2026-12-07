@@ -146,6 +146,48 @@ class ExtensionHostTests(unittest.TestCase):
         self.stack.enter_context(patch.object(artifacts,'refresh',side_effect=lambda key:{'files':[{'name':name,'path':name,'size_bytes':len(data),'modified_at':'2026-10-01T00:00:00+00:00'} for name,data in files[key].items()]}))
         def pull(source,name,target):raw=files[source['attempt_id']][name];target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(raw);return raw
         self.stack.enter_context(patch.object(remote,'source_pull',side_effect=pull))
+    def test_report_chain_rejects_stale_preview_and_runs_from_both_snapshots(self):
+        files={'aa':{'POSCAR':SI.encode(),'OUTCAR':b'synthetic'}}
+        self.mock_attempts(files)
+        common={'project_id':'project','sources':[{'kind':'attempt','attempt_id':'aa'}],'options':{'tolerance':0}}
+        rules=[]
+        refs={}
+        for role in ('occupation','centroid'):
+            self.install(role)
+            producer=self.execute({**common,'extension_id':role})
+            self.assertEqual(producer['state'],'COMPLETED',producer.get('error'))
+            filename='statistics.json'
+            refs[role]={'analysis_id':producer['id'],'path':filename}
+            rules.append(dict(field=role,title=role,producer=role,path=filename,match='same_sources'))
+        folder=attempt_package(self.root/'grouping-fixture','grouping-fixture')
+        path=folder/'extension.manifest.json'
+        manifest=json.loads(path.read_text())
+        manifest['ui_schema']['ui:projectArtifacts']=rules
+        for rule in rules:
+            manifest['options_schema']['properties'][rule['field']]={'type':'string','format':'data-url'}
+        p.atomic_json(path,manifest)
+        script=folder/'scripts/cli.py'
+        script.write_text(script.read_text().replace('def analyze(request):','''def analyze(request):
+    import json,base64
+    for role in ('occupation','centroid'):
+        assert json.loads(base64.b64decode(request['options'][role].split(',')[1]))['fixture'] is True'''))
+        p.install_directory(folder)
+        payload={**common,'extension_id':'grouping-fixture','upstream_artifacts':refs}
+        payload['preview_id']=runs.preview(payload)['preview_id']
+        path=runs.directory(refs['occupation']['analysis_id'])/'outputs/statistics.json'
+        original=path.read_bytes()
+        path.write_bytes(original.replace(b'true',b'null'))
+        with self.assertRaisesRegex(ValueError,'重新预览'):
+            runs.start(payload)
+        path.write_bytes(original)
+        payload['preview_id']=runs.preview(payload)['preview_id']
+        key=runs.start(payload)['analysis_id']
+        path.unlink()
+        runs._execute(key)
+        record=runs.get(key)
+        self.assertEqual(record['state'],'COMPLETED',record.get('error'))
+        self.assertEqual(set(record['upstream_artifacts']),set(refs))
+
     def test_two_sources_preserve_result_units_and_lineage(self):
         self.install('sample-attempt')
         first={'POSCAR':SI.encode(),'OUTCAR':b'synthetic output'};files={'aa':first,'bb':dict(first)};self.mock_attempts(files)

@@ -32,3 +32,16 @@ test('opening a later run retains the original card history without duplicate re
  assert.deepEqual(cardRunIds(legacy,'new'),['old','new']);
  assert.deepEqual(cardRunIds({runIds:['old','new'],resultId:'new'},'old'),['old','new']);
 });
+
+test('compact placement avoids siblings and multi-report consumers expose the matching role',async()=>{
+ const {analysisPosition}=await import('../src/analysisCards');
+ const parent=makeStep('scf',{x:30,y:20});
+ const first=makeStep('analysis',analysisPosition([parent],parent));
+ const second=analysisPosition([first,parent],parent);
+ assert.equal(second.x,parent.position.x);
+ assert.ok(second.y>=first.position.y+56);
+ const rules=['occupation','centroid'].map(field=>({field,path:field+'.json',producer:field,match:'project'}));
+ const extension={enabled:true,ui_schema:{'ui:projectArtifacts':rules}} as unknown as ExtensionManifest;
+ const record={state:'COMPLETED',extension_id:'occupation',outputs:[{path:'occupation.json',available:true}],sources:[]} as unknown as Analysis;
+ assert.deepEqual(analysisConsumers(record,[extension]).map(c=>c.rule.field),['occupation']);
+});

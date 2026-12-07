@@ -58,3 +58,39 @@ class AnalysisCardTests(unittest.TestCase):
             file.parent.mkdir(parents=True)
             file.write_bytes(b'{}')
             self.assertEqual([r['id'] for r in runs.reusable_analyses('project',source['id'],'consumer')],['x'])
+
+    def test_two_reports_freeze_independently_and_require_consistent_wannier_model(self):
+        import base64
+        import json
+        from backend import recycle, file_lifecycle
+
+        roles = [('population','occupancy'),('center','centroid')]
+        rules = [dict(field=f, title=f, path=f+'.json', producer=producer, match='same_sources',
+                      source_count=1, identity_fields={'wf_model':'basis.model'}) for f,producer in roles]
+        schema = dict(type='object',properties={f:{'type':'string','format':'data-url'} for f,_ in roles})
+        manifest = {'ui_schema':{'ui:projectArtifacts':rules},'options_schema':schema}
+        sources = [{'attempt_id':'w90-run'}]
+        refs,records = {},{}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runs,'ROOT',Path(tmp)), patch.object(recycle,'ROOT',Path(tmp)), patch.object(file_lifecycle,'remote_is_cleaned',return_value=False), patch.object(runs,'get',side_effect=records.__getitem__):
+            for index,(field,producer) in enumerate(roles):
+                key=str(index)*32
+                filename=field+'.json'
+                report=runs.directory(key)/'outputs'/filename
+                report.parent.mkdir(parents=True)
+                report.write_text(json.dumps({'basis':{'model':'A'},field:1+index}))
+                records[key]=dict(id=key,extension_id=producer,state='COMPLETED',project_id='p',manifest={'name':producer},
+                                  outputs=[dict(path=filename,size_bytes=report.stat().st_size,available=True)],sources=sources)
+                refs[field]={'analysis_id':key,'path':filename}
+            payload=dict(project_id='p',upstream_artifacts=refs)
+            options,lineage=runs.bound_options(payload,manifest,sources)
+            self.assertEqual(set(lineage['upstream_artifacts']),{'center','population'})
+            self.assertEqual(lineage['upstream_artifacts']['center']['reference']['schema'],'fpilot.artifact-ref.v1')
+            for bad,reason in [({**payload,'project_id':'other'},'来源项目'),({**payload,'upstream_artifacts':{}},'每个'),({**payload,'options':{'center':'manual'}},'手动')]:
+                with self.assertRaisesRegex(ValueError,reason):
+                    runs.bound_options(bad,manifest,sources)
+            with self.assertRaisesRegex(ValueError,'计算运行来源'):
+                runs.bound_options(payload,manifest,[{'attempt_id':'other'}])
+            report.write_text(report.read_text().replace('"A"','"B"'))
+            with self.assertRaisesRegex(ValueError,'wf_model'):
+                runs.bound_options(payload,manifest,sources)
+            self.assertEqual(json.loads(base64.b64decode(options['center'].split(',')[1]))['basis']['model'],'A')

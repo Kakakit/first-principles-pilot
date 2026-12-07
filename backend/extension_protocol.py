@@ -144,11 +144,38 @@ def inspect_package(root):
     try:Draft7Validator.check_schema(schema)
     except Exception as exc:raise ValueError('参数 JSON Schema 无效：'+str(exc)[:1000]) from exc
     if schema.get('type') != 'object' or not isinstance(manifest['ui_schema'],dict): raise ValueError('选项需为 object JSON Schema')
+    report_rules(manifest)
     if not isinstance(manifest['outputs'],list) or not set(manifest['outputs']) <= {'table','curve','image','file'}: raise ValueError('输出类型无效')
     revision = hashlib.sha256(b''.join(str(p.relative_to(root)).encode() + b'\0' + hashlib.sha256(p.read_bytes()).digest() for p in files)).hexdigest()
     result = {'manifest':manifest,'revision':revision,'root':root}
     _cache[key] = (signature,result)
     return result
+
+
+def report_rules(manifest):
+    ui=manifest.get('ui_schema') or {}
+    if 'ui:projectArtifacts' not in ui:return []
+    rules=ui['ui:projectArtifacts']
+    if 'ui:projectArtifact' in ui or not isinstance(rules,list) or not 1<=len(rules)<=16:
+        raise ValueError('多报告声明需要 1–16 个输入角色，不能与单报告声明混用')
+    fields=set()
+    for rule in rules:
+        if not isinstance(rule,dict) or not all(isinstance(rule.get(k),str) and rule[k].strip() for k in ('field','producer','title','path')):
+            raise ValueError('报告角色缺少字段、生产扩展、标题或路径')
+        field=rule['field']
+        if (field in fields or field not in manifest['options_schema'].get('properties',{})
+                or rule.get('match') not in ('same_sources','project') or Path(rule['path']).is_absolute() or '..' in Path(rule['path']).parts):
+            raise ValueError('报告角色重复、选项未声明或来源规则无效')
+        spec=manifest['options_schema']['properties'][field]
+        if spec.get('type')!='string' or spec.get('format')!='data-url':
+            raise ValueError('报告角色必须对应 data-url 文件选项')
+        if 'source_count' in rule and (type(rule['source_count']) is not int or rule['source_count']<1 or rule['match']!='same_sources'):
+            raise ValueError('报告来源数量须与同源匹配规则一起声明')
+        fields.add(field)
+        keys=rule.get('identity_fields',{})
+        if not isinstance(keys,dict) or not all(isinstance(k,str) and k and isinstance(v,str) and v for k,v in keys.items()):
+            raise ValueError('报告科学身份字段须为名称到 JSON 字段路径的映射')
+    return rules
 
 
 def mode_manifest(manifest,sources):

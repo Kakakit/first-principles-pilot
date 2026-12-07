@@ -84,6 +84,8 @@ def validate_workspace(w):
                     return isinstance(value, str) and 0 < len(value.strip()) and len(value) <= 200
                 if (mode != 'analysis' or not isinstance(binding, dict)
                         or any(not identifier(binding[k]) for k in ('attemptId','resultId') if k in binding)
+                        or ('reports' in binding and (not isinstance(binding['reports'],dict) or len(binding['reports'])>16
+                            or any(not identifier(k) or not isinstance(v,dict) or not all(identifier(v.get(i)) for i in ('nodeId','analysisId','path')) for k,v in binding['reports'].items())))
                         or ('report' in binding and (not isinstance(binding['report'], dict)
                             or not all(identifier(binding['report'].get(k)) for k in ('nodeId','analysisId','path'))))):
                     raise ValueError('后处理来源引用无效。')

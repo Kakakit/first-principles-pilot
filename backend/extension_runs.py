@@ -386,6 +386,63 @@ def preview_binding(binding, manifest):
     return {**binding, 'sources': normalized}
 
 
+def named_reports(project_id,manifest,refs,sources):
+    from .artifact_refs import catalog_record
+    rules=p.report_rules(manifest)
+    if not isinstance(refs,dict) or set(refs)!={r['field'] for r in rules}:
+        raise ValueError('请为每个已声明的输入角色指定一份报告')
+    frozen={};values={};identities={};total=0
+    for rule in rules:
+        field=rule['field'];label=rule['title'];ref=refs[field]
+        if not isinstance(ref,dict) or ref.get('path')!=rule['path']:
+            raise ValueError(label+'：文件与声明不符')
+        record=get(ref.get('analysis_id'))
+        assert_available('analyses',record['id'],record)
+        if record.get('project_id')!=project_id or record.get('state')!='COMPLETED' or record['extension_id']!=rule['producer']:
+            raise ValueError(label+'：来源项目、扩展或完成状态不符')
+        actual=[s.get('attempt_id') for s in record['sources']]
+        selected=[s.get('attempt_id') for s in sources]
+        if rule['match']=='same_sources' and (not selected or not all(actual+selected) or sorted(actual)!=sorted(selected) or rule.get('source_count',len(actual))!=len(actual)):
+            raise ValueError(label+'：计算运行来源不一致')
+        path=rule['path']
+        item=next((f for f in record['outputs'] if f['path']==path and f.get('available')),None)
+        if not item:raise ValueError(label+'：本机没有可冻结的报告')
+        reference=next((i['reference'] for i in catalog_record(record,'analysis')['items'] if i['reference']['artifact_id']==path),None)
+        if not reference:raise ValueError(label+'：文件版本不可用')
+        content=_report_bytes(record,item)
+        total+=len(content)
+        if total>p.MAX_OPTION_FILE_DATA:raise ValueError('所选报告合计超过文件选项大小上限')
+        keys=rule.get('identity_fields') or {}
+        if keys:
+            doc=json.loads(content)
+            for key,dotted in keys.items():
+                value=doc
+                for part in dotted.split('.'):
+                    value=value.get(part) if isinstance(value,dict) else None
+                if value is None or value=='' or isinstance(value,(dict,list)):
+                    raise ValueError(label+'：缺少科学身份字段 '+key)
+                encoded=json.dumps(value,allow_nan=False)
+                if key in identities and identities[key]!=encoded:raise ValueError(label+'：'+key+' 与其他报告不一致')
+                identities[key]=encoded
+        frozen[field]={'analysis_id':record['id'],'path':path,'sha256':hashlib.sha256(content).hexdigest(),
+                       'reference':reference,'title':label,'producer_name':record['manifest']['name'],'created_at':record.get('created_at')}
+        values[field]='data:application/octet-stream;base64,'+base64.b64encode(content).decode()
+    return frozen,values
+
+
+def bound_options(payload,manifest,sources):
+    options=dict(payload.get('options') or {})
+    if p.report_rules(manifest) or 'upstream_artifacts' in payload:
+        if payload.get('upstream_artifact') or not p.report_rules(manifest):
+            raise ValueError('扩展的报告声明不匹配')
+        refs,values=named_reports(payload.get('project_id'),manifest,payload.get('upstream_artifacts'),sources)
+        if values.keys() & options.keys():
+            raise ValueError('绑定的报告角色不能同时手动导入')
+        return p.options_for(manifest,{**options,**values}),{'upstream_artifacts':refs}
+    options=p.options_for(manifest,options)
+    return options,artifact_binding(payload,manifest,options,sources)
+
+
 def artifact_binding(payload, manifest, options, sources):
     ref = payload.get('upstream_artifact')
     if ref is None:
@@ -473,18 +530,17 @@ def start(payload):
 def _start(payload):
     receipt=p.installed(payload['extension_id']);manifest=receipt['manifest']
     if not receipt['enabled']:raise ValueError('扩展已停用')
-    options=p.options_for(manifest,payload.get('options') or {})
     location=payload.get('location','local');sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=location=='local' and not payload.get('preview_id'))
     reasons=blockers(manifest,sources,location)
     if reasons:raise ValueError('；'.join(reasons))
     runtime=environments.resolve(manifest['id'],location,payload.get('alias',''))
     environments.expected(runtime,payload)
-    artifact=artifact_binding(payload,manifest,options,sources)
+    options,artifact=bound_options(payload,manifest,sources)
     remote_binding={}
     if location!='local':
         if any(s.get('alias') and s['alias']!=runtime['alias'] for s in sources):raise ValueError('远端来源需与运行主机相同')
         remote_binding={'remote_analysis_root':_analysis_root(payload,sources,runtime),'project_id':payload.get('project_id')}
-    if location!='local' or payload.get('preview_id'):
+    if location!='local' or payload.get('preview_id') or artifact.get('upstream_artifacts'):
         approval=json.loads((ROOT/'analysis-previews'/(payload.get('preview_id','')+'.json')).read_text()) if __import__('re').fullmatch(r'[a-f0-9]{32}',payload.get('preview_id','')) else None
         binding={'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime,**remote_binding,**artifact}
         matches = approval and (
@@ -551,8 +607,8 @@ def _complete(record):
 def check(payload):
     receipt=p.installed(payload['extension_id']);manifest=receipt['manifest']
     if not receipt['enabled']:raise ValueError('扩展已停用')
-    options=p.options_for(manifest,payload.get('options') or {})
     sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=True)
+    options,_=bound_options(payload,manifest,sources)
     reasons=blockers(manifest,sources,payload.get('location','local'))
     if reasons:return {'status':'NOT_APPLICABLE','reason':'；'.join(reasons)}
     runtime=environments.resolve(manifest['id'],payload.get('location','local'),payload.get('alias',''));environments.expected(runtime,payload)
@@ -811,15 +867,14 @@ def output(key,name):
     return p.inside(dest/'outputs',name),item['media_type']
 
 
-def preview(payload, *, sources=None, receipt=None, runtime=None, compact=False):
+def preview(payload, *, sources=None, receipt=None, runtime=None, compact=False, prepared=None):
     receipt=receipt or p.installed(payload['extension_id']);manifest=receipt['manifest']
     if not receipt['enabled']:raise ValueError('扩展已停用')
     if sources is None:sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=True)
-    options=p.options_for(manifest,payload.get('options') or {})
     location=payload.get('location','local');reasons=blockers(manifest,sources,location)
     if reasons:raise ValueError('；'.join(reasons))
     runtime=runtime or environments.resolve(manifest['id'],location,payload.get('alias',''));environments.expected(runtime,payload)
-    artifact=artifact_binding(payload,manifest,options,sources)
+    options,artifact=prepared if prepared is not None else bound_options(payload,manifest,sources)
     if location=='local':
         binding={**artifact,'revision':receipt['revision'],'sources':sources,'options':options,'location':location,'runtime':runtime}
         key=_save_preview(binding,manifest,{'ready':True},compact)

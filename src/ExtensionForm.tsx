@@ -23,6 +23,7 @@ const action=(icon:string)=>(props:IconButtonProps)=><TextButton {...props} icon
 export default function ExtensionForm({parametersOnly=false,actionKey,manifest,value,onChange,onSubmit,onCheck,checkResult,busy,blocked=false,running,label,schema=manifest.options_schema,sourceSpinors=false,onBlocked,locked=false}:{parametersOnly?:boolean;actionKey?:string;locked?:boolean;onBlocked?:(issues:ActionIssue[])=>void;manifest:ExtensionManifest;value:Record<string,unknown>;onChange:(v:Record<string,unknown>)=>void;onSubmit:()=>void;onCheck:()=>void;checkResult:{status:string;reason:string}|null;busy:boolean;blocked?:boolean;running:boolean;label:string;schema?:Record<string,any>;sourceSpinors?:boolean}){
  const state=formAvailability(busy,false,running||locked);
  const uiSchema:UiSchema=structuredClone(manifest.ui_schema);
+ if(Array.isArray(uiSchema['ui:order']))uiSchema['ui:order']=uiSchema['ui:order'].filter((key:string)=>key==='*'||key in (schema.properties||{}));
  for(const [key,ui] of Object.entries(uiSchema)){if(ui?.['ui:options']?.source_enum&&!schema.properties?.[key]?.items?.enum)delete ui['ui:widget'];}
  for(const [name,field] of Object.entries(schema.properties||{}))if((field as any).type==='boolean'&&!uiSchema[name]?.['ui:widget'])uiSchema[name]={...(uiSchema[name]||{}),'ui:widget':'checkbox'};
  const visibility=uiSchema['ui:visibility'] as Record<string,{field:string;equals:unknown;source_spinors?:boolean}>|undefined;

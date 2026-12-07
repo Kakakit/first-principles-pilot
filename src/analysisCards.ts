@@ -1,3 +1,4 @@
+import type {Step} from './model';
 import {createContext} from 'react';
 import type {Analysis,ExtensionManifest} from './extensionModel';
 import type {ArtifactRule} from './extensionProjectArtifact';
@@ -8,11 +9,11 @@ export const PinAnalysisContext=createContext<((record:Analysis)=>void)|undefine
 export function analysisConsumers(record:Analysis,packages:ExtensionManifest[]){
   if(record.state!=='COMPLETED')return [];
   return packages.flatMap(extension=>{
-    const rule=extension.ui_schema?.['ui:projectArtifact'] as ArtifactRule|undefined;
-    if(!extension.enabled||!rule||rule.producer!==record.extension_id||
-      (rule.match==='same_sources'&&rule.source_count!==undefined&&record.sources.length!==rule.source_count)||
-      !record.outputs.some(file=>file.path===rule.path&&file.available))return [];
-    return [{extension,rule}];
+    const ui=extension.ui_schema;
+    const rules:ArtifactRule[]=ui?.['ui:projectArtifacts']||(ui?.['ui:projectArtifact']?[ui['ui:projectArtifact']]:[]);
+    return rules.filter(rule=>extension.enabled&&rule.producer===record.extension_id&&
+      (rule.match!=='same_sources'||rule.source_count===undefined||record.sources.length===rule.source_count)&&
+      record.outputs.some(file=>file.path===rule.path&&file.available)).map(rule=>({extension,rule}));
   });
 }
 
@@ -24,4 +25,14 @@ export function matchingSourceIds(record:{attempt_id?:string}[],selection:({kind
 
 export function cardRunIds(current?:{resultId?:string;runIds?:string[]},next?:string){
   return [...new Set([...(current?.runIds||[]),current?.resultId,next].filter((id):id is string=>Boolean(id)))];
+}
+
+export function analysisPosition(nodes:Step[],parent?:Step){
+ const x=parent?.position.x??80;
+ let y=(parent?.position.y??0)+(parent?.measured?.height||160)+24;
+ for(const node of [...nodes].sort((a,b)=>a.position.y-b.position.y)){
+   const right=node.position.x+(node.measured?.width||256),bottom=node.position.y+(node.measured?.height||(node.data.kind==='analysis'?56:160));
+   if(x<right+16&&x+220>node.position.x-16&&y<bottom+16&&y+56>node.position.y-16)y=bottom+24;
+ }
+ return {x,y};
 }

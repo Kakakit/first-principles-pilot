@@ -20,6 +20,17 @@ function StepCard({data, selected,id}: NodeProps<Step>) {
   const toggleChain=data.toggleChain as undefined|(()=>void);
   const chainLocked=Boolean(data.chainLocked);
   const inheritance=data.inheritance as {text:string;title:string}|undefined;
+  if(data.kind==='analysis'&&!chainSelection){
+    const phase=data.analysisState as string|undefined;
+    const marker=phase==='COMPLETED'?'✓':phase==='FAILED'?'失败':phase==='UNKNOWN'?'待核查':phase==='NOT_APPLICABLE'?'不适用':phase?statusLabel(phase):'';
+    return <div className={'step-card analysis-chip'+(selected?' is-selected':'')}>
+      <Handle type="target" position={Position.Left} aria-label={data.label+'输入'}/>
+      <NodeIcon kind="analysis" size={16}/><strong title={data.label}>{data.label}</strong>
+      {phase==='COMPLETED'&&openResults?<button className="text-button nodrag nopan" aria-label="打开分析结果" title="打开分析结果" onClick={event=>{event.stopPropagation();openResults();}}>✓</button>:marker&&<small aria-label={phase==='COMPLETED'?'分析已完成':marker}>{marker}</small>}
+      {selected&&typeof data.moreActions==='function'&&<button className="nodrag nopan text-button" aria-label={'操作：'+data.label} onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();(data.moreActions as (id:string,x:number,y:number)=>void)(id,r.left,r.bottom);}}>⋯</button>}
+      <Handle type="source" position={Position.Right} aria-label={data.label+'输出'}/>
+    </div>;
+  }
   return <div className={`step-card ${selected?'is-selected':''} ${data.kind==='scan'&&data.expanded?'scan-expanded':''} ${chainSelection?'chain-'+chainSelection:''}`} style={{'--node-color':palette.ink,'--node-fill':palette.fill,'--node-border':palette.border} as React.CSSProperties}
     role={toggleChain?'button':undefined} tabIndex={toggleChain&&!chainLocked?0:undefined} aria-pressed={toggleChain?selected:undefined} aria-disabled={toggleChain?chainLocked:undefined}
     onKeyDown={event=>{if(toggleChain&&!chainLocked&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();toggleChain();}}}>
@@ -81,6 +92,8 @@ export default function FlowCanvas({project,nodes,edgeId=null,onChange,onSelecti
   if(edge.source===anchor?.id||edge.target===anchor?.id){neighborhood.add(edge.source);neighborhood.add(edge.target);}
  }
  const initialNodes=editing&&project.nodes.length>5?project.nodes.filter(n=>neighborhood.has(n.id)):undefined;
+ const analysisIds=new Set(nodes.filter(n=>n.data.kind==='analysis').map(n=>n.id));
+ const hiddenIds=new Set(nodes.filter(n=>n.hidden).map(n=>n.id));
  const line=(edge:{source:string;target:string;id:string},width:number)=>connected(edge)||editing&&edge.id===edgeId
   ?{stroke:theme.colors.accent,strokeWidth:2.8}:{stroke:theme.colors.canvasEdge,strokeWidth:width};
  const beginDrag=()=>{if(!dragging.current){dragging.current=true;onDragStart?.();}};
@@ -97,7 +110,7 @@ export default function FlowCanvas({project,nodes,edgeId=null,onChange,onSelecti
    if(!editing||!onMenu||!flow)return;
    event.preventDefault();const point={x:event.clientX,y:event.clientY};onMenu({...point,id,position:flow.screenToFlowPosition(point)});
  };
- return <div className="workflow-canvas-root" ref={container}><ReactFlow<Step> key={project.id} onInit={setFlow} onPaneContextMenu={editing?e=>menu(e):undefined} onNodeContextMenu={editing?(e,n)=>menu(e,n.id):undefined} onSelectionContextMenu={editing?(e,ns)=>menu(e,ns[0]?.id):undefined} onMoveEnd={(_,viewport)=>onViewportChange?.(viewport)} defaultViewport={initialViewport} colorMode={theme.appearance} nodes={renderNodes} edges={project.edges.map(edge=>({...edge,selected:editing&&edge.id===edgeId,style:line(edge,1.7)})).concat(originEdges.map(edge=>({...edge,selected:false,style:{...line(edge,1.5),strokeDasharray:'4 4'},labelStyle:{fill:theme.colors.text,fontSize:12},labelBgStyle:{fill:theme.colors.surface},labelBgPadding:[8,4] as [number,number]})))} nodeTypes={nodeTypes} onNodesChange={changeNodes}
+ return <div className="workflow-canvas-root" ref={container}><ReactFlow<Step> key={project.id} onInit={setFlow} onPaneContextMenu={editing?e=>menu(e):undefined} onNodeContextMenu={editing?(e,n)=>menu(e,n.id):undefined} onSelectionContextMenu={editing?(e,ns)=>menu(e,ns[0]?.id):undefined} onMoveEnd={(_,viewport)=>onViewportChange?.(viewport)} defaultViewport={initialViewport} colorMode={theme.appearance} nodes={renderNodes} edges={project.edges.map(edge=>({...edge,hidden:hiddenIds.has(edge.source)||hiddenIds.has(edge.target),selected:editing&&edge.id===edgeId,style:analysisIds.has(edge.source)||analysisIds.has(edge.target)?{...line(edge,1.2),strokeDasharray:"3 5"}:line(edge,1.7)})).concat(originEdges.map(edge=>({...edge,hidden:hiddenIds.has(edge.source)||hiddenIds.has(edge.target),selected:false,style:{...line(edge,1.5),strokeDasharray:'4 4'},labelStyle:{fill:theme.colors.text,fontSize:12},labelBgStyle:{fill:theme.colors.surface},labelBgPadding:[8,4] as [number,number]})))} nodeTypes={nodeTypes} onNodesChange={changeNodes}
   nodesDraggable={editing} nodesConnectable={editing} edgesReconnectable={editing} elementsSelectable={editing} nodesFocusable={editing} edgesFocusable={editing}
   selectNodesOnDrag={false}
   selectionKeyCode={editing?'Shift':null} multiSelectionKeyCode={editing?multiSelectionKeys:null}

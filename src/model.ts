@@ -23,7 +23,8 @@ export const catalog: Record<Kind, {label: string; en: string; description: stri
   program: {label:'自定义程序',en:'CUSTOM PROGRAM',description:'编辑文本输入，在服务器直接运行命令',color:'#39758a'},
   scan: { label: '参数迭代', en: 'PARAMETER SCAN', description: '迭代 VASP 参数或逐个测试 Wannier90 窗口边界', color: '#7058a1' },
 };
-export type AnalysisBinding = {runIds?:string[];attemptId?:string;resultId?:string;report?:{nodeId:string;analysisId:string;path:string}};
+export type ReportPin={nodeId:string;analysisId:string;path:string};
+export type AnalysisBinding = {reports?:Record<string,ReportPin>;runIds?:string[];attemptId?:string;resultId?:string;report?:{nodeId:string;analysisId:string;path:string}};
 export type StepData = { analysisBinding?:AnalysisBinding; comparisonBaseline?:{nodeId:string;attemptId:string}; kind: Kind; label: string; note: string; params: Record<string, string>; executionMode:'vasp'|'wannier90'|'scan'|'program'|'analysis'; stageSequence:number; stageSlug:string; extensionId?:string; structure?:StructureDocument; parameters?:ParameterLayer; [key: string]: unknown };
 export type Step = Node<StepData, 'step'>;
 export type Project = { remoteWorkspaceRoot?:string; remotePathPolicy?:'project-directory-v2'; remoteDirectories?:Record<string,string>; stagePolicy?:'kind-fixed-v1'; parameters?:ParameterProject; sharedPotcar?:{id:string;provenance_id?:string}; recipeRuntime?:unknown; id: string; name: string; remoteSlug?:string; nodes: Step[]; edges: Edge[]; updatedAt: string };
@@ -74,6 +75,7 @@ export function parseWorkspace(raw: string): Workspace {
       if(binding!==undefined&&(n.data.kind!=='analysis'||!binding||typeof binding!=='object'||Array.isArray(binding)||
         (binding.runIds!==undefined&&(!Array.isArray(binding.runIds)||!binding.runIds.every(nonempty)))||
         ['attemptId','resultId'].some(k=>binding[k]!==undefined&&!nonempty(binding[k]))||
+        (binding.reports!==undefined&&(!binding.reports||typeof binding.reports!=='object'||Array.isArray(binding.reports)||Object.keys(binding.reports).length>16||Object.values(binding.reports).some((r:any)=>!r||![r.nodeId,r.analysisId,r.path].every(nonempty))))||
         (binding.report!==undefined&&(!binding.report||!['nodeId','analysisId','path'].every(k=>nonempty(binding.report[k]))))))throw new Error('后处理来源引用无效。');
       const baseline=n.data.comparisonBaseline;
       if(baseline!==undefined&&(!baseline||!nonempty(baseline.nodeId)||!nonempty(baseline.attemptId)))throw new Error('对照基线记录格式无效。');

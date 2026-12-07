@@ -4,7 +4,7 @@ import {instantiateBatch,memberOf} from './structureBatch';
 import TaskActivity from './TaskActivity';
 import CanvasChainProgress,{type CanvasChain} from './CanvasChainProgress';
 import {attemptLabel} from './humanLabels';
-import {cardRunIds,NewAnalysisContext,PinAnalysisContext} from './analysisCards';
+import {analysisPosition,cardRunIds,NewAnalysisContext,PinAnalysisContext} from './analysisCards';
 import type {Analysis,ExtensionManifest} from './extensionModel';
 import type {ArtifactRule} from './extensionProjectArtifact';
 import CanvasMenu,{type CanvasTarget} from './CanvasMenu';
@@ -117,6 +117,7 @@ export default function App() {
   const [batchDraft,setBatchDraft]=useState<{projectId:string;selection:string[]}|null>(null);
   const [resultBatch,setResultBatch]=useState<{project:string;batch:string}|null>(null);
   const [expandedMember,setExpandedMember]=useState('');
+  const [showAnalysis,setShowAnalysis]=useState(true);
   const [canvasSelectedIds,setCanvasSelectedIds]=useState<string[]>([]);
   useEffect(()=>{
     const dataset=(event:Event)=>navigate({page:'datasets',focus:(event as CustomEvent).detail.id});
@@ -213,7 +214,22 @@ export default function App() {
   },[project.nodes]);
   const selectedMember=memberOf(project.nodes.find(n=>n.id===selected))?.member;
   useEffect(()=>{if(selectedMember)setExpandedMember(selectedMember);},[selectedMember]);
-  const canvasNodes:Step[]=project.nodes.map(n=>({...n,hidden:!!memberOf(n)&&memberOf(n)?.member!==expandedMember,selected:canvasSelectedIds.includes(n.id),data:{...n.data,
+  const canvasAnalysisIds=project.nodes.filter(n=>n.data.kind==='analysis').map(n=>n.data.analysisBinding?.resultId).filter(Boolean).sort().join(',');
+  const [analysisStates,setAnalysisStates]=useState<Record<string,string>>({});
+  useEffect(()=>{
+    setAnalysisStates({});
+    if(tab!=='flow'||!showAnalysis||!canvasAnalysisIds)return;
+    let live=true;const abort=new AbortController();let timer:ReturnType<typeof setTimeout>;
+    const read=async()=>{try{
+      const ids=canvasAnalysisIds.split(',');const states:Record<string,string>={};
+      for(let i=0;i<ids.length;i+=50){const data=await requestJson('/api/extension-host/card-states?'+new URLSearchParams({project_id:project.id,ids:ids.slice(i,i+50).join(',')}),undefined,undefined,{signal:abort.signal});Object.assign(states,data.states);}
+      if(live)setAnalysisStates(states);
+      if(!Object.values(states).some(s=>!['COMPLETED','FAILED','NOT_APPLICABLE'].includes(s as string)))return;
+    }catch{}if(live)timer=setTimeout(read,15000);};
+    void read();return ()=>{live=false;abort.abort();clearTimeout(timer);};
+  },[project.id,canvasAnalysisIds,showAnalysis,tab]);
+  const canvasNodes:Step[]=project.nodes.map(n=>({...n,hidden:(!showAnalysis&&n.data.kind==='analysis')||!!memberOf(n)&&memberOf(n)?.member!==expandedMember,selected:canvasSelectedIds.includes(n.id),data:{...n.data,
+    analysisState:n.data.analysisBinding?.resultId?analysisStates[n.data.analysisBinding.resultId]:undefined,
     moreActions:(id:string,x:number,y:number)=>openMenu({id,x,y,position:n.position}),
     openStructure:n.data.kind==='structure'?()=>openWorkspace('structure',n.id):undefined,
     inheritance:calculationKind(n,project)==='wannier90'?undefined:nodeInheritance(sourcePlans.key===graphKey?sourcePlans.nodes[n.id]:undefined),
@@ -221,7 +237,7 @@ export default function App() {
     openChain:attemptProjectId===project.id&&chainStates[n.id]?()=>navigate({page:'run',runScope:'chain',nodeId:n.id,chainId:activeChain?.steps.some(step=>step.node_id===n.id)?activeChain.id:undefined}):undefined,
     attemptStatus:attemptProjectId===project.id?attemptStatus:'loading',
     toggleExpand:n.data.kind==='scan'?()=>{setSelected(n.id);setCanvasSelectedIds([n.id]);setSideOpen(true);}:undefined,
-    openResults:projectAttemptStates[n.id]?()=>{setSelected(n.id);if(n.data.kind==='scan')openRun('node',n.id);else {const row=attemptRows.find(r=>r.node_id===n.id&&!r.scan_batch_id&&(!r.execution_scope||r.execution_scope===n.id));if(row?.state==='UNKNOWN'){navigate({page:'results',nodeId:n.id,attemptId:row.id,subpage:'evidence'});return;}openWorkspace(row&&!['UNKNOWN','FAILED','COMPLETED','CANCELLED'].includes(row.state)?'run':'results',n.id,row?.id);};}:undefined,
+    openResults:n.data.kind==='analysis'&&n.data.analysisBinding?.resultId?()=>openWorkspace('results',n.id,n.data.analysisBinding?.resultId):projectAttemptStates[n.id]?()=>{setSelected(n.id);if(n.data.kind==='scan')openRun('node',n.id);else {const row=attemptRows.find(r=>r.node_id===n.id&&!r.scan_batch_id&&(!r.execution_scope||r.execution_scope===n.id));if(row?.state==='UNKNOWN'){navigate({page:'results',nodeId:n.id,attemptId:row.id,subpage:'evidence'});return;}openWorkspace(row&&!['UNKNOWN','FAILED','COMPLETED','CANCELLED'].includes(row.state)?'run':'results',n.id,row?.id);};}:undefined,
   }}));
   const node=project.nodes.find(n=>n.id===selected);
   useEffect(()=>{nodeSelections.current.set(project.id,project.nodes.some(n=>n.id===selected)?selected:null);setNodeEditOpen(false);setNodeAdvancedOpen(false);setSnapshotOpen(false);},[project.id,selected]);
@@ -239,7 +255,7 @@ export default function App() {
     const target=workspace.projects.find(item=>item.id===route.projectId);
     const item=target?.nodes.find(node=>node.id===route.nodeId);
     const label:Record<string,string>={flow:'项目与流程',structure:'结构管理',config:'计算配置',run:'运行与监控',results:'结果与后处理',properties:'项目属性',datasets:'数据集',problems:'问题记录',settings:'全局设置'};
-    const detail:Record<string,string>={physics:'物理参数',source:'计算来源',files:route.page==='config'?'输入审查':'文件与日志',post:'绘图与分析',evidence:'技术详情',summary:'计算结果',compare:'结果比较',handoff:'历史交接'};
+    const detail:Record<string,string>={physics:'物理参数',source:'计算来源',files:route.page==='config'?'输入审查':'文件与日志',post:'绘图与分析',evidence:'技术详情',summary:'计算结果',compare:'结果比较',handoff:'数据集'};
     return [target?.name||(route.projectId?'原项目':undefined),item?.data.label,label[route.page],
       route.page==='settings'?settingsSections.find(([id])=>id===route.section)?.[1]:detail[route.subpage||''],
       route.alias,route.program,route.attemptId&&['run','results'].includes(route.page)?'所选运行':''].filter(Boolean).join(' / ');
@@ -261,7 +277,7 @@ export default function App() {
   useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){setModal(null);setAddOpen(false);}if((e.metaKey||e.ctrlKey)&&e.key==='z' && !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')){e.preventDefault();undo();}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);});
   // Read-only WebMCP tool shares the visible document. No execution capabilities in phase 1.
   useEffect(()=>{const context=(document as Document & {modelContext?:{registerTool:(tool:unknown,options:unknown)=>unknown}}).modelContext;if(!context?.registerTool)return;const life=new AbortController();try{Promise.resolve(context.registerTool({name:'read_workflow_draft',description:'读取当前本地流程草稿。不会提交任务或修改数据。',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true},execute:()=>{const w=stateRef.current;return cleanWorkspace(w).projects.find(p=>p.id===w.activeId);}}, {signal:life.signal})).catch(()=>{});}catch{}return()=>life.abort();},[]);
-  const add=(kind:Kind,position?:{x:number;y:number})=>{if(project.nodes.length>=500){toast('节点数量已达 500 上限');return;}const sequence=nextStageSequence(project,kind);const n=makeStep(kind,position||{x:100+project.nodes.length%4*270,y:120+Math.floor(project.nodes.length/4)*220},sequence);for(const key of ['wannierDrafts','activeWannierDraft','windowAdoption'])delete (n.data as Record<string,unknown>)[key];changeProject(p=>({...p,nodes:[...p.nodes,n]}));setSelected(n.id);setCanvasSelectedIds([n.id]);setEdgeId(null);setAddOpen(false);setSideOpen(true);setTab('flow');toast(kind==='program'?'已添加自定义程序，双击节点编辑输入':`已添加${catalog[kind].label}，请连接上游节点`);};
+  const add=(kind:Kind,position?:{x:number;y:number})=>{if(project.nodes.length>=500){toast('节点数量已达 500 上限');return;}if(kind==='analysis')setShowAnalysis(true);const sequence=nextStageSequence(project,kind);const n=makeStep(kind,position||(kind==='analysis'?analysisPosition(project.nodes,node):{x:100+project.nodes.length%4*270,y:120+Math.floor(project.nodes.length/4)*220}),sequence);for(const key of ['wannierDrafts','activeWannierDraft','windowAdoption'])delete (n.data as Record<string,unknown>)[key];changeProject(p=>({...p,nodes:[...p.nodes,n]}));setSelected(n.id);setCanvasSelectedIds([n.id]);setEdgeId(null);setAddOpen(false);setSideOpen(true);setTab('flow');toast(kind==='program'?'已添加自定义程序，双击节点编辑输入':`已添加${catalog[kind].label}，请连接上游节点`);};
   const connect=(c:Connection|{source:string;target:string})=>{if(project.edges.length>=2000){toast('连线数量已达 2000 上限');return;}if(!c.source||!c.target||!canConnect(project.nodes,project.edges,c.source,c.target)){toast('无法连接：请核对迭代内的计算类型、实际来源类型、重复连线或循环依赖；迭代配置页也可选择上游');return;}changeProject(p=>({...p,edges:[...p.edges,{id:uid(),source:c.source!,target:c.target!}]}));setModal(null);toast('已连接节点');};
   const [inspectedRecord,setInspectedRecord]=useState<{nodeKey:string;id:string}|null>(null);
   const pendingComparison=useRef('');
@@ -343,25 +359,27 @@ export default function App() {
   function openAnalysisCard(record:Analysis,consumer?:{extension:ExtensionManifest;rule:ArtifactRule}){
     const owner=workspace.projects.find(item=>item.id===record.project_id);
     const existing=owner?.nodes.find(n=>n.data.kind==='analysis'&&(n.data.analysisBinding?.resultId===record.id||n.data.analysisBinding?.runIds?.includes(record.id)));
+    setShowAnalysis(true);
     const showResult=(id:string)=>openWorkspace('results',id,record.id,record.project_id);
     if(!consumer&&existing){showResult(existing.id);return;}
     if(!cardEditable||owner?.id!==project.id){toast('该分析尚未关联卡片，请在来源项目中创建');return;}
-    const parent=consumer?node:project.nodes.find(n=>attemptRows.some(r=>(r.owner_node_id||r.node_id)===n.id&&record.sources[0]?.attempt_id===r.id));
+    const parent=consumer?node:project.nodes.find(n=>n.id===record.owner_node_id)||project.nodes.find(n=>attemptRows.some(r=>(r.owner_node_id||r.node_id)===n.id&&record.sources[0]?.attempt_id===r.id));
     if(consumer&&(!parent||parent.data.analysisBinding?.resultId!==record.id&&!parent.data.analysisBinding?.runIds?.includes(record.id)))return;
     if(project.nodes.length>=500||(parent&&project.edges.length>=2000)){toast('画布节点或连线已达上限');return;}
-    const child=makeStep('analysis',parent?{x:parent.position.x+280,y:parent.position.y+project.edges.filter(e=>e.source===parent.id).length*145}:undefined,nextStageSequence(project,'analysis'));
+    const child=makeStep('analysis',analysisPosition(project.nodes,parent),nextStageSequence(project,'analysis'));
     child.data.label=(consumer?.extension.name||record.manifest.name).slice(0,100);
     child.data.extensionId=consumer?.extension.id||record.extension_id;
     child.data.analysisBinding=consumer?{attemptId:consumer.rule.match==='same_sources'?record.sources[0]?.attempt_id:undefined,
-      report:{nodeId:parent!.id,analysisId:record.id,path:consumer.rule.path}}:{attemptId:record.sources[0]?.attempt_id,resultId:record.id};
+      ...(consumer.extension.ui_schema['ui:projectArtifacts']?{reports:{[consumer.rule.field]:{nodeId:parent!.id,analysisId:record.id,path:consumer.rule.path}}}:{report:{nodeId:parent!.id,analysisId:record.id,path:consumer.rule.path}})}:{attemptId:record.sources[0]?.attempt_id,resultId:record.id};
     changeProject(p=>({...p,nodes:[...p.nodes,child],edges:parent?[...p.edges,{id:uid(),source:parent.id,target:child.id}]:p.edges}));
     if(consumer)openWorkspace('config',child.id);else showResult(child.id);
   }
   function createAnalysis(nodeId:string,attemptId:string,extension:ExtensionManifest){
     const parent=project.nodes.find(n=>n.id===nodeId);
     if(!cardEditable||!parent)return;
+    setShowAnalysis(true);
     if(project.nodes.length>=500||project.edges.length>=2000){toast('画布节点或连线已达上限');return;}
-    const child=makeStep('analysis',{x:parent.position.x+280,y:parent.position.y+145*project.edges.filter(e=>e.source===nodeId).length},nextStageSequence(project,'analysis'));
+    const child=makeStep('analysis',analysisPosition(project.nodes,parent),nextStageSequence(project,'analysis'));
     child.data.label=extension.name.slice(0,100);child.data.extensionId=extension.id;child.data.analysisBinding={attemptId};
     changeProject(p=>({...p,nodes:[...p.nodes,child],edges:[...p.edges,{id:uid(),source:nodeId,target:child.id}]}));
     openWorkspace('config',child.id);
@@ -394,7 +412,7 @@ export default function App() {
       </>}
       <div inert={!disk.ready} className={`editor-layout ${tab==='flow'?'workflow-layout':''}`}>
         <section ref={canvasColumn} className={`canvas-column ${tab==='settings'?'settings-column':''}`}>
-          {tab==='flow'&&<><div className="canvas-toolbar"><div className="toolbar-left"><div className="add-wrap"><button className="button primary" onClick={()=>setAddOpen(!addOpen)} aria-expanded={addOpen}><Plus size={17}/>添加节点<ChevronDown size={14}/></button>{addOpen&&<div className="node-menu">{kinds.map(k=>{return <button key={k} onClick={()=>add(k)}><span style={{color:catalog[k].color}}><NodeIcon kind={k} size={20}/></span><span><strong>{catalog[k].label}</strong><small>{catalog[k].description}</small></span></button>;})}</div>}</div><button className="icon-btn" aria-label="连接节点" title="通过列表连接节点" onClick={()=>{setSource(project.nodes[0]?.id||'');setTarget(project.nodes.find(n=>n.data.kind!=='structure')?.id||'');setModal('connect');}}><Link2 size={18}/></button><span className="separator"/>{edgeId&&<button className="icon-btn" aria-label="删除选中连线" onClick={remove}><Trash2 size={17}/></button>}<button className="icon-btn" aria-label="撤销" title="撤销（Ctrl / ⌘ Z）" disabled={!history.length} onClick={undo}><Undo2 size={18}/></button></div><div className="toolbar-right"><button className="button" disabled={!project.nodes.some(n=>VASP_KINDS.some(k=>k===n.data.kind))} onClick={()=>{const chain=attemptProjectId===project.id?activeChain:null;const picks=canvasSelectedIds.filter(id=>project.nodes.some(n=>n.id===id&&VASP_KINDS.some(k=>k===n.data.kind)));if(!chain)submissionDrafts.set('chain:'+project.id+':batch','');if(!chain&&picks.length){submissionDrafts.set('chain:'+project.id+':selection',picks);submissionDrafts.set('chain:'+project.id+':run',null);}const id=chain?.steps[0]?.node_id||picks[0]||project.nodes.find(n=>VASP_KINDS.some(k=>k===n.data.kind))?.id;navigate({page:chain?'run':'config',nodeId:id,runScope:'chain',chainId:chain?.id,attemptId:''});}}><Play size={16}/>{attemptProjectId===project.id&&activeChain?'查看计算链进度':'运行计算链…'}</button><details className="workflow-templates"><summary className="button" aria-label="应用流程模板">模板</summary><div>{taskTemplates.map(template=><button className="text-button" key={template.id} title={template.description} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');createTask(template.id);}}>{template.name}</button>)}<button className="text-button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');setBatchDraft({projectId:project.id,selection:[...canvasSelectedIds]});}}>应用到多个结构…</button><RecipeControls project={project} disabled={!disk.ready} onImport={importRecipe} mode="import"/></div></details><select aria-label="定位流程节点"  value={selected||''} onChange={e=>{setSelected(e.target.value||null);setCanvasSelectedIds(e.target.value?[e.target.value]:[]);setSideOpen(true);if(e.target.value)setFocusNode({id:e.target.value,sequence:Date.now()});}}><option value="">查找节点</option>{project.nodes.map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select><button className="icon-btn" onClick={check} title="检查流程" aria-label="检查流程"><CheckCheck size={18}/></button><button className="icon-btn" aria-label={sideOpen?'收起摘要面板':'展开摘要面板'} onClick={()=>rememberInspector(!sideOpen)}>{sideOpen?<PanelRightClose size={19}/>:<PanelRightOpen size={19}/>}</button></div></div>{attemptProjectId===project.id&&activeChain&&<CanvasChainProgress key={activeChain.id} projectId={project.id} run={activeChain} reload={()=>setAttemptRetry(n=>n+1)} onOpen={id=>navigate({page:"run",nodeId:id,chainId:activeChain.id,runScope:"chain",attemptId:""})}/>}{batchGroups.size>0&&<div className="batch-members"><label>结构批次 · {Array.from(batchGroups.values()).reduce((n,g)=>n+g.size,0)} 个成员 <select aria-label="展开批次成员" value={project.nodes.find(n=>memberOf(n)?.member===expandedMember)?.id||''} onChange={e=>{
+          {tab==='flow'&&<><div className="canvas-toolbar"><div className="toolbar-left">{project.nodes.some(n=>n.data.kind==='analysis')&&<label><input type="checkbox" checked={showAnalysis} onChange={e=>{setShowAnalysis(e.target.checked);if(!e.target.checked){setCanvasSelectedIds(ids=>ids.filter(id=>project.nodes.find(n=>n.id===id)?.data.kind!=='analysis'));if(node?.data.kind==='analysis'){setSelected(null);setSideOpen(false);}setEdgeId(null);}}}/>显示分析</label>}<div className="add-wrap"><button className="button primary" onClick={()=>setAddOpen(!addOpen)} aria-expanded={addOpen}><Plus size={17}/>添加节点<ChevronDown size={14}/></button>{addOpen&&<div className="node-menu">{kinds.map(k=>{return <button key={k} onClick={()=>add(k)}><span style={{color:catalog[k].color}}><NodeIcon kind={k} size={20}/></span><span><strong>{catalog[k].label}</strong><small>{catalog[k].description}</small></span></button>;})}</div>}</div><button className="icon-btn" aria-label="连接节点" title="通过列表连接节点" onClick={()=>{setSource(project.nodes[0]?.id||'');setTarget(project.nodes.find(n=>n.data.kind!=='structure')?.id||'');setModal('connect');}}><Link2 size={18}/></button><span className="separator"/>{edgeId&&<button className="icon-btn" aria-label="删除选中连线" onClick={remove}><Trash2 size={17}/></button>}<button className="icon-btn" aria-label="撤销" title="撤销（Ctrl / ⌘ Z）" disabled={!history.length} onClick={undo}><Undo2 size={18}/></button></div><div className="toolbar-right"><button className="button" disabled={!project.nodes.some(n=>VASP_KINDS.some(k=>k===n.data.kind))} onClick={()=>{const chain=attemptProjectId===project.id?activeChain:null;const picks=canvasSelectedIds.filter(id=>project.nodes.some(n=>n.id===id&&VASP_KINDS.some(k=>k===n.data.kind)));if(!chain)submissionDrafts.set('chain:'+project.id+':batch','');if(!chain&&picks.length){submissionDrafts.set('chain:'+project.id+':selection',picks);submissionDrafts.set('chain:'+project.id+':run',null);}const id=chain?.steps[0]?.node_id||picks[0]||project.nodes.find(n=>VASP_KINDS.some(k=>k===n.data.kind))?.id;navigate({page:chain?'run':'config',nodeId:id,runScope:'chain',chainId:chain?.id,attemptId:''});}}><Play size={16}/>{attemptProjectId===project.id&&activeChain?'查看计算链进度':'运行计算链…'}</button><details className="workflow-templates"><summary className="button" aria-label="应用流程模板">模板</summary><div>{taskTemplates.map(template=><button className="text-button" key={template.id} title={template.description} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');createTask(template.id);}}>{template.name}</button>)}<button className="text-button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');setBatchDraft({projectId:project.id,selection:[...canvasSelectedIds]});}}>应用到多个结构…</button><RecipeControls project={project} disabled={!disk.ready} onImport={importRecipe} mode="import"/></div></details><select aria-label="定位流程节点"  value={selected||''} onChange={e=>{setSelected(e.target.value||null);setCanvasSelectedIds(e.target.value?[e.target.value]:[]);setSideOpen(true);if(e.target.value)setFocusNode({id:e.target.value,sequence:Date.now()});}}><option value="">查找节点</option>{project.nodes.map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select><button className="icon-btn" onClick={check} title="检查流程" aria-label="检查流程"><CheckCheck size={18}/></button><button className="icon-btn" aria-label={sideOpen?'收起摘要面板':'展开摘要面板'} onClick={()=>rememberInspector(!sideOpen)}>{sideOpen?<PanelRightClose size={19}/>:<PanelRightOpen size={19}/>}</button></div></div>{attemptProjectId===project.id&&activeChain&&<CanvasChainProgress key={activeChain.id} projectId={project.id} run={activeChain} reload={()=>setAttemptRetry(n=>n+1)} onOpen={id=>navigate({page:"run",nodeId:id,chainId:activeChain.id,runScope:"chain",attemptId:""})}/>}{batchGroups.size>0&&<div className="batch-members"><label>结构批次 · {Array.from(batchGroups.values()).reduce((n,g)=>n+g.size,0)} 个成员 <select aria-label="展开批次成员" value={project.nodes.find(n=>memberOf(n)?.member===expandedMember)?.id||''} onChange={e=>{
     const n=project.nodes.find(n=>n.id===e.target.value);setExpandedMember(memberOf(n)?.member||'');setSelected(n?.id||null);setCanvasSelectedIds(n?[n.id]:[]);if(n)setFocusNode({id:n.id,sequence:Date.now()});
   }}><option value="">收起全部</option>{Array.from(batchGroups,([id,g],i)=><optgroup key={id} label={'批次 '+(i+1)+' · '+g.size+' 个结构'}>{Array.from(g.values(),n=><option value={n.id} key={n.id}>{memberOf(n)?.name}</option>)}</optgroup>)}</select></label><button className="button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={()=>{
     const batch=memberOf(project.nodes.find(n=>memberOf(n)?.member===expandedMember))?.batch||Array.from(batchGroups.keys())[0];

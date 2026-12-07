@@ -151,3 +151,20 @@ v2 清单可追加 `analysis_modes`：非空列表，每项包含 `id`、`title`
 宿主按本次来源的 stage 选择同一模式；混合模式来源报错。模式筛选输入角色，保留角色原 required 和大小限制；模式证据与清单公共 evidence 合并。上下文返回该模式的有效输入及阶段，检查、预览、冻结和执行采用同一规则。原始完整清单冻结在分析记录，来源、大小/mtime、解释器和预览身份核验不变。请求 schema 不增加业务字段，独立 CLI 仍可从 sources.stage 确定自己的算法。宿主不认识任何扩展 ID 或物理量。
 
 兼容性：旧包不需要更新；声明 analysis_modes 的新包需要此版宿主。协议源码/校验/测试在 main，扩展分支只维护兼容文档与 schema 快照，不整体合并分支。
+
+### 分析卡的多份报告输入
+
+消费扩展可在 `ui_schema["ui:projectArtifacts"]` 声明 1–16 个必需的报告角色。每个角色对应 `options_schema.properties` 中一个 `type: "string", format: "data-url"` 文件选项。单报告的可选开关继续使用上文的单数声明。下面是用于说明接口的示例角色，两种写法互斥。
+
+```json
+[
+  {"field":"occupation","title":"占据报告","producer":"occupation-example","path":"occupation.json","match":"same_sources","identity_fields":{"model":"basis.model","channel":"basis.channel"}},
+  {"field":"centroid","title":"能级重心报告","producer":"centroid-example","path":"centroid.json","match":"same_sources","identity_fields":{"model":"wannier.model","channel":"wannier.channel"}}
+]
+```
+
+从卡片运行时，先将生产卡连到消费卡，在参数页逐项指定来源运行。计算节点结果页的快捷分析则从同项目候选报告中逐项指定。两种入口向预检和创建接口提交相同的 `upstream_artifacts` 对象，以角色为键，值为 `{analysis_id, path}`。该字段由宿主解析，同一角色不能再随普通 options 手动上传。
+
+宿主核对项目、生产者、完成状态和本机可读产物。`same_sources` 核对整组计算 attempt，可再声明 `source_count`。`project` 允许同项目的不同计算运行。跨报告的科学身份通过 `identity_fields` 显式声明，键相同表示必须一致，值是指向各自 JSON 中标量的点分字段路径。扩展仍需在 check 中解释单位、投影基底和轨道编号。未声明科学身份字段的角色只获得来源与文件核对。
+
+创建运行时重新核对预检版本，将产物引用、来源时间、报告内容摘要和选定字节保存到运行记录。CLI 从原有的 `request.options[field]` 读取冻结的 data URL。编码后文件选项合计上限为 16 MiB。AMN、MMN 等原始计算文件走 `inputs` 和已有的同服务器大文件复用流程。冻结报告、连接卡片和创建运行均不登记数据集。

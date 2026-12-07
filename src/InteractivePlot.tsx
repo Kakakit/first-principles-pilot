@@ -317,7 +317,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
       const metadata={cache_id:job.id,project_id:projectId,selected:selected.map(item=>{const [element,orbital]=item.split('|');return {element,orbital};}),emin,emax,point_size_scale:pointSize,title:title.slice(0,160)};
       const response=await fetch('/api/interactive-plots/save-binary?metadata='+encodeURIComponent(JSON.stringify(metadata)),{method:'POST',headers:{'Content-Type':'image/png'},body:png});
       const result=await response.json();if(!response.ok)throw new Error(typeof result.detail==='string'?result.detail:'保存图片失败');
-      setMessage(`已保存结果集；可在“数据集与历史交接”重看和下载。`);
+      setMessage(`已保存结果集；可在“数据集”重看和下载。`);
     }catch(caught){setError((caught as Error).message);}
     finally{exporting.current=false;setSaving(false);}
   };

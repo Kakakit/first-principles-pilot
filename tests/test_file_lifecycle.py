@@ -51,6 +51,16 @@ class LifecycleTests(unittest.TestCase):
         (directory/'analysis.json').write_text(json.dumps(record))
         return record,path
 
+    def test_cleanup_distinguishes_frozen_inputs_and_current_card_bindings(self):
+        source,_=self.analysis()
+        self.analysis('c'*32,manifest={'name':'分组'},upstream_artifacts={'wf':{'analysis_id':source['id'],'path':'wf.json'}})
+        project={'id':'project','nodes':[{'id':'draft','data':{'label':'分组草稿','analysisBinding':{'reports':{'wf':{'analysisId':source['id'],'path':'wf.json'}}}}}]}
+        with patch('backend.analysis_datasets.canvas_projects',return_value={'project':project}):
+            plan=file_lifecycle.preview('analyses',source['id'],'project')
+        self.assertEqual([r['consumer'] for r in plan['handoffs']],['分组','分组草稿'])
+        self.assertIn('快照',plan['handoffs'][0]['detail'])
+        self.assertIn('重新选择',plan['handoffs'][1]['detail'])
+
     @staticmethod
     def shell(alias, script, **kwargs):
         result=subprocess.run(['/bin/sh','-c',script],capture_output=True,text=True,timeout=10)

@@ -82,6 +82,10 @@ def history(project_id:str=None,attempt_id:str=None,ids:str=None):
         return {'analyses':call(runs.card_records,project_id,ids)}
     return {'analyses':call(runs.history,project_id,attempt_id)}
 
+@router.get('/card-states')
+def card_states(project_id:str,ids:str):
+    return {'states':{r['id']:r['state'] for r in call(runs.card_records,project_id,ids)}}
+
 @router.get('/reusable-analyses')
 def reusable_analyses(project_id:str,analysis_id:str,extension_id:str):
     return {'analyses':call(runs.reusable_analyses,project_id,analysis_id,extension_id)}

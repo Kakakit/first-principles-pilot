@@ -81,14 +81,19 @@ def registration_status(kind, key):
             'dataset_recycled': exists and recycle.is_recycled('analysis-datasets', dataset_id)}
 
 
-def context():
-    projects, attempts = {}, {}
-    database = ROOT / 'index.sqlite3'
+def canvas_projects(root):
+    projects={}
+    database = root / 'index.sqlite3'
     if database.is_file():
         with sqlite3.connect('file:' + str(database.resolve()) + '?mode=ro', uri=True) as connection:
             row = connection.execute('SELECT digest FROM revisions JOIN current ON revisions.revision=current.revision WHERE current.id=1').fetchone()
             if row:
-                projects = {item['id']: item for item in read_json(inside(ROOT, 'snapshots/' + row[0]), 32 * 1024 * 1024).get('projects', [])}
+                projects = {item['id']: item for item in read_json(inside(root, 'snapshots/' + row[0]), 32 * 1024 * 1024).get('projects', [])}
+    return projects
+
+
+def context():
+    projects, attempts = canvas_projects(ROOT), {}
     database = ROOT / 'execution.sqlite3'
     if database.is_file():
         with sqlite3.connect('file:' + str(database.resolve()) + '?mode=ro', uri=True) as connection:
