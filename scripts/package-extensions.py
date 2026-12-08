@@ -1,4 +1,5 @@
 """Build reproducible extension distribution ZIPs; never imports or runs extensions."""
+from extension_contract import validate
 import argparse
 import hashlib
 import json
@@ -36,19 +37,28 @@ def exported_bytes(path):
     return raw
 
 
-def package_extensions(selected=None):
-    OUTPUT.mkdir(exist_ok=True)
+def package_extensions(selected=None, check_only=False):
+    if not check_only:
+        OUTPUT.mkdir(exist_ok=True)
     packages = OUTPUT / 'packages'
-    packages.mkdir(exist_ok=True)
+    if not check_only:
+        packages.mkdir(exist_ok=True)
     entries = []
     folders = {p.name for p in SOURCE.iterdir() if p.is_dir() and not p.name.startswith("_")}
     if selected and selected not in folders:
         raise ValueError("Unknown extension: " + selected)
+    manifests = {}
+    for name in folders:
+        folder = SOURCE/name
+        path = folder/"extension.manifest.json"
+        manifests[name] = json.loads((path if path.is_file() else folder/"extension.json").read_text())
+    for name, manifest in manifests.items():
+        validate(SOURCE/name, manifest, manifests)
     for folder in sorted(SOURCE.iterdir()):
         if not folder.is_dir() or folder.name.startswith('_'):
             continue
         manifest_name = 'extension.manifest.json' if (folder / 'extension.manifest.json').exists() else 'extension.json'
-        manifest = json.loads((folder / manifest_name).read_text())
+        manifest = manifests[folder.name]
         version = manifest['version']
         if not version or any(c not in '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-+' for c in version):
             raise ValueError('Unsafe package version: ' + version)
@@ -66,7 +76,7 @@ def package_extensions(selected=None):
         if not paths or len(paths) > 1000 or sum(p.stat().st_size for p in paths) > 20 * 1024 * 1024:
             raise ValueError('Package exceeds host limits: ' + folder.name)
         target = packages / (folder.name + '-' + version + '.zip')
-        if not selected or folder.name == selected or not target.exists():
+        if not check_only and (not selected or folder.name == selected or not target.exists()):
             with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
                 for path in paths:
                     info = zipfile.ZipInfo(folder.name + '/' + path.relative_to(folder).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
@@ -77,6 +87,9 @@ def package_extensions(selected=None):
         with zipfile.ZipFile(target) as archive:
             if archive.testzip():
                 raise ValueError('ZIP checksum failure: ' + str(target))
+            expected = {folder.name+'/'+path.relative_to(folder).as_posix() for path in paths}
+            if len(archive.namelist()) != len(expected) or set(archive.namelist()) != expected:
+                raise ValueError('ZIP 文件清单与源码不一致: '+str(target))
             for path in paths:
                 if archive.read(folder.name + '/' + path.relative_to(folder).as_posix()) != exported_bytes(path):
                     raise ValueError('Source changed while packaging: ' + str(path))
@@ -86,6 +99,11 @@ def package_extensions(selected=None):
                         'source':'resources/extensions/' + folder.name, 'package':target.relative_to(ROOT).as_posix(),
                         'sha256':hashlib.sha256(target.read_bytes()).hexdigest(), 'size_bytes':target.stat().st_size, 'files':files})
     catalog = {'schema':'fpilot.extension-distribution.v1', 'packages':entries}
+    if check_only:
+        if json.loads((OUTPUT/'catalog.json').read_text()) != catalog:
+            raise ValueError('分发目录与源码或 ZIP 清单不同步')
+        print('分发合同通过，共',len(entries),'个包')
+        return
     (OUTPUT / 'catalog.json').write_text(json.dumps(catalog,ensure_ascii=False,indent=2)+'\n')
     rows = ['| 扩展 | 版本 | 接口 | 下载 | 源码与说明 |', '|---|---|---|---|---|']
     for item in entries:
@@ -99,8 +117,8 @@ def package_extensions(selected=None):
 
 ## 安装与更新
 
-- 标记“工作台 ZIP 导入”的 6 个包：打开工作台“扩展管理” → 导入 ZIP，选择所需 ZIP；登记已有 Python 环境并检查依赖。GitHub 的 ZIP 页面选择 Download raw file 下载原文件。ZIP 不带 Python 或第三方运行环境。
-- 标记“旧版 CLI”的 3 个包尚未提供新版工作台安装清单；解压后按各自 README 使用，不承诺可以从新版扩展管理直接导入。
+- 标记“工作台 ZIP 导入”的包：打开工作台“扩展管理” → 导入 ZIP，选择所需 ZIP；登记已有 Python 环境并检查依赖。GitHub 的 ZIP 页面选择 Download raw file 下载原文件。ZIP 不带 Python 或第三方运行环境。
+- 标记“旧版 CLI”的包尚未提供新版工作台安装清单；解压后按各自 README 使用，不承诺可以从新版扩展管理直接导入。
 - EOS 的冻结重新拟合需要宿主支持 `refresh-view` 和 `view_state`；本次源码同步包含该通用接口。旧安装器不会因下载 ZIP 自动升级宿主，请使用包含本次提交的工作台源码版本。其他依赖和科学边界见各包 README。
 - 更新已有分析的交互界面时使用“更新结果展示”；不改原始研究输入，不自动重新运行分析或研究计算。
 
@@ -117,4 +135,6 @@ def package_extensions(selected=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extension", help="Only rebuild this extension ZIP; keep other ZIPs")
-    package_extensions(parser.parse_args().extension)
+    parser.add_argument("--check", action="store_true", help="Check manifests, ZIP contents and catalog without writing")
+    args = parser.parse_args()
+    package_extensions(args.extension, args.check)

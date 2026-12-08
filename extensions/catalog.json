@@ -346,13 +346,13 @@
     {
       "id": "lcalcpol-polarization-analysis",
       "name": "形式极化与双结果比较",
-      "version": "2.2.2",
+      "version": "2.2.3",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/lcalcpol-polarization-analysis",
-      "package": "extensions/packages/lcalcpol-polarization-analysis-2.2.2.zip",
-      "sha256": "aef1151ffa68fe018605f75bb9fcf02e5d9d3f256d59f4027ba176acfaae494e",
-      "size_bytes": 36192,
+      "package": "extensions/packages/lcalcpol-polarization-analysis-2.2.3.zip",
+      "sha256": "17949b54f16726b5b43cf9b619811296afb0368c532fa1019e9e20549fdbf4be",
+      "size_bytes": 37042,
       "files": [
         {
           "path": "POLARIZATION_QUANTUM_SUBTRACTION_MATH.md",
@@ -360,7 +360,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "b0c6750cd134ddc70c5ebb098088be1340ef03fe1a4cf137e3650af334a33817"
+          "sha256": "cac20ba4a5d3eaed4beb1b63a6a0ae3403e0958077d05ffa47235408a4dd1836"
         },
         {
           "path": "extension.json",
@@ -368,7 +368,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "f1138acd05a024d3b147256b099480a7f235922e75bc39c5cd942301c41ab642"
+          "sha256": "be0db2f674ce1500b9d239e7f903ef2d09833f1125757cbc790f577c1645b258"
         },
         {
           "path": "extension.sdk.json",
@@ -388,7 +388,7 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "c6791be7f5c7e5240cca9e28c32bd855457cc55de036c819fc30dcf024356beb"
+          "sha256": "b8a1906dc9880d7c89b8b6485128c29423eb08cfece09910b714f33853db2224"
         },
         {
           "path": "scripts/preflight.py",
@@ -421,6 +421,10 @@
         {
           "path": "tests/test_preflight.py",
           "sha256": "7562a135ebea95a421d9a1245063480b4e784b473bbc0f399ba334b90f5f8439"
+        },
+        {
+          "path": "tests/test_source_pairing.py",
+          "sha256": "b6d39918316d753b2b822da33255ff16ec854d8bf2685f62721ec9d2a2c3eab2"
         },
         {
           "path": "viewer/main.js",
@@ -608,21 +612,21 @@
     {
       "id": "pressure-structure-eos",
       "name": "压力结构与 EOS 分析",
-      "version": "1.0.1",
+      "version": "1.1.2",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/pressure-structure-eos",
-      "package": "extensions/packages/pressure-structure-eos-1.0.1.zip",
-      "sha256": "34de8f4234651a6639e302d77415f033ee792ffdf80d64f44984b846bb3430f1",
-      "size_bytes": 238441,
+      "package": "extensions/packages/pressure-structure-eos-1.1.2.zip",
+      "sha256": "a96aea4a67fe7195744d2f6dbb63516f35ca94d1e9779ac8d4b33ec0abbf6138",
+      "size_bytes": 247068,
       "files": [
         {
           "path": "README.md",
-          "sha256": "177c61570c7fd35eee75c7c201d609ba3542e73a362c9143b0ba0fbb141bf484"
+          "sha256": "38d1f2b6e0f1db268c32117f40682ed076a7bbdfb63ad4e290e3540f8253c61b"
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "5a81fb297125fa6ca4d4584fe89c7a56485daebfd7695cad088ee0691e20f47d"
+          "sha256": "224d1e0a3370495a468200e0deee63ef354cdb8a969993ad81c4dbcf3f691eed"
         },
         {
           "path": "fixtures/OUTCAR",
@@ -646,7 +650,7 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "e4c21b174bbac9839a51f368ff504eeca56534b76e05b76d165e614b1cdbe676"
+          "sha256": "b4d5c91c168267118d3a5ac6b83d2b680ce5ac6cdabff026df19be33ac360c6a"
         },
         {
           "path": "scripts/eos_core.py",
@@ -657,12 +661,20 @@
           "sha256": "2244be54d54febf5e9a8559b9cbc6d9a3d4db222cb4d41e9d1f6ff370cbc5f34"
         },
         {
+          "path": "scripts/runtime_v1.py",
+          "sha256": "48fc175b7c3720d3dc8925f27b72d003fd65d7c0ba707f7977680f6f5c6b0f8d"
+        },
+        {
           "path": "tests/fixture_builder.py",
           "sha256": "6c9fe89e2177b8bd48d0904408c6887ef2901a628cd66889930e9f19e2d62936"
         },
         {
           "path": "tests/test_core.py",
           "sha256": "62a632bb329f7a1949dddf21fdb52cbc71e7e870b642f678c58692ce691634ab"
+        },
+        {
+          "path": "tests/test_source_roles.py",
+          "sha256": "5f1765550c66a440266264327dcf306482e180a47df4165f1e42336ea4744e19"
         },
         {
           "path": "viewer/ECHARTS-LICENSE.txt",
@@ -678,19 +690,23 @@
         },
         {
           "path": "viewer/main.js",
-          "sha256": "e84ac8164b733d90d55c8ad7e5991d520e3689c9aecb9ce4dca12eb96569171e"
+          "sha256": "73b9bbff4f4e4b36a96b2586fde7a6363ca4fa416f1b2ffb6958d1f390cd0576"
         },
         {
           "path": "viewer/model.js",
-          "sha256": "a88579c25484a4c8f54020ab8b8d6cd9500827e49927c7369ddee615542f1bcd"
+          "sha256": "ba9ae540a9e1b3cb316fae616b3d8484679d5c28088cf70318b1e000b56ff83c"
+        },
+        {
+          "path": "viewer/relative.js",
+          "sha256": "45572fdcb2d30f834745480796d7a98dede8a84cae398bfa0f8be79712c086c4"
         },
         {
           "path": "viewer/shell.html",
-          "sha256": "62d8209d213822879334ad3137e6214c7265a499ff4e1ee8a0636366a10484aa"
+          "sha256": "3bd64d7e20483f24c5159c75f0b6226e08f319c41e881651e2b5f7f9783d41a9"
         },
         {
           "path": "viewer/viewer.html",
-          "sha256": "8361670691162cce0966ba6bea32a845b408516d6682a9b738d484e6549de24b"
+          "sha256": "ca24c94a2c9099c08417b7dd8bd38d2780212a7b0706f2cbb47e16509adbc4f0"
         }
       ]
     },
@@ -766,21 +782,25 @@
     {
       "id": "structure-symmetry",
       "name": "空间对称性",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/structure-symmetry",
-      "package": "extensions/packages/structure-symmetry-2.0.0.zip",
-      "sha256": "3ac057ffceced6ecac73477ba1df0c77f3643ba6d0dce652bfa82f59b837e5b9",
-      "size_bytes": 7665,
+      "package": "extensions/packages/structure-symmetry-2.1.0.zip",
+      "sha256": "2adceee6f4047d04a3aad2570e0aaca3ba9cd69eee6e68ea351d224d50b3b871",
+      "size_bytes": 33975,
       "files": [
         {
+          "path": "MATH_AND_VALIDATION.md",
+          "sha256": "949ca2220c48a59ff198c69709ba5468a5c4af9b69ef0c72a066cf5b452f1fdf"
+        },
+        {
           "path": "README.md",
-          "sha256": "c04e4555e0dd5bda20577a0f35562378dd5c82e71448e4707b54247a00504dcc"
+          "sha256": "23a142034842ab7a64303ff549503cfde3f1f39966212ccd3b2e19ac9940c87b"
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "57a6c24af28d9daf45bed5de59792ee9597604f4ee1a46a6846e019ffb53646b"
+          "sha256": "6d6e66dd93de006667a285ca23e7c27fc313730d47bcdb57925bdddab2b28681"
         },
         {
           "path": "extension.sdk.json",
@@ -796,69 +816,64 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "505f231d813a12a581f2914446efa6b92e17555403e49fc5bcef66d687382f61"
+          "sha256": "b21b31bbda2669bc15863ad53c0f0772ac8827ce1c8e2f7287be458689ad2b80"
+        },
+        {
+          "path": "scripts/group_info.py",
+          "sha256": "d5e397e22a173e9fd8832a5fc7b085a313b835809462a58affbac739e69d701d"
+        },
+        {
+          "path": "scripts/presentation.py",
+          "sha256": "d3dc0b25e186e3d19f7d5b7195d34f3161e4eeab0c9087e210e16a36faa3769a"
         },
         {
           "path": "scripts/protocol_cli.py",
           "sha256": "e0bff0c179fbfc98bc632c5707718d263dd6006d6e5f56c557f4c6b654abc826"
+        },
+        {
+          "path": "scripts/scan.py",
+          "sha256": "c5a5eb27b4e627099832a07847e949c5d0b2af175f341091f0b541801db7a16b"
         },
         {
           "path": "scripts/symmetry.py",
           "sha256": "be8939d192d0d7cc327ed9f65f5fe78e70c939ef4d6b9df08e681681f1490e37"
-        }
-      ]
-    },
-    {
-      "id": "structure-volume-statistics",
-      "name": "结构体积与元素统计",
-      "version": "2.0.0",
-      "schema": "fpilot.extension.v2",
-      "install_mode": "workbench-v2",
-      "source": "resources/extensions/structure-volume-statistics",
-      "package": "extensions/packages/structure-volume-statistics-2.0.0.zip",
-      "sha256": "fdded2fcf53ba96276f62d4e0cf62931f9413f2a6d784c179d543aeeeb361b8c",
-      "size_bytes": 5866,
-      "files": [
-        {
-          "path": "README.md",
-          "sha256": "ef37deac0d8fe2ce1ef51e734797c656e76d0981ac7def61bce1bc12f83eb134"
         },
         {
-          "path": "extension.manifest.json",
-          "sha256": "87520ebc8c7fcc7c5a137929b20928f7af1b57538567f482b7fac6516a71184c"
+          "path": "tests/model.test.mjs",
+          "sha256": "6cdb3fc6bc9011873f7c903a0a1f7ab77644fa4261c96574ee4e29ddccaced12"
         },
         {
-          "path": "fixtures/POSCAR",
-          "sha256": "b8ced0e6c18ada17630003ea7e130064449d8a705bde2e73376b0e8a12b83578"
+          "path": "tests/test_symmetry_scan.py",
+          "sha256": "44f4e5360c3b939c7b4a12d099a87e882c6be871254bc9cc80b09656e56427fa"
         },
         {
-          "path": "scripts/cli.py",
-          "sha256": "a5c532f2625b84417549ee3ecbec8c30d56150ae450e7c8f171f88188a80ade6"
+          "path": "viewer/main.js",
+          "sha256": "65d4633798c6f071dd50eec891707b4cc26cb688c08003579585e3f0503c88ee"
         },
         {
-          "path": "scripts/protocol_cli.py",
-          "sha256": "e0bff0c179fbfc98bc632c5707718d263dd6006d6e5f56c557f4c6b654abc826"
+          "path": "viewer/model.mjs",
+          "sha256": "30145d23e96dd0ccc031dc006b80caedc88d42a9c4ee6b27fc426cdf7960bf21"
         },
         {
-          "path": "tests/test_standalone.py",
-          "sha256": "e8af6aa357b6097b147b81449abee5a25d1e0676ea0e0b841568370da38990ad"
+          "path": "viewer/shell.html",
+          "sha256": "a407c9b1cabf715abe8d3e5a2273cae09f28725c432c7f0397620bdc7707417f"
         }
       ]
     },
     {
       "id": "tb2j",
       "name": "TB2J 交换参数与轨道分解",
-      "version": "2.4.1",
+      "version": "2.6.1",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/tb2j",
-      "package": "extensions/packages/tb2j-2.4.1.zip",
-      "sha256": "02f255e700060ab87337dc9d4877c7b95ad8380a7a95176c03137c8677cefe98",
-      "size_bytes": 323578,
+      "package": "extensions/packages/tb2j-2.6.1.zip",
+      "sha256": "3fb4f6c0eb529f57cd047e13a6d2afe546c67a6530f5b6883aa1730ea9fd5422",
+      "size_bytes": 332033,
       "files": [
         {
           "path": "README.md",
-          "sha256": "c8015f484eb03d9ef4396ebdfce47e363fe7d8759286d252743ccf75e25ea2c0"
+          "sha256": "d251cf93866c2b53226193e6995297b1e7ffa22ba3a7e641e107cea5c0470f1e"
         },
         {
           "path": "examples/collinear.request.json",
@@ -874,7 +889,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "476f30541ba15c2410315bd51302cfbc096b4f591f62966f17d62cdf4bd03d98"
+          "sha256": "32890f76aecf073174b60a0094ef38de42fe3fff10697e7f37a1dbaf4ada9092"
         },
         {
           "path": "references/tb2j-wannier90.md",
@@ -882,23 +897,31 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "4c9f05627d6e9c118bcff60628fb834aac51613b4d961a1e4baaffe8015dd44f"
+          "sha256": "7a17a54a130d1c29537160feed9240bb27de8d37f67391d61a303d7830c3f8fd"
+        },
+        {
+          "path": "scripts/compact_output.py",
+          "sha256": "6c1d003c3aa0ca5b27ce3e9f4b8865379d3bf2837c273acc0c74ff0add7d1481"
         },
         {
           "path": "scripts/inputs_v2.py",
-          "sha256": "83c560cd3f55d64485698d233153f028f19fe2bf2e564d06c8c6ad632cda3f58"
+          "sha256": "4c2986de886e1089a3cb2678ead5c5b1d56c4652d5b2675f774aeacc07c6ab39"
         },
         {
           "path": "scripts/orbital_labels.py",
-          "sha256": "b0fd1e3a7a4612d856148df5e346982defc2347b673961a1943736b66e8b4037"
+          "sha256": "53055d0447a3d4aa861b197adb489eacfb1314900e5555e8fbb7040e371a237e"
         },
         {
           "path": "scripts/presentation.py",
-          "sha256": "fed6e58ee444eb6662e49b9cec0ee0b49614516a5b04d9182c39dfe5d2e73ec6"
+          "sha256": "0f9b3f1e576f7954007287a8e53b70dcdf80056e17169d64e0fb0cd53b110d88"
         },
         {
           "path": "scripts/results_v2.py",
-          "sha256": "67d35d1ba58bbc2767686a90c0f4ba78977ccb9cdf16d694a1825ff6610a492c"
+          "sha256": "1b42abc464bc653dd50cc5be88dcf5685ecfc699fabea45266f8d4fc120a9d79"
+        },
+        {
+          "path": "scripts/runtime_v1.py",
+          "sha256": "48fc175b7c3720d3dc8925f27b72d003fd65d7c0ba707f7977680f6f5c6b0f8d"
         },
         {
           "path": "scripts/tb2j.py",
@@ -906,7 +929,7 @@
         },
         {
           "path": "scripts/wf_report.py",
-          "sha256": "c5f1c250c0f90aaf0bea133b82376026e9650a822ad69819ae09a01f89340e8c"
+          "sha256": "989b10fca5adc7b9e362a4e9ec06eac5c50b322ed1088c4609b257465ca9fac8"
         },
         {
           "path": "tests/fixtures/collinear/POSCAR",
@@ -1042,11 +1065,11 @@
         },
         {
           "path": "tests/test_v2.py",
-          "sha256": "bf359a86598fe8e1a4aebfff5aac1e8d018b4e53ca274d8c4d8513c61c07d7de"
+          "sha256": "9929d7da9a0588a29f7b3b4a05272f5ff6c49aaf803ec8b3caabf291834a00b1"
         },
         {
           "path": "tests/test_wf_bridge.py",
-          "sha256": "04de3c5d936b781f41b62a87d74cfe37ba6226c2e4fae3ef6cde827fe32e8670"
+          "sha256": "bf63e29a03bfb01ea04d1ac60b3d0bde816b12ed645c2107d6d592b9b14aa0a0"
         },
         {
           "path": "viewer/ECHARTS-LICENSE.txt",
@@ -1062,7 +1085,7 @@
         },
         {
           "path": "viewer/groups.js",
-          "sha256": "63b3fabbc86a3b980f7f5eadc009e9d47cce6302c6a959cb956591105f579fc6"
+          "sha256": "749b29c5c8775085a05af8341910a95e72cde793283f54ba52dfe929383db85b"
         },
         {
           "path": "viewer/identity.js",
@@ -1070,7 +1093,7 @@
         },
         {
           "path": "viewer/main.js",
-          "sha256": "b8850c285309797a8c43b67e1c720373113764caf922486708c71c72bc3f8887"
+          "sha256": "0d56071fb173c52b0861dd2960405a3d3159ae7723b87d68e9e540176bcacb16"
         },
         {
           "path": "viewer/model.js",
@@ -1078,11 +1101,11 @@
         },
         {
           "path": "viewer/shell.html",
-          "sha256": "d96f3c1473912fd3223e5af4385fe8cdfb16395da1c1f5a9309154741d8b93b7"
+          "sha256": "4026acd1f5deacd1b86fce38c408849feedecf7c6b88771978f379ea2d998cf6"
         },
         {
           "path": "viewer/viewer.html",
-          "sha256": "26570352f35a7aa079fe1f2582fa5b305af4c576eee2ef938a6a160673c2b915"
+          "sha256": "a99c53339b76fdb45f5dea4338838df3db94056f5c264a392a95f2def2d72331"
         }
       ]
     }

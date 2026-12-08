@@ -1,10 +1,12 @@
 # First Principles Pilot 扩展开发
 
+开发画布后处理扩展请从[三页分工与文件交接规范](docs/extensions-b/PROTOCOL.md#面向计算节点与分析卡的开发路径)开始。[六种扩展的验收索引](docs/extensions-b/ANALYSIS_CARD_PACKAGES.md)列出了各自的样例和科学边界。
+
 本分支 `extensions` 是独立扩展的唯一开发入口；主程序在 [main 分支](https://github.com/Kakakit/first-principles-pilot/tree/main)。本分支不包含主体 backend、React 应用、数据库、服务器配置或研究数据。
 
 - [扩展目录与 ZIP 下载](extensions/README.md)：优先选择“工作台 ZIP 导入”的包。
 - [扩展源码](resources/extensions/)：独立 CLI、参数、科学处理、展示、测试和许可证。
-- [可复制模板](extension-templates/structure-statistics/) 与 [协议参考](docs/extensions-b/PROTOCOL.md)。协议以 main 的通用宿主文档为准，此处保留兼容快照。
+- [开发测试模板](tests/fixtures/report-templates/structure-statistics/) 与 [协议参考](docs/extensions-b/PROTOCOL.md)。协议以 main 的通用宿主文档为准，此处保留兼容快照。
 
 ## 独立开发
 
@@ -52,3 +54,5 @@ python scripts/package-extensions.py --extension tb2j
 ## 独立测试归属
 
 科学算法和展示测试在本分支运行，不进入 main 的默认回归。`npm test` 覆盖 TB2J、EOS 与极化数值展示；极化新旧结果兼容可运行 `python -m unittest discover -s tests -p test_polarization_presentation.py`。这些测试不导入 backend，不要求安装主程序。本轮仅整理测试归属与边界说明，没有重建或更新扩展 ZIP。
+
+检查发布目录时运行 `python scripts/package-extensions.py --check`。六种工作台扩展使用相同的[运行与结果验收](docs/extensions-b/ANALYSIS_CARD_PACKAGES.md#统一验收)。

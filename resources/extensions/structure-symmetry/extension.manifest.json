@@ -2,8 +2,8 @@
   "schema": "fpilot.extension.v2",
   "id": "structure-symmetry",
   "name": "空间对称性",
-  "version": "2.0.0",
-  "description": "比较三个几何容差下的普通空间群、Wyckoff 位与等价原子；不分析磁空间群。",
+  "version": "2.1.0",
+  "description": "扫描空间群随距离容差的稳定区间，定位变化范围；可展开操作代表、原子分组及经闭包核验的 Hall 参考生成元。",
   "entrypoint": "scripts/cli.py",
   "contexts": [
     "structure",
@@ -35,7 +35,8 @@
   },
   "dependencies": [
     "pymatgen",
-    "spglib"
+    "spglib",
+    "numpy"
   ],
   "options_schema": {
     "type": "object",
@@ -46,19 +47,63 @@
         "title": "角度容差 / °",
         "default": 5,
         "exclusiveMinimum": 0,
-        "maximum": 30
+        "maximum": 30,
+        "description": "整个扫描固定此角度容差；距离容差与角度容差不是同一参数。"
+      },
+      "symprec_min_angstrom": {
+        "type": "number",
+        "title": "扫描下界 / Å",
+        "default": 1e-05,
+        "minimum": 1e-08,
+        "maximum": 1
+      },
+      "symprec_max_angstrom": {
+        "type": "number",
+        "title": "扫描上界 / Å",
+        "default": 0.1,
+        "minimum": 1e-08,
+        "maximum": 1
+      },
+      "sample_count": {
+        "type": "integer",
+        "title": "对数初始采样数",
+        "default": 41,
+        "minimum": 3,
+        "maximum": 101
       }
     },
     "required": [
       "angle_tolerance_degree"
     ]
   },
-  "ui_schema": {},
+  "ui_schema": {
+    "ui:groups": [
+      {
+        "title": "容差扫描",
+        "fields": [
+          "symprec_min_angstrom",
+          "symprec_max_angstrom",
+          "sample_count"
+        ]
+      },
+      {
+        "title": "高级选项",
+        "fields": [
+          "angle_tolerance_degree"
+        ],
+        "collapsed": true
+      }
+    ]
+  },
   "outputs": [
     "table",
-    "file"
+    "file",
+    "image"
   ],
   "fixtures": [
     "fixtures/POSCAR"
-  ]
+  ],
+  "presentation": {
+    "entrypoint": "scripts/presentation.py"
+  }
 }

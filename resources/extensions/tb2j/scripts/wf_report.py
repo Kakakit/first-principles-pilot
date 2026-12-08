@@ -2,7 +2,7 @@
 import base64,hashlib,json,math
 from pathlib import Path
 SCHEMA='fpilot.wf-identity.v1'
-EXPORT_HINT = '请在「轨道占据、能级与劈裂分析」中打开同一对上、下自旋的 Wannier 能级结果，点击「下载给 TB2J 用的文件」，选入 wf-identity.json。'
+EXPORT_HINT = '使用分析卡时，将同一对 Wannier 运行的 WF 身份报告卡连到 TB2J，在参数页核对来源并开启轨道分解。手动选择文件时，请在「轨道占据、能级与劈裂分析」中打开同一对上、下自旋的 Wannier 能级结果，点击「下载给 TB2J 用的文件」，选入 wf-identity.json。'
 LOCAL_REFERENCE_SCHEMAS = ('fpilot.local-orbital-reference.v1', 'fpilot.local-orbital-references.v1')
 
 def digest(path):
@@ -54,9 +54,10 @@ def read_report(value):
     except (AttributeError, ValueError, KeyError, TypeError, IndexError, OverflowError):
         raise ValueError('这份轨道成分文件的数据不完整或有无效数值。' + EXPORT_HINT) from None
 
-def bind_report(report,hr,win,channel=None):
+def bind_report(report,hr,win,channel=None,binding=None):
     if not report:return None
-    h=digest(hr);w=digest(win);matches=[m for m in report['models'] if m['binding']['hr_sha256']==h and m['binding']['win_sha256']==w and (channel is None or m['channel']==channel)]
+    binding=binding or {'hr_sha256':digest(hr),'win_sha256':digest(win)}
+    matches=[m for m in report['models'] if all(m['binding'].get(key)==value for key,value in binding.items()) and (channel is None or m['channel']==channel)]
     if len(matches)!=1:raise ValueError('WF身份报告不属于此冻结hr/win模型，或包含重复来源')
     return matches[0]
 

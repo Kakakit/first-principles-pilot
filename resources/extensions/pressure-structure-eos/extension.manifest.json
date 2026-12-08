@@ -2,8 +2,8 @@
   "schema": "fpilot.extension.v2",
   "id": "pressure-structure-eos",
   "name": "压力结构与 EOS 分析",
-  "version": "1.0.1",
-  "description": "提取最终完整离子步，切换能量/体积/晶格/压力/力坐标并拟合 E–V；含 a/b/c–V 预设。",
+  "version": "1.1.2",
+  "description": "提取最终完整离子步并拟合 E–V，支持晶格、压力与力绘图，以及按参考组比较同体积的相对能量。",
   "entrypoint": "scripts/cli.py",
   "contexts": [
     "attempt"

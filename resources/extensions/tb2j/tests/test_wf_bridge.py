@@ -33,7 +33,12 @@ class WFBridgeTests(unittest.TestCase):
   req=request(self.root,'collinear');r=report(req);req['options']['wf_identity_report']=json.dumps(r)
   self.cli('run',req,{'TB2J_TEST_BASIS':'Fe1|orb_1 1\nFe1|orb_2 2\nFe2|orb_1 3\nFe2|orb_2 4\n'})
   out=Path(req['output_dir']);d=json.loads((out/'exchange.json').read_text());self.assertEqual(d['exchange'][0]['J_meV'],1.2345678901234567);self.assertEqual(d['orbital'][0]['J_meV'],.5)
-  row=d['orbital'][0];self.assertEqual((row['wf_i'],row['wf_j']),(1,3));self.assertIn('自旋成分不同',row['label_i']);self.assertEqual(set(row['identity_components_i']),{'wannier90.1','wannier90.2'})
+  row=d['orbital'][0];self.assertEqual((row['wf_i'],row['wf_j']),(1,3));self.assertIn('自旋成分不同',row['label_i'])
+  self.assertNotIn('identity_components_i',row)
+  self.assertEqual({model['channel'] for model in d['wf_identity_models']},{'wannier90.1','wannier90.2'})
+  summary=json.loads((Path(req['output_dir'])/'result.json').read_text())
+  for table in summary['tables']:
+   self.assertTrue(all(set(row)<={column['key'] for column in table['columns']} for row in table['rows']))
   with (out/'orbitals.csv').open() as f:self.assertIn('wf_i',next(csv.reader(f)))
   import presentation
   view=self.root/'view';presentation.render(out,view);index=json.loads((view/'index.json').read_text());self.assertEqual(len(index['wf_identity_rows']),8);self.assertEqual(index['basis_rows'][2]['atom_index'],3)

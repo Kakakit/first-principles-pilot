@@ -1,4 +1,4 @@
-# 可运行扩展模板：结构体积与元素统计
+# 开发夹具 · 报告生产端
 
 独立 Python CLI，仅依赖标准库，Python >=3.9。不导入主体模块、不访问数据库、不提交任务。
 
@@ -26,4 +26,10 @@ CLI 用法：`python scripts/cli.py check --request /absolute/request.json`，`r
 
 支持在 presentation 声明 `location: "local"` 和 `inputs: [{path: "elements.csv"}]`。宿主只复制已回传的小文件，以本地扩展 Python 调用独立 render；缺失或超限给出错误，不自动连接服务器。缺省 source 保持旧行为。展示包、解释器及输入副本单独记录，原分析冻结配置不变。常用/高级分区可通过 ui_schema 的 ui:groups 声明，详见通用协议。
 
-开发新包时，按[运行前检查开发规范](../../docs/extensions-b/PROTOCOL.md#所有工作台后处理扩展的运行前检查)声明通用条件、选择内容探针并验证反例。
+开发新包时，按[运行前检查开发规范](../../../../docs/extensions-b/PROTOCOL.md#所有工作台后处理扩展的运行前检查)声明通用条件、选择内容探针并验证反例。
+
+### 从计算结果创建分析卡
+
+模板使用独立的 example-structure-statistics 标识，可与结构统计正式包同时安装。对已有计算，进入结果页的后处理入口，选择本扩展，可直接运行或创建分析卡。参数页确定结构文件，运行页检查和提交，结果页查看表格与 statistics.json。报告保留版本、体积单位和来源 attempt。结构草稿没有计算 attempt，仍可独立查看统计。
+
+需要跨扩展交接时，安装同级 [比较示例](../compare-volumes/README.md)，按该示例分别指定两次计算的报告。

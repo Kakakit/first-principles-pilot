@@ -1,3 +1,19 @@
+## 2.6.0 手动 WF 分组与源端展示
+
+在结果页展开「手动 WF 分组」，按原子与 WF / `orb_n` 勾选，填组名并保存。同名项合并，可重新命名或取消分组。保存后自动切到「总 J ＋ 手动 WF 组」。图、误差棒和距离组 CSV 使用相同的通道，任一端未分组的元素计入「未分组贡献」。原始总 J 与矩阵和单独对账。
+
+有 WF 成分报告时，编辑表并列显示各自旋的 t₂g / e_g 参考权重。自动组和手动组可切换。手动组是对原始 WF 矩阵的索引选择，直接求和，不旋转 Hamiltonian、不乘投影概率，也不据此推断共同自旋规范。保存属于当前分析展示；切换展示版本可带回已有设置。
+
+新服务器分析在产物所在位置流式读 CSV 并生成每片不超过 5 MiB 的展示数据。旧本机快照通过兼容的宿主继续读取已回传的完整产物。大型 Hamiltonian 由 TB2J 从分析私有 inputs 的链接读取，源计算目录与写出目录分离。WF 身份的完整文件绑定在运行前确认。
+
+## 2.5.0 匹配项目中的 Wannier 身份报告
+
+选择上下自旋来源并开启轨道分解时，工作台按完整来源对匹配同项目的身份报告。唯一候选自动填入，多个候选可选择，手动导入优先。TB2J 检查实际 hr、win 与通道绑定后才使用该报告。
+
+## 2.4.2 环境检查与轨道分解
+
+环境自检在同一 Python 进程验证 TB2J 导入、版本、读取接口和命令选项。若需显示轨道组 Jij，请启用「轨道分解」，并选入同一对上下自旋来源导出的 wf-identity.json。
+
 ## 2.4.1 文件衔接提示
 
 选入 VASP 局域坐标参考时，导入提示会指出它的用途和获取 wf-identity.json 的位置。TB2J 表单和结果页均显示所需文件名。
@@ -131,3 +147,7 @@
 原 `scripts/tb2j.py`、`extension.json`、v1 示例及原测试保留，供旧命令兼容；新管理入口以 `extension.manifest.json` 为准。
 
 官方参考：[Wannier 输入](https://tb2j.readthedocs.io/en/latest/src/wannier.html)、[参数与默认值](https://tb2j.readthedocs.io/en/latest/src/parameters.html)、[轨道贡献](https://tb2j.readthedocs.io/en/latest/src/orbital_contribution.html)、[符号约定](https://tb2j.readthedocs.io/en/latest/src/convention.html)。
+
+### 从画布接续 WF 身份报告
+
+打开 Wannier 能级分析的指定结果，使用「用此结果继续」创建 TB2J 卡。确认共线上、下自旋两次计算与所选 WF 报告一致，启用轨道分解，再运行或打开匹配的已有分析。局域坐标参考 local-orbital-reference.json 属于前一步的输入。结果页保留原生 J 和基底，轨道分组可单独核对。

@@ -1,7 +1,7 @@
 {
   "schema": "fpilot.extension.v2",
-  "id": "structure-volume-statistics",
-  "name": "结构体积与元素统计",
+  "id": "example-structure-statistics",
+  "name": "示例 · 结构统计报告",
   "version": "2.0.0",
   "description": "统计当前几何的晶胞体积、原子数和元素数量，不判定计算收敛。",
   "entrypoint": "scripts/cli.py",
@@ -29,7 +29,8 @@
   "execution": {
     "locations": [
       "local",
-      "ssh"
+      "ssh",
+      "scheduler"
     ],
     "timeout_seconds": 300
   },

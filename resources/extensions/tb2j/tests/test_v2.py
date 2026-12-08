@@ -59,6 +59,7 @@ class TB2JV2Tests(unittest.TestCase):
             result=subprocess.run([sys.executable,str(BASE/'scripts/presentation.py'),'render','--request',str(path)],capture_output=True,text=True,timeout=30,env={**os.environ,'PYTHONPATH':''})
             self.assertEqual(result.returncode,0,result.stderr);manifest=json.loads(result.stdout);self.assertEqual(manifest['schema'],'fpilot.extension-presentation.v1')
             index=json.loads((root/'view/index.json').read_text());self.assertEqual(index['exchange_count'],len(full['exchange']));self.assertEqual(index['orbital_count'],len(full['orbital']))
+            self.assertEqual({a['index'] for a in index['atoms']},{r['atom_i'] for r in full['exchange']}|{r['atom_j'] for r in full['exchange']})
             pairs=sum([json.loads((root/'view'/part['path']).read_text()) for part in index['exchange_parts']],[])
             self.assertEqual(pairs[0][7],full['exchange'][0]['J_meV']);self.assertEqual(pairs[0][1:3],[1,3]);self.assertIn('–'.join(sorted((full['exchange'][0]['symbol_i'],full['exchange'][0]['symbol_j']))),index['element_pairs'])
             self.assertTrue(all((root/'view'/a['path']).stat().st_size<10*1024**2 for a in manifest['assets']))

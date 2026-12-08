@@ -2,9 +2,11 @@ import * as echarts from 'echarts/core';
 import {LineChart,ScatterChart} from 'echarts/charts';
 import {GridComponent,TooltipComponent,LegendComponent,DataZoomComponent,TitleComponent} from 'echarts/components';
 import {CanvasRenderer} from 'echarts/renderers';
-import {PRESETS,defaults,validate,value,unit,group,normalizedFit,series,fitSeries,fitMatches,csvReport,yOptions,batchGroup} from './model.js';
+import {PRESETS,RELATIVE_PRESET,RELATIVE_UNITS,defaults,validate,value,unit,group,normalizedFit,series,fitSeries,fitMatches,csvReport,yOptions,batchGroup} from './model.js';
+import {relativeReport,relativeCsv} from './relative.js';
 echarts.use([LineChart,ScatterChart,GridComponent,TooltipComponent,LegendComponent,DataZoomComponent,TitleComponent,CanvasRenderer]);
 const protocol='fpilot.extension-view.v1',pending=new Map();let serial=0,data,state,chart,residual;const selectedRows=new Set();
+const relativeColors=['hsl(217,52%,44%)','hsl(157,65%,32%)','hsl(26,78%,38%)','hsl(280,40%,42%)'];
 const $=id=>document.getElementById(id),esc=v=>String(v??'未提供').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>v===null||v===undefined?'未提供':Number.isFinite(v)?Number(v.toPrecision(9)).toString():String(v);
 function status(message){$('status').textContent=message;}
@@ -12,12 +14,30 @@ function rpc(kind,args={}){return new Promise((resolve,reject)=>{const id=String
 addEventListener('message',e=>{if(e.source!==parent||e.data?.protocol!==protocol||e.data.kind!=='response')return;const p=pending.get(e.data.id);if(p){clearTimeout(p.timer);pending.delete(e.data.id);e.data.error?p.reject(Error(e.data.error)):p.resolve(e.data.value);}});
 const opts=(items,selected)=>items.map(([k,v])=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(v)}</option>`).join('');
 function controls(){
- $('controls').innerHTML=`<label>常用预设<select id="preset">${opts([...Object.keys(PRESETS).map(k=>[k,k]),['custom','自定义']],state.preset)}</select></label><label>横轴 X<select id="x">${opts(Object.entries(data.fields).map(([k,v])=>[k,v.label]),state.x)}</select></label><label>归一化<select id="normalization">${opts([['cell','每晶胞'],['atom','每原子'],['formula','每化学式单元']],state.normalization)}</select></label><label>压力单位<select id="pressureUnit">${opts([['GPa','GPa'],['kbar','kbar']],state.pressureUnit)}</select></label><label>显示<select id="mode">${opts([['scatter','散点'],['line','散点与连线']],state.mode)}</select></label>`+['xmin','xmax','ymin','ymax'].map((k,i)=>`<label>${['X 下限','X 上限','Y 下限','Y 上限'][i]}<input id="${k}" class="range" placeholder="自动" value="${esc(state[k])}"></label>`).join('');
- renderYMenu();
+ const relative=state.preset===RELATIVE_PRESET;
+ const axisControls=relative
+  ? `<label>参考组<select id="relative-reference"></select></label><label>能量口径<select id="relative-energy">${opts(Array.from($('energy').options,o=>[o.value,o.text]),state.energy)}</select></label><label>能量差单位<select id="relative-unit">${opts(RELATIVE_UNITS.map(u=>[u,u]),state.relativeUnit)}</select></label>`
+  : `<label>横轴 X<select id="x">${opts(Object.entries(data.fields).map(([k,v])=>[k,v.label]),state.x)}</select></label><label>归一化<select id="normalization">${opts([['cell','每晶胞'],['atom','每原子'],['formula','每化学式单元']],state.normalization)}</select></label><label>压力单位<select id="pressureUnit">${opts([['GPa','GPa'],['kbar','kbar']],state.pressureUnit)}</select></label>`;
+ $('controls').innerHTML=`<label>常用预设<select id="preset">${opts([...Object.keys(PRESETS).map(k=>[k,k===RELATIVE_PRESET?'ΔE–V 相对能量':k]),['custom','自定义']],state.preset)}</select></label>${axisControls}<label>显示<select id="mode">${opts([['scatter','散点'],['line','散点与连线']],state.mode)}</select></label>`+['xmin','xmax','ymin','ymax'].map((k,i)=>`<label>${['X 下限','X 上限','Y 下限','Y 上限'][i]}<input id="${k}" class="range" placeholder="自动" value="${esc(state[k])}"></label>`).join('');
+ $('ys').hidden=relative;
+ if(!relative)renderYMenu();
  $('energy').value=state.energy;$('model').value=state.model;
- $('preset').onchange=()=>{if(PRESETS[$('preset').value]){Object.assign(state,PRESETS[$('preset').value],{preset:$('preset').value});if(state.preset==='E–V')state.ys=[state.energy];state.ys=[...state.ys];controls();redraw();}};
- for(const k of ['x','normalization','pressureUnit','mode','xmin','xmax','ymin','ymax'])$(k).onchange=()=>{const old=structuredClone(state);state[k]=$(k).value;if(k==='x')state.preset='custom';try{validate(state,data);if(k==='pressureUnit')controls();redraw();}catch(e){state=old;controls();status(e.message);}};
-
+ $('preset').onchange=()=>{
+  const preset=$('preset').value;
+  if(relative!==(preset===RELATIVE_PRESET))Object.assign(state,{xmin:'',xmax:'',ymin:'',ymax:''});
+  Object.assign(state,PRESETS[preset],{preset});
+  state.ys=preset==='E–V'||preset===RELATIVE_PRESET?[state.energy]:[...state.ys];
+  controls();redraw();
+ };
+ if(relative){
+  $('relative-reference').onchange=()=>{state.relativeReference=$('relative-reference').value;redraw();};
+  $('relative-energy').onchange=()=>{state.energy=$('relative-energy').value;state.ys=[state.energy];$('energy').value=state.energy;redraw();};
+  $('relative-unit').onchange=()=>{Object.assign(state,{relativeUnit:$('relative-unit').value,ymin:'',ymax:''});controls();redraw();};
+ }
+ for(const k of ['x','normalization','pressureUnit','mode','xmin','xmax','ymin','ymax']){
+  if(!$(k))continue;
+  $(k).onchange=()=>{const old=structuredClone(state);state[k]=$(k).value;if(k==='x')state.preset='custom';try{validate(state,data);if(k==='pressureUnit')controls();redraw();}catch(e){state=old;controls();status(e.message);}};
+ }
 }
 function renderYMenu(){
  let draft=[...state.ys];
@@ -48,9 +68,38 @@ function table(){
  document.querySelectorAll('[data-group]').forEach(el=>el.onchange=()=>{state.groups[el.dataset.group]=el.value.trim()||data.points.find(p=>p.id===el.dataset.group).group;redraw();});
 }
 function redraw(){
- validate(state,data);table();const matching=fitMatches(state,data);const plotted=series(data,state),fitted=fitSeries(data,state);
+ validate(state,data);table();const matching=fitMatches(state,data);
+ const relative=state.preset===RELATIVE_PRESET;
+ const report=relative?relativeReport(data,state):null;
+ $('chart-note').textContent=relative?'各组按每原子体积对齐。直接匹配优先，其余点对参考组做区间内线性插值。数据表中的排除点与未通过门禁的点不参与。':'点击图例隐藏曲线。连线按横轴排序。灰色点为用户排除或不符合拟合条件的点，仍保留在图中。';
+ $('relative-notices').textContent=report?.notices.join('。')||'';
+ $('chart').setAttribute('aria-label',relative?'相对能量–体积曲线':'压力结构曲线');
+ for(const id of ['png','csv','json'])$(id).disabled=relative&&!report.series.length;
+ $('json').textContent=relative?'导出 ΔE JSON':'导出完整 JSON';
+ if(relative){
+  const groups=[...new Set(data.points.map(p=>group(p,state)))];
+  const missing=state.relativeReference&&!groups.includes(state.relativeReference);
+  $('relative-reference').innerHTML=opts([['','请选择参考组'],...groups.map(g=>[g,g]),...(missing?[[state.relativeReference,state.relativeReference+'（已不在分组中）']]:[])],state.relativeReference);
+ }
+ const plotted=relative?report.series:series(data,state),fitted=relative?[]:fitSeries(data,state);
  const layout=chartLayout('chart',plotted.length+fitted.length);chart.resize();
- chart.setOption({...layout,animation:false,tooltip:{trigger:'item',formatter:p=>p.data?.label?esc(p.data.label)+'<br>'+esc(p.seriesName)+'<br>'+p.value.map(num).join(', '):esc(p.seriesName)+'<br>'+p.value.map(num).join(', ')},dataZoom:[{type:'inside'}],xAxis:{type:'value',scale:true,name:data.fields[state.x].label+' / '+unit(state.x,state,data.fields),nameLocation:'middle',nameGap:35,min:state.xmin===''?null:Number(state.xmin),max:state.xmax===''?null:Number(state.xmax)},yAxis:{type:'value',scale:true,name:state.ys.map(k=>data.fields[k].label).join(' / ')+' ['+unit(state.ys[0],state,data.fields)+']',min:state.ymin===''?null:Number(state.ymin),max:state.ymax===''?null:Number(state.ymax)},series:[...plotted.map(s=>({name:s.name,type:state.mode==='line'?'line':'scatter',symbolSize:8,data:s.points.map(p=>({...p,itemStyle:p.excluded?{color:'#9aabbc'}:undefined}))})),...fitted.map(s=>({name:s.name,type:'line',showSymbol:false,data:s.points,lineStyle:{width:2,type:'dashed'}}))]},true);
+ const tooltip=p=>{
+  const values=p.value.map(num);
+  const title=(p.data?.label?esc(p.data.label)+'<br>':'')+esc(p.seriesName);
+  if(!relative)return title+'<br>'+values.join(', ');
+  return `${title}<br>V = ${values[0]} Å³/atom<br>ΔE = ${values[1]} ${esc(report.energy_unit)}<br>${p.data.method==='linear'?'参考能量为线性插值':'同体积点直接相减'}`;
+ };
+ chart.setOption({...layout,animation:false,
+  ...(relative?{color:relativeColors}:{}),
+  title:relative?{text:'ΔE–V · '+data.fields[state.energy].label,left:'center',top:4,textStyle:{fontSize:16}}:undefined,
+  tooltip:{trigger:'item',formatter:tooltip},dataZoom:[{type:'inside'}],
+  xAxis:{type:'value',scale:true,axisLine:{onZero:!relative},name:relative?'V / Å³/atom':data.fields[state.x].label+' / '+unit(state.x,state,data.fields),nameLocation:'middle',nameGap:35,min:state.xmin===''?null:Number(state.xmin),max:state.xmax===''?null:Number(state.xmax)},
+  yAxis:{type:'value',scale:true,boundaryGap:relative?['5%','8%']:undefined,name:relative?`ΔE / ${report.energy_unit}`:state.ys.map(k=>data.fields[k].label).join(' / ')+' ['+unit(state.ys[0],state,data.fields)+']',min:state.ymin===''?null:Number(state.ymin),max:state.ymax===''?null:Number(state.ymax)},
+  series:[...plotted.map((s,i)=>({name:s.name,type:state.mode==='line'?'line':'scatter',symbolSize:8,
+   symbol:relative?(s.is_reference?'emptyCircle':['circle','diamond','rect','triangle'][i%4]):undefined,
+   lineStyle:s.is_reference?{type:'dashed'}:undefined,
+   data:s.points.map(p=>({...p,itemStyle:p.excluded?{color:'#9aabbc'}:undefined}))})),
+   ...fitted.map(s=>({name:s.name,type:'line',showSymbol:false,data:s.points,lineStyle:{width:2,type:'dashed'}}))]},true);
  $('fits').innerHTML=(!matching?'<p class="warning">拟合选择已改变；旧拟合暂不展示。点击“应用分组并重新拟合”。</p>':'')+(matching?data.fits.map(f=>{
  if(f.status!=='FITTED')return `<div class="fit"><b>${esc(f.group)}</b> · 暂不能拟合<p>${esc(f.reason)}</p><small>${f.excluded.map(p=>esc(p.label+': '+p.reasons.join('；'))).join('<br>')}</small></div>`;
  const ref=data.points.find(p=>f.point_ids.includes(p.id)),p=normalizedFit(f,ref,state);
@@ -58,7 +107,7 @@ function redraw(){
  }).join(''):'');
  const residualLayout=chartLayout('residual',matching?data.fits.filter(f=>f.status==='FITTED').length:0,280);residual.resize();
  residual.setOption({...residualLayout,animation:false,tooltip:{trigger:'item'},xAxis:{type:'value',scale:true,name:'V / Å³/atom'},yAxis:{type:'value',name:'能量残差 / eV/atom'},series:matching?data.fits.filter(f=>f.status==='FITTED').map(f=>({name:f.group,type:'scatter',data:f.residuals.map(r=>[r.volume_a3_atom,r.residual_ev_atom])})):[]},true);
- status(matching?'数据与当前拟合一致；展示设置可保存。':'选择已修改，重新拟合后才能导出一致的完整结果。');
+ status(relative?'相对能量来自冻结采样点，可直接保存或导出。':matching?'数据与当前拟合一致；展示设置可保存。':'选择已修改，重新拟合后才能导出一致的完整结果。');
 }
 async function save(){validate(state,data);await rpc('save-state',{value:state});status('展示设置已保存；原分析数据保持。');}
 async function boot(){
@@ -72,9 +121,18 @@ async function boot(){
  $('batch-apply').onclick=()=>{try{batchGroup(state,data,[...selectedRows],$('batch-name').value);redraw();}catch(e){status(e.message);}};
  $('save').onclick=()=>save().catch(e=>status(e.message));
  $('refit').onclick=async()=>{try{$('refit').disabled=true;await save();status('正在使用冻结数据重新拟合…');await rpc('refresh-view');}catch(e){status('重新拟合未完成：'+e.message);$('refit').disabled=false;}};
- $('png').onclick=()=>rpc('download',{name:'pressure-eos.png',media_type:'image/png',encoding:'base64',content:chart.getDataURL({pixelRatio:3,backgroundColor:'#fff'}).split(',')[1]}).catch(e=>status(e.message));
- $('csv').onclick=()=>{if(!fitMatches(state,data)){status('请先重新拟合，使导出数据与选择一致。');return;}rpc('download',{name:'pressure-eos-selection.csv',media_type:'text/csv;charset=utf-8',encoding:'text',content:csvReport(data,state)}).catch(e=>status(e.message));};
- $('json').onclick=()=>{if(!fitMatches(state,data)){status('请先重新拟合，使导出结果与选择一致。');return;}rpc('download',{name:'pressure-eos-selection.json',media_type:'application/json',encoding:'text',content:JSON.stringify({data,view:state,displayed_points:data.points.map(p=>({id:p.id,values:Object.fromEntries(Object.keys(data.fields).map(k=>[k,{value:value(p,k,state,data.fields),unit:unit(k,state,data.fields)}]))})),physical_validation:'NOT_PERFORMED'},null,2)}).catch(e=>status(e.message));};
+ $('png').onclick=()=>rpc('download',{name:state.preset===RELATIVE_PRESET?'pressure-eos-delta-energy.png':'pressure-eos.png',media_type:'image/png',encoding:'base64',content:chart.getDataURL({pixelRatio:3,backgroundColor:'#fff'}).split(',')[1]}).catch(e=>status(e.message));
+ $('csv').onclick=()=>{
+  const relative=state.preset===RELATIVE_PRESET;
+  if(!relative&&!fitMatches(state,data)){status('请先重新拟合，使导出数据与选择一致。');return;}
+  rpc('download',{name:relative?'pressure-eos-delta-energy.csv':'pressure-eos-selection.csv',media_type:'text/csv;charset=utf-8',encoding:'text',content:relative?relativeCsv(relativeReport(data,state)):csvReport(data,state)}).catch(e=>status(e.message));
+ };
+ $('json').onclick=()=>{
+  const relative=state.preset===RELATIVE_PRESET;
+  if(!relative&&!fitMatches(state,data)){status('请先重新拟合，使导出结果与选择一致。');return;}
+  const result=relative?relativeReport(data,state):{data,displayed_points:data.points.map(p=>({id:p.id,values:Object.fromEntries(Object.keys(data.fields).map(k=>[k,{value:value(p,k,state,data.fields),unit:unit(k,state,data.fields)}]))}))};
+  rpc('download',{name:relative?'pressure-eos-delta-energy.json':'pressure-eos-selection.json',media_type:'application/json',encoding:'text',content:JSON.stringify({...result,view:state,physical_validation:'NOT_PERFORMED'},null,2)}).catch(e=>status(e.message));
+ };
  let lastWidth=$('chart').clientWidth;const resize=new ResizeObserver(()=>{if(lastWidth!==$('chart').clientWidth){lastWidth=$('chart').clientWidth;redraw();}chart.resize();residual.resize();parent.postMessage({protocol,kind:'resize',height:document.body.scrollHeight},'*');});resize.observe(document.body);
 }
 boot().catch(e=>{status('展示失败：'+e.message);parent.postMessage({protocol,kind:'failed',error:e.message},'*');});

@@ -1,8 +1,11 @@
+export const RELATIVE_PRESET='ΔE–V';
+export const RELATIVE_UNITS=['mRy/atom','meV/atom'];
 export const PRESETS={
+ [RELATIVE_PRESET]:{x:'volume_a3',ys:['energy_sigma0_ev'],normalization:'atom',mode:'line'},
  'E–V':{x:'volume_a3',ys:['energy_sigma0_ev']},'P–V':{x:'volume_a3',ys:['external_pressure_gpa']},'V–P':{x:'external_pressure_gpa',ys:['volume_a3']},
  'a/b/c–P':{x:'external_pressure_gpa',ys:['a_ang','b_ang','c_ang']},'a/b/c–V':{x:'volume_a3',ys:['a_ang','b_ang','c_ang']},
  'c/a–P':{x:'external_pressure_gpa',ys:['c_over_a']},'最大力–V':{x:'volume_a3',ys:['force_max_ev_ang']},'最大力–P':{x:'external_pressure_gpa',ys:['force_max_ev_ang']}};
-export function defaults(data){return {identity:data.identity,preset:'a/b/c–V',x:'volume_a3',ys:['a_ang','b_ang','c_ang'],normalization:'cell',pressureUnit:'GPa',mode:'scatter',energy:data.options.energy,model:data.options.model,groups:{},excluded:[],xmin:'',xmax:'',ymin:'',ymax:''};}
+export function defaults(data){return {identity:data.identity,preset:'a/b/c–V',x:'volume_a3',ys:['a_ang','b_ang','c_ang'],normalization:'cell',pressureUnit:'GPa',mode:'scatter',energy:data.options.energy,model:data.options.model,groups:{},excluded:[],xmin:'',xmax:'',ymin:'',ymax:'',relativeReference:'',relativeUnit:RELATIVE_UNITS[0]};}
 export function divisor(point,state){return state.normalization==='atom'?point.n_atoms:state.normalization==='formula'?point.formula_units:1;}
 export function value(point,key,state,fields){const v=point.values[key];if(v===null||v===undefined||!Number.isFinite(v))return null;const kind=fields[key].kind;return (['energy','volume'].includes(kind)?v/divisor(point,state):v)*(kind==='pressure'&&state.pressureUnit==='kbar'?10:1);}
 export function unit(key,state,fields){const field=fields[key];if(field.kind==='pressure')return state.pressureUnit;return field.unit+(['energy','volume'].includes(field.kind)?({atom:'/atom',formula:'/f.u.'}[state.normalization]||'/cell'):'');}
@@ -17,6 +20,7 @@ export function validate(state,data){
  for(const key of ['xmin','xmax','ymin','ymax'])if(state[key]!==''&&!Number.isFinite(Number(state[key])))throw Error('轴范围必须是有限数值或留空');
  for(const [lo,hi] of [['xmin','xmax'],['ymin','ymax']])if(state[lo]!==''&&state[hi]!==''&&Number(state[lo])>=Number(state[hi]))throw Error('轴范围下限必须小于上限');
  if(!['energy_sigma0_ev','energy_without_entropy_ev','free_energy_ev'].includes(state.energy)||!['birch_murnaghan','vinet','murnaghan'].includes(state.model))throw Error('拟合选项无效');
+ if(state.preset===RELATIVE_PRESET&&(typeof state.relativeReference!=='string'||!RELATIVE_UNITS.includes(state.relativeUnit)))throw Error('相对能量绘图设置无效');
  if(state.excluded.some(id=>!data.points.some(p=>p.id===id))||Object.entries(state.groups).some(([id,g])=>!data.points.some(p=>p.id===id)||typeof g!=='string'||g.length>80))throw Error('分组或排除点无效');
  return state;
 }

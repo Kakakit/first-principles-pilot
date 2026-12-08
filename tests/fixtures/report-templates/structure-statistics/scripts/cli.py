@@ -28,6 +28,8 @@ def check(request):
 def analyze(request):
     volume,elements,counts=geometry(file(request,'structure'))
     out=Path(request['output_dir']);data={'volume_angstrom3':volume,'atom_count':sum(counts),'elements':dict(zip(elements,counts))}
+    data.update(schema='fpilot.structure-statistics.v1', volume_unit='Å³',
+                attempt_id=request['sources'][0].get('attempt_id'))
     dump(out/'statistics.json',data)
     with (out/'elements.csv').open('w',newline='',encoding='utf-8') as stream:
         writer=csv.writer(stream);writer.writerow(['element','count']);writer.writerows(zip(elements,counts))

@@ -1,0 +1,88 @@
+{
+  "schema": "fpilot.extension.v2",
+  "id": "example-compare-volumes",
+  "name": "示例 · 比较两次结构统计",
+  "version": "2.0.0",
+  "description": "比较两次计算的同组成结构，给出每原子体积差。",
+  "entrypoint": "scripts/cli.py",
+  "contexts": [
+    "attempt"
+  ],
+  "stages": [],
+  "sources": {
+    "min": 1,
+    "max": 1
+  },
+  "inputs": [
+    {
+      "role": "structure",
+      "title": "结构",
+      "names": [
+        "CONTCAR",
+        "POSCAR"
+      ],
+      "max_bytes": 10485760
+    }
+  ],
+  "evidence": [],
+  "execution": {
+    "locations": [
+      "local",
+      "ssh"
+    ],
+    "timeout_seconds": 60
+  },
+  "dependencies": [],
+  "options_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "reference": {
+        "type": "string",
+        "format": "data-url",
+        "title": "参照结构"
+      },
+      "comparison": {
+        "type": "string",
+        "format": "data-url",
+        "title": "比较结构"
+      }
+    },
+    "required": [
+      "reference",
+      "comparison"
+    ]
+  },
+  "ui_schema": {
+    "ui:projectArtifacts": [
+      {
+        "field": "reference",
+        "title": "参照结构",
+        "producer": "example-structure-statistics",
+        "path": "statistics.json",
+        "match": "same_sources",
+        "identity_fields": {
+          "schema": "schema",
+          "unit": "volume_unit"
+        }
+      },
+      {
+        "field": "comparison",
+        "title": "比较结构",
+        "producer": "example-structure-statistics",
+        "path": "statistics.json",
+        "match": "project",
+        "identity_fields": {
+          "schema": "schema",
+          "unit": "volume_unit"
+        }
+      }
+    ]
+  },
+  "outputs": [
+    "table"
+  ],
+  "fixtures": [
+    "fixtures/POSCAR"
+  ]
+}

@@ -37,46 +37,63 @@ def read_data(source):
         with path.open(newline='',encoding='utf-8-sig') as stream:
             reader=csv.DictReader(stream);required={'atom_i','atom_j','R','distance_A','J_meV'}|({'orbital_i','orbital_j'} if orbital else {'symbol_i','symbol_j'})
             if not required<=set(reader.fieldnames or []):raise ValueError('完整 CSV 缺少所需列')
-            result=[]
             for row in reader:
                 item={k:row[k] for k in ('symbol_i','symbol_j') if k in row}
                 for k in ('atom_i','atom_j')+(('orbital_i','orbital_j') if orbital else ()):item[k]=int(row[k])
                 item.update(R=json.loads(row['R']),distance_A=float(row['distance_A']),J_meV=float(row['J_meV']))
                 for k in ('DMI_meV','Jani_meV'):
                     if row.get(k):item[k]=json.loads(row[k])
-                result.append(item)
-            return result
+                yield item
     options=command.get('options') or {}
     mode=options.get('mode','auto')
     if mode=='auto':mode='spinor' if '--spinor' in command.get('argv',[]) else 'collinear'
     orbital_path=source/'orbitals.csv'
-    if options.get('orb_decomposition') and not orbital_path.is_file():raise ValueError('本机缺少完整轨道 CSV；不会连接服务器或使用截断表格')
+    if not orbital_path.is_file():
+        orbital_path=source/'recovery-v1/orbitals.csv'
+    if options.get('orb_decomposition') and not orbital_path.is_file():raise ValueError('展示源缺少完整轨道 CSV，不能生成轨道矩阵展示')
     full={'schema':'fpilot.tb2j-data.v2','units':{'exchange':'meV','distance':'Å'},'atom_index_base':1,'orbital_index_base':1,
           'mode':mode,'exchange':rows(source/'exchange.csv'),'orbital':rows(orbital_path,True) if orbital_path.is_file() else [],
           'orbital_mapping':options.get('orbital_mapping',[]),'energy_reference':command.get('energy_reference')}
     return full,command
 
 
-def shards(output,prefix,rows,pair=None):
-    parts=[];buffer=[];size=2
-    def flush():
-        if not buffer:return
-        name=prefix+'-'+str(len(parts))+'.json'
-        raw='['+','.join(buffer)+']';(output/name).write_text(raw)
-        parts.append({'path':name,'count':len(buffer),**({'pair':pair} if pair else {})})
-    for row in rows:
-        raw=encoded(row);length=len(raw.encode())+1
-        if length>MAX_PART:raise ValueError('One TB2J row exceeds the view bound')
-        if buffer and size+length>MAX_PART:flush();buffer=[];size=2
-        buffer.append(raw);size+=length
-    flush();return parts
+class ShardWriter:
+    """Emit bounded JSON arrays, with only a small write buffer per element pair."""
+    def __init__(self,output,prefix,pair=None):
+        self.output,self.prefix,self.pair=output,prefix,pair
+        self.parts=[];self.path=None;self.buffer=bytearray();self.size=0;self.count=0
+
+    def _flush(self):
+        if self.buffer:
+            with self.path.open('ab') as stream:stream.write(self.buffer)
+            self.buffer.clear()
+
+    def append(self,row):
+        raw=encoded(row).encode()
+        if len(raw)+2>MAX_PART:raise ValueError('One TB2J row exceeds the view bound')
+        if self.path is None or self.size+len(raw)+1>MAX_PART:
+            self.finish()
+            self.path=self.output/f'{self.prefix}-{len(self.parts)}.json'
+            self.path.write_bytes(b'[');self.size=2;self.count=0
+        if self.count:self.buffer.extend(b',');self.size+=1
+        self.buffer.extend(raw);self.size+=len(raw);self.count+=1
+        if len(self.buffer)>=64*1024:self._flush()
+
+    def finish(self):
+        if self.path is not None:
+            self.buffer.extend(b']');self._flush()
+            part={'path':self.path.name,'count':self.count}
+            if self.pair:part['pair']=self.pair
+            self.parts.append(part);self.path=None
+        return self.parts
 
 
 def render(source,output):
     full,command=read_data(source)
     if full.get('schema')!='fpilot.tb2j-data.v2' or full.get('units')!={'exchange':'meV','distance':'Å'} or full.get('atom_index_base')!=1 or full.get('orbital_index_base')!=1:raise ValueError('Unknown TB2J data schema, unit, or index base')
     output.mkdir(parents=True,exist_ok=True)
-    pairs=[];lookup={};symbols={};pair_counts={}
+    distances=[];lookup={};symbols={};pair_counts={}
+    exchange=ShardWriter(output,'exchange')
     for index,row in enumerate(full['exchange']):
         bond=key(row)
         if bond in lookup:raise ValueError('Duplicate native TB2J pair key')
@@ -88,7 +105,8 @@ def render(source,output):
             symbols[ai]=symbol
         distance=check_number(row['distance_A'])
         if distance<0:raise ValueError('Negative pair distance')
-        pairs.append([index,row['atom_i'],row['atom_j'],*row['R'],distance,check_number(row['J_meV']),row.get('DMI_meV'),row.get('Jani_meV')])
+        distances.append(distance)
+        exchange.append([index,row['atom_i'],row['atom_j'],*row['R'],distance,check_number(row['J_meV']),row.get('DMI_meV'),row.get('Jani_meV')])
         pair='–'.join(sorted((row['symbol_i'],row['symbol_j'])));pair_counts[pair]=pair_counts.get(pair,0)+1
     orbital={};bounds={};count=0;matrix_cells={}
     for row in full.get('orbital',[]):
@@ -98,20 +116,24 @@ def render(source,output):
             ai=row['atom_'+end];oi=row['orbital_'+end]
             if type(oi) is not int or oi<1:raise ValueError('Invalid orbital index')
             bounds[ai]=max(bounds.get(ai,0),oi)
-        cell=(row['orbital_i'],row['orbital_j']);cells=matrix_cells.setdefault(bond,set())
-        if cell in cells:raise ValueError('Duplicate orbital matrix entry')
-        cells.add(cell)
-        if abs(check_number(row['distance_A'])-pairs[lookup[bond]][6])>1e-7:raise ValueError('Orbital and exchange distances differ')
+        oi,oj=row['orbital_i'],row['orbital_j']
+        cells=matrix_cells.setdefault(lookup[bond],{})
+        mask=1<<(oj-1);old=cells.get(oi,0)
+        if old&mask:raise ValueError('Duplicate orbital matrix entry')
+        cells[oi]=old|mask
+        if abs(check_number(row['distance_A'])-distances[lookup[bond]])>1e-7:raise ValueError('Orbital and exchange distances differ')
         pair='–'.join(sorted((symbols[row['atom_i']],symbols[row['atom_j']])))
-        orbital.setdefault(pair,[]).append([lookup[bond],row['orbital_i'],row['orbital_j'],check_number(row['J_meV']),row.get('DMI_meV'),row.get('Jani_meV')]);count+=1
-    if count:
-        for bond in lookup:
-            if len(matrix_cells.get(bond,()))!=bounds.get(bond[-2],0)*bounds.get(bond[-1],0):raise ValueError('Incomplete orbital matrix; refusing a truncated view')
-    exchange_parts=shards(output,'exchange',pairs)
-    orbital_parts=[]
-    for index,(pair,rows) in enumerate(sorted(orbital.items())):orbital_parts+=shards(output,'orbital-'+str(index),rows,pair)
+        if pair not in orbital:orbital[pair]=ShardWriter(output,'orbital-'+str(len(orbital)),pair)
+        orbital[pair].append([lookup[bond],oi,oj,check_number(row['J_meV']),row.get('DMI_meV'),row.get('Jani_meV')]);count+=1
+    if count or (command.get('options') or {}).get('orb_decomposition'):
+        for bond,index in lookup.items():
+            ni,nj=bounds.get(bond[-2],0),bounds.get(bond[-1],0)
+            cells=matrix_cells.get(index,{})
+            if not ni or not nj or len(cells)!=ni or any(mask!=(1<<nj)-1 for mask in cells.values()):raise ValueError('Incomplete orbital matrix; refusing a truncated view')
+    exchange_parts=exchange.finish()
+    orbital_parts=[part for pair in sorted(orbital) for part in orbital[pair].finish()]
     from orbital_labels import metadata
-    meta=metadata(source,full,bounds,command.get('options') or {})
+    meta=metadata(source,full,bounds,command.get('options') or {},symbols)
     from wf_report import mapping_rows
     identities=command.get('wf_identity_models',[])
     if any(m.get('binding',{}).get('udis_sha256') and m.get('window_validation',{}).get('status')!='MATCHED_HR_DIAGONAL' for m in identities):
@@ -141,7 +163,7 @@ def render(source,output):
     result=json.loads((source/'result.json').read_text()) if (source/'result.json').is_file() else {}
     index={'schema':'fpilot.tb2j-view.v1','units':full['units'],'mode':full['mode'],
            'default_max_distance_A':(command.get('options') or {}).get('rcut_angstrom') or 9,'calculation_max_distance_A':(command.get('options') or {}).get('rcut_angstrom'),
-           'exchange_count':len(pairs),'orbital_count':count,'pair_columns':PAIR_COLUMNS,'orbital_columns':ORBITAL_COLUMNS,
+           'exchange_count':len(distances),'orbital_count':count,'pair_columns':PAIR_COLUMNS,'orbital_columns':ORBITAL_COLUMNS,
            'exchange_parts':exchange_parts,'orbital_parts':orbital_parts,'element_pairs':pair_counts,
            'frozen_mapping':full.get('orbital_mapping') or [],'energy_reference':full.get('energy_reference'),
            'model_bindings':command.get('model_bindings',[]),'wf_spin_alignment':command.get('wf_spin_alignment'),'warnings':result.get('warnings',[]),'validation':result.get('validation',{}),**meta}

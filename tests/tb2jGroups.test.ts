@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {automaticGroups,groupBonds,reciprocalMeans,distanceMeans,groupNames,percent,groupCsv,compactIdentity} from '../resources/extensions/tb2j/viewer/groups.js';
+import {automaticGroups,groupBonds,reciprocalMeans,distanceMeans,groupNames,percent,groupCsv,compactIdentity,manualChannel,validateManualGroups} from '../resources/extensions/tb2j/viewer/groups.js';
 const atoms=[{index:1,symbol:'Cr',orbitals:5},{index:2,symbol:'Fe',orbitals:5}];
 function evidence(){return ['up','down'].flatMap(channel=>atoms.flatMap(a=>Array.from({length:5},(_,i)=>({atom_index:a.index,orbital_index:i+1,channel,coverage:.95,owner_fraction:.98,status:'MIXED_REFERENCE_CHARACTER',components:i<3?[{l:2,label:'dxy',relative_weight:.5},{l:2,label:'dxz',relative_weight:.5}]:[{l:2,label:'dz2',relative_weight:.25},{l:2,label:'dx2-y2',relative_weight:.75}]}))));}
 const bond=(id=0)=>({id,i:1,j:2,R:[1,0,0],si:'Cr',sj:'Fe',pair:'Cr–Fe',r:3,J:825});
@@ -12,3 +12,17 @@ test('coordination labels fall back to dimensional group names',()=>{assert.equa
 test('percentages have four decimals while numeric export stays full precision',()=>{assert.equal(percent(.49986761381501216),'49.9868%');assert.equal(percent(1),'100.0000%');assert.equal(percent(NaN),'—');const x=.12345678901234567,r=distanceMeans(reciprocalMeans([{...bond(),J:x,values:{},matrixSum:null}]));assert.ok(groupCsv(r,{total:'总J'}).includes(String(x)));assert.throws(()=>distanceMeans([],NaN));});
 test('duplicate native keys cannot silently double count',()=>{assert.throws(()=>reciprocalMeans([bond(),bond(1)]));});
 test('compact view state retains exact group evidence without bulky arrays',()=>{const report={schema:'fpilot.wf-identity.v1',models:[{channel:'up',binding:{},num_wann:1,home_overlap:{real:[[1]]},orbitals:[{wf:1,atom:1,label:'x',status:'x',coverage:1,home_fraction:1,owner_fraction:1,dominant_fraction:.5,components:[{label:'dxy',l:2,relative_weight:.5,unused:Array(100).fill(0)}]}]}]};const c=compactIdentity(report);assert.equal(c.models[0].home_overlap,undefined);assert.equal(c.models[0].orbitals[0].components[0].relative_weight,.5);assert.equal(c.models[0].orbitals[0].components[0].unused,undefined);});
+
+test('manual named WF groups transpose reciprocals, include remainder, and close to native J',()=>{
+ const assignment=validateManualGroups({'1:1':' t₂g 混合 ','1:2':'t₂g 混合','2:4':'e_g 混合','2:5':'e_g 混合','2:6':'invalid'},atoms);
+ const first=bond(),reverse={...bond(1),i:2,j:1,si:'Fe',sj:'Cr',R:[-1,0,0]};
+ const entries=Array.from({length:25},(_,n)=>{const i=Math.floor(n/5)+1,j=n%5+1;return [[0,i,j,i*10+j],[1,j,i,i*10+j]];}).flat();
+ const independent=reciprocalMeans(groupBonds([first,reverse],entries,assignment,atoms,true),true);
+ const [shell]=distanceMeans(independent,.001,true),key=manualChannel('t₂g 混合','e_g 混合');
+ assert.equal(assignment.size,4);
+ assert.equal(shell.series[key].mean,78);
+ assert.equal(shell.series.unknown.mean,747);
+ assert.equal(shell.delta.mean,0);
+ assert.equal(shell.connectionCount,1);
+ assert.match(groupCsv([shell],{[key]:'t₂g 混合 → e_g 混合'},[key],true),/t₂g 混合 → e_g 混合/);
+});

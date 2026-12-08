@@ -4,7 +4,7 @@
 
 ## 最短开发路径
 
-1. 复制 `extension-templates/structure-statistics`，修改清单中的 ID、名称、版本和说明。
+1. 复制 `tests/fixtures/report-templates/structure-statistics`，修改清单中的 ID、名称、版本和说明。
 2. 修改 `scripts/cli.py` 中的 `check`、`analyze`，在 `options_schema` 声明参数；不要编辑主体。
 3. 用已有 Python 执行 `python scripts/cli.py doctor` 和 `python tests/test_standalone.py`。模板仅用标准库，测试生成请求并检查体积、CSV 和原文件不变。
 4. 在“扩展管理”填复制目录的绝对路径，点击“导入并启用”；也可导入包含唯一清单的 ZIP。
@@ -65,7 +65,7 @@ python scripts/cli.py check --request /absolute/request.json
 python scripts/cli.py run --request /absolute/request.json
 ```
 
-doctor 在 stdout 返回单个 JSON：`schema=fpilot.extension-doctor.v2`、布尔 `ready`、`missing` 模块列表和可选原因。推荐同时返回 `python`（实际解释器路径）、`python_version`、`versions`（模块名称到版本的映射）；科学程序版本也可用 `version` 返回。检查实际模块导入，不能把残留安装元数据当作可用。旧 helper 将 Python 版本放在 python 字段的回执仍兼容。check 返回 `schema=fpilot.extension-check.v2`、`status=APPLICABLE/NOT_APPLICABLE`、`reason`。stdout 不混入其他文字，诊断写 stderr。run 将结果写到请求的 `result_file`，正常结束返回 0；非零退出不能视为完成。
+doctor 在 stdout 返回单个 JSON：`schema=fpilot.extension-doctor.v2`、布尔 `ready`、`missing` 模块列表和可选原因。推荐同时返回 `python`（实际解释器路径）、`python_version`、`versions`（模块名称到版本的映射）；科学程序版本也可用 `version` 返回。检查实际模块导入，不能把残留安装元数据当作可用。旧 helper 将 Python 版本放在 python 字段的回执仍兼容。check 返回 `schema=fpilot.extension-check.v2`、`status=APPLICABLE/NOT_APPLICABLE`、`reason`。stdout 不混入其他文字，诊断写 stderr。 仅已知输入不适用返回 NOT_APPLICABLE。check 侧重来源、参数和文件元信息，完整解析在 run 执行。环境、读取和内部失败以非零退出及阶段诊断报告。run 将结果写到请求的 `result_file`，正常结束返回 0；非零退出不能视为完成。
 
 请求 `fpilot.extension-request.v2` 包含 `analysis_id`、`inputs`、`sources`、`options`、`output_dir`、`result_file`。`inputs.<role>` 按来源顺序排列，每项给出 `path/name/source_id/size_bytes`，可能附小文件 sha256。可选角色可能只有部分来源，或整个键缺省；扩展须按 source_id 关联，不能按数组下标配对。path 均为本次独立副本，扩展只向 output_dir 写文件。
 
@@ -129,22 +129,61 @@ TB2J 独立包见 [使用指南](../../resources/extensions/tb2j/README.md)，�
 /path/to/frozen/python scripts/presentation.py render --request /absolute/presentation-request.json
 ```
 
-请求标识 `fpilot.extension-presentation-request.v1`，包含 analysis_id、source_dir（已有输出只读）、output_dir（本次独立展示版本）。stdout 返回 `fpilot.extension-presentation.v1`、entry_html、assets（path/media_type），可附 data_schema。assets 必须是输出目录中的普通文件，最多 1000 项，每个不超过 10 MiB；扩展自行分片。数据含义与科学算法由包负责，宿主不解析扩展格式。
+请求标识 `fpilot.extension-presentation-request.v1`，包含 analysis_id、source_dir（已有输出只读）、output_dir（本次独立展示版本），以及可选 view_state（已保存的展示状态 revision/value 快照；缺省为空）。重新生成展示可读取该快照，仅处理冻结输出，不读取研究来源。stdout 返回 `fpilot.extension-presentation.v1`、entry_html、assets（path/media_type），可附 data_schema。assets 必须是输出目录中的普通文件，最多 1000 项，每个不超过 10 MiB；扩展自行分片。数据含义与科学算法由包负责，宿主不解析扩展格式。
 
 首次完成可用冻结包自动生成；旧记录或手动更新采用当前启用包，保存新的展示包副本和版本，缺省沿用原分析冻结 Python 与服务器。远端原始大数据留在原主机，宿主仅上传展示包、执行整理 CLI 并受控回传小文件，不调用分析 run。失败保留原结果及下载；并发请求共用同一生成记录。停用/卸载不能破坏已保存展示。上版保存的展示设置随更新继承，旧版本仍保留。
 
-可选 `presentation.location` 为 `source`（缺省）或 `local`。`local` 必须声明 `presentation.inputs`：最多 64 项 `{path, required?}`，required 缺省 true。路径相对原分析 outputs，只接受安全的普通文件；宿主仅从已回传本机文件独立复制，每个不超过 10 MiB，绝不因缺失自动连接服务器。整理使用当前本地扩展 Python，展示快照单独冻结实际位置、解释器、包版本和输入副本；原分析的 Python、服务器、参数和产物不变。源位置模式仍按旧规则执行。
+可选 `presentation.location` 为 `source`（缺省）或 `local`。`local` 必须声明 `presentation.inputs`：最多 64 项 `{path, required?}`，required 缺省 true。路径相对原分析 outputs，只接受安全的普通文件；宿主仅从已回传本机文件独立复制，每个不超过 10 MiB，绝不因缺失自动连接服务器。整理使用当前本地扩展 Python，展示快照单独冻结实际位置、解释器、包版本和输入副本；原分析的 Python、服务器、参数和产物不变。新分析按清单指定位置生成展示。迁移至 source 的扩展可保留本机 inputs 清单，声明新版 renderer 仍能读取历史 local 快照。已按 local 生成的展示或冻结为 local 的历史分析继续从本机准备输入。
 
 通用表单支持包自定义 `ui:groups`（title/fields/collapsed），按声明顺序展示常用区和折叠区；`ui:visibility` 按同表单字段值条件显示，source_spinors 仅在 auto 模式兼容冻结来源的 spinors。`ui:preview` 指定预览需突出显示的参数；预览 API 返回对应冻结 `options`。这些只改变展示，不跳过原 schema 校验；未声明的扩展保持旧表单。数组操作使用可辨认文字，固定长度数组可在原 ui:options 禁用添加/删除/排序。
 
-HTML 内联脚本、样式和绘图库，以无同源权的 iframe sandbox 隔离，禁止外部连接；普通运行不依赖网络或主体组件。页面与宿主使用 `fpilot.extension-view.v1` postMessage：read-file 只读清单内 JSON，read-state/save-state 保存最大 64 KiB 有限 JSON，resize 调整高度，failed 回退基础结果，download 交付本机生成的 CSV/JSON/文本/PNG（有限内容、简单文件名，最多 64 MiB）。每条 RPC 带字符串 id，宿主验证消息来源为当前 iframe，返回 kind=response、同 id 和 value/error。扩展不调用工作台 API，也不读取宿主 DOM；原生单位、映射与计算规则不进入宿主。
+HTML 内联脚本、样式和绘图库，以无同源权的 iframe sandbox 隔离，禁止外部连接；普通运行不依赖网络或主体组件。页面与宿主使用 `fpilot.extension-view.v1` postMessage：read-file 只读清单内 JSON，read-state/save-state 保存最大 64 KiB 有限 JSON，resize 调整高度，failed 回退基础结果，download 交付本机生成的 CSV/JSON/文本/PNG（有限内容、简单文件名，最多 64 MiB）。新增 refresh-view RPC 仅供原分析可更新展示：保存状态后调用既有展示生成接口并刷新记录，不重新运行分析或读取来源；归档/数据集只读展示拒绝更新。每条 RPC 带字符串 id，宿主验证消息来源为当前 iframe，返回 kind=response、同 id 和 value/error。扩展不调用工作台 API，也不读取宿主 DOM；原生单位、映射与计算规则不进入宿主。
 
 通用 API：POST analyses/{id}/presentation 生成；GET presentation/{version}/files/{path} 只读声明文件；GET/PUT presentation/{version}/state 读写独立展示设置。均位于 `/api/extension-host/`。设置每次保存写独立版本，不改原分析来源、选项、产物或科学状态。分析可返回 presentation、presentation_supported、last_checked_at、refresh_message、refresh_busy；界面显示核对进度、完成/错误反馈和最后核对时间。
-
-## 可选的阶段分析模式 （2026-10-20）
+# 可选的阶段分析模式（2026-10-20）
 
 v2 清单可追加 `analysis_modes`：非空列表，每项包含 `id`、`title`、`stages`、`input_roles`、`evidence`。模式 ID 唯一，各模式阶段不重叠且共同覆盖清单 stages；输入角色引用清单 inputs 中的角色。无此字段时完全沿用原合同。
 
 宿主按本次来源的 stage 选择同一模式；混合模式来源报错。模式筛选输入角色，保留角色原 required 和大小限制；模式证据与清单公共 evidence 合并。上下文返回该模式的有效输入及阶段，检查、预览、冻结和执行采用同一规则。原始完整清单冻结在分析记录，来源、大小/mtime、解释器和预览身份核验不变。请求 schema 不增加业务字段，独立 CLI 仍可从 sources.stage 确定自己的算法。宿主不认识任何扩展 ID 或物理量。
 
-兼容性：旧包不需要更新；声明 analysis_modes 的新包需要此版宿主。扩展分支保留兼容文档与 schema 快照。工作台需包含对应的宿主校验与模式选择实现。
+兼容性：旧包不需要更新；声明 analysis_modes 的新包需要此版宿主。协议源码/校验/测试在 main，扩展分支只维护兼容文档与 schema 快照，不整体合并分支。
+
+### 分析卡的多份报告输入
+
+消费扩展可在 `ui_schema["ui:projectArtifacts"]` 声明 1–16 个必需的报告角色。每个角色对应 `options_schema.properties` 中一个 `type: "string", format: "data-url"` 文件选项。单报告的可选开关继续使用上文的单数声明。下面是用于说明接口的示例角色，两种写法互斥。
+
+```json
+[
+  {"field":"occupation","title":"占据报告","producer":"occupation-example","path":"occupation.json","match":"same_sources","identity_fields":{"model":"basis.model","channel":"basis.channel"}},
+  {"field":"centroid","title":"能级重心报告","producer":"centroid-example","path":"centroid.json","match":"same_sources","identity_fields":{"model":"wannier.model","channel":"wannier.channel"}}
+]
+```
+
+从卡片运行时，先将生产卡连到消费卡，在参数页逐项指定来源运行。计算节点结果页的快捷分析则从同项目候选报告中逐项指定。两种入口向预检和创建接口提交相同的 `upstream_artifacts` 对象，以角色为键，值为 `{analysis_id, path}`。该字段由宿主解析，同一角色不能再随普通 options 手动上传。
+
+宿主核对项目、生产者、完成状态和本机可读产物。`same_sources` 核对整组计算 attempt，可再声明 `source_count`。`project` 允许同项目的不同计算运行。跨报告的科学身份通过 `identity_fields` 显式声明，键相同表示必须一致，值是指向各自 JSON 中标量的点分字段路径。扩展仍需在 check 中解释单位、投影基底和轨道编号。未声明科学身份字段的角色只获得来源与文件核对。
+
+创建运行时重新核对预检版本，将产物引用、来源时间、报告内容摘要和选定字节保存到运行记录。CLI 从原有的 `request.options[field]` 读取冻结的 data URL。编码后文件选项合计上限为 16 MiB。AMN、MMN 等原始计算文件走 `inputs` 和已有的同服务器大文件复用流程。冻结报告、连接卡片和创建运行均不登记数据集。
+
+## 面向计算节点与分析卡的开发路径
+
+计算结果页的后处理入口和画布分析卡共享一套 v2 清单与 CLI。结构草稿还可使用声明了 structure 上下文的包。作者按下面三页准备一个可独立运行的包。
+
+| 页面 | 宿主提供 | 包需要交付 |
+| --- | --- | --- |
+| 参数 | 选择具体计算运行、固定报告版本、表单与来源清单 | 声明 contexts、stages、inputs、参数默认值与单位。用可选角色或阶段模式表达不同数据需求 |
+| 提交与监控 | 解析选定来源、同服务器大文件复用、选定解释器、运行记录与日志 | doctor 检查环境，check 核对来源和科学适用性，run 仅向本次输出目录写入 |
+| 结果 | 展示表格与产物、回看历史配置、继续下游分析、手动登记数据集 | 输出摘要、单位、警告、来源及可下载产物。交互展示从本次结果读取，表格或曲线已足够时可省略展示程序 |
+
+### 从报告生产到报告消费
+
+1. 定义生产报告的用途、固定相对路径和格式版本。记录决定下游能否解释数据的量，例如能量零点、单位、原子或 WF 编号起点、自旋通道与基底。报告随本次 result.artifacts 发出。
+2. 在消费扩展声明报告角色。可选单报告沿用 ui:projectArtifact，需要同时固定多份必需报告时使用 ui:projectArtifacts。每个角色指定生产者、文件与匹配范围；数据从 request.options 中该角色的冻结 data URL 读取。原始计算大文件由 request.inputs 提供。
+3. 多来源计算按 inputs 项的 source_id 与 sources[].id 配对。端点差等有方向的操作使用 sources 的显式顺序。某一来源的可选文件缺省时，其他来源的文件仍归原主。
+4. check 在完整输入或协议支持的有界样本上核对适用性。对声称支持的 VASP 输出分别提供实际格式的正例和反例；检查 k 点、能带、通道数、单位等可解释量。截断样本不足以判断时留到完整 check 验证。
+5. 验收应实际调用 doctor、check、run。跨扩展示例应覆盖两种入口相同的运行请求、历史版本重开、预检后文件变化、启动后原报告移走、错误的模型或单位。按改动选择相关用例；纯几何包只需验证其真实输入与产物。
+6. 检查程序结束状态、数值验证和物理证据的表述。分组标签的变化只影响分组解释，原始交换参数、冻结报告与以前的展示仍可追溯。
+
+在 extensions 分支内，从 tests/fixtures/report-templates/structure-statistics 开始可运行最小包，再用 tests/fixtures/report-templates/compare-volumes 学习把两次计算的统计报告作为独立输入角色。运行 python -m unittest discover -s tests -p test_report_templates.py 可在临时目录完成交接示例。实际扩展选用哪些输入、结果和反例见该分支 docs/extensions-b/ANALYSIS_CARD_PACKAGES.md。
+
+工作台扩展的统一交付检查在 extensions 分支运行 `python scripts/package-extensions.py --check` 和 `python -m unittest discover -s tests -p test_workbench_contract.py`。面向开发的交接样例集中在 tests/fixtures，不进入工作台分发目录。

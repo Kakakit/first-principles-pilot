@@ -1,0 +1,4 @@
+function defaultIndex(rows){return rows.reduce((best,row,i)=>Math.abs(Math.log(row.symprec_angstrom/.001))<Math.abs(Math.log(rows[best].symprec_angstrom/.001))?i:best,0);}
+function changes(t){return (t.flags||[]).map(f=>({space_group_type:'空间群类型编号',setting:t.lower_number===t.upper_number?'同编号 Hall 设定':'Hall 设定',equivalent_atoms:'等价原子分组'}[f]||f)).join('、');}
+function csv(rows,angle){const fields=['symprec_angstrom','angle_tolerance_degree','status','space_group_number','space_group_symbol','hall_number','choice','error'];const quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';return '\uFEFF'+[fields,...rows.map(r=>fields.map(k=>r[k]??(k==='angle_tolerance_degree'?angle:k==='status'?'OK':'')))].map(r=>r.map(quote).join(',')).join('\r\n');}
+function validSelection(state,data){return state?.identity===data.identity&&Number.isInteger(state.selected)&&state.selected>=0&&state.selected<data.results.length;}
