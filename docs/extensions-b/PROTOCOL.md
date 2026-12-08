@@ -4,7 +4,7 @@
 
 ## 最短开发路径
 
-1. 复制 `extension-templates/structure-statistics`，修改清单中的 ID、名称、版本和说明。
+1. 复制 `tests/fixtures/report-templates/structure-statistics`，修改清单中的 ID、名称、版本和说明。
 2. 修改 `scripts/cli.py` 中的 `check`、`analyze`，在 `options_schema` 声明参数；不要编辑主体。
 3. 用已有 Python 执行 `python scripts/cli.py doctor` 和 `python tests/test_standalone.py`。模板仅用标准库，测试生成请求并检查体积、CSV 和原文件不变。
 4. 在“扩展管理”填复制目录的绝对路径，点击“导入并启用”；也可导入包含唯一清单的 ZIP。
@@ -168,3 +168,26 @@ v2 清单可追加 `analysis_modes`：非空列表，每项包含 `id`、`title`
 宿主核对项目、生产者、完成状态和本机可读产物。`same_sources` 核对整组计算 attempt，可再声明 `source_count`。`project` 允许同项目的不同计算运行。跨报告的科学身份通过 `identity_fields` 显式声明，键相同表示必须一致，值是指向各自 JSON 中标量的点分字段路径。扩展仍需在 check 中解释单位、投影基底和轨道编号。未声明科学身份字段的角色只获得来源与文件核对。
 
 创建运行时重新核对预检版本，将产物引用、来源时间、报告内容摘要和选定字节保存到运行记录。CLI 从原有的 `request.options[field]` 读取冻结的 data URL。编码后文件选项合计上限为 16 MiB。AMN、MMN 等原始计算文件走 `inputs` 和已有的同服务器大文件复用流程。冻结报告、连接卡片和创建运行均不登记数据集。
+
+## 面向计算节点与分析卡的开发路径
+
+计算结果页的后处理入口和画布分析卡共享一套 v2 清单与 CLI。结构草稿还可使用声明了 structure 上下文的包。作者按下面三页准备一个可独立运行的包。
+
+| 页面 | 宿主提供 | 包需要交付 |
+| --- | --- | --- |
+| 参数 | 选择具体计算运行、固定报告版本、表单与来源清单 | 声明 contexts、stages、inputs、参数默认值与单位。用可选角色或阶段模式表达不同数据需求 |
+| 提交与监控 | 解析选定来源、同服务器大文件复用、选定解释器、运行记录与日志 | doctor 检查环境，check 核对来源和科学适用性，run 仅向本次输出目录写入 |
+| 结果 | 展示表格与产物、回看历史配置、继续下游分析、手动登记数据集 | 输出摘要、单位、警告、来源及可下载产物。交互展示从本次结果读取，表格或曲线已足够时可省略展示程序 |
+
+### 从报告生产到报告消费
+
+1. 定义生产报告的用途、固定相对路径和格式版本。记录决定下游能否解释数据的量，例如能量零点、单位、原子或 WF 编号起点、自旋通道与基底。报告随本次 result.artifacts 发出。
+2. 在消费扩展声明报告角色。可选单报告沿用 ui:projectArtifact，需要同时固定多份必需报告时使用 ui:projectArtifacts。每个角色指定生产者、文件与匹配范围；数据从 request.options 中该角色的冻结 data URL 读取。原始计算大文件由 request.inputs 提供。
+3. 多来源计算按 inputs 项的 source_id 与 sources[].id 配对。端点差等有方向的操作使用 sources 的显式顺序。某一来源的可选文件缺省时，其他来源的文件仍归原主。
+4. check 在完整输入或协议支持的有界样本上核对适用性。对声称支持的 VASP 输出分别提供实际格式的正例和反例；检查 k 点、能带、通道数、单位等可解释量。截断样本不足以判断时留到完整 check 验证。
+5. 验收应实际调用 doctor、check、run。跨扩展示例应覆盖两种入口相同的运行请求、历史版本重开、预检后文件变化、启动后原报告移走、错误的模型或单位。按改动选择相关用例；纯几何包只需验证其真实输入与产物。
+6. 检查程序结束状态、数值验证和物理证据的表述。分组标签的变化只影响分组解释，原始交换参数、冻结报告与以前的展示仍可追溯。
+
+在 extensions 分支内，从 tests/fixtures/report-templates/structure-statistics 开始可运行最小包，再用 tests/fixtures/report-templates/compare-volumes 学习把两次计算的统计报告作为独立输入角色。运行 python -m unittest discover -s tests -p test_report_templates.py 可在临时目录完成交接示例。实际扩展选用哪些输入、结果和反例见该分支 docs/extensions-b/ANALYSIS_CARD_PACKAGES.md。
+
+工作台扩展的统一交付检查在 extensions 分支运行 `python scripts/package-extensions.py --check` 和 `python -m unittest discover -s tests -p test_workbench_contract.py`。面向开发的交接样例集中在 tests/fixtures，不进入工作台分发目录。

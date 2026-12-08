@@ -10,7 +10,7 @@
 
 ## 独立扩展最小适配
 
-从 `extension-templates/structure-statistics` 复制独立包，并使用随宿主更新的 `protocol/manifest.schema.json` 和 `protocol/request.schema.json`。旧副本中的 `maxItems:8` 也要更新；仅修改扩展的清单上限不足以通过旧请求 schema。
+从 `tests/fixtures/report-templates/structure-statistics` 复制独立包，并使用随宿主更新的 `protocol/manifest.schema.json` 和 `protocol/request.schema.json`。旧副本中的 `maxItems:8` 也要更新；仅修改扩展的清单上限不足以通过旧请求 schema。
 
 清单相关片段（与包内其他必要字段合并，文件大小和超时由扩展自行设定）：
 

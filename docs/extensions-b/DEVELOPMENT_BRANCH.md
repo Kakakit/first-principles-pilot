@@ -1,6 +1,6 @@
 # 扩展独立开发分支
 
-扩展的唯一开发入口是同仓库的 [extensions 分支](https://github.com/Kakakit/first-principles-pilot/tree/extensions)，[扩展源码](https://github.com/Kakakit/first-principles-pilot/tree/extensions/resources/extensions)、[ZIP 目录](https://github.com/Kakakit/first-principles-pilot/tree/extensions/extensions) 与 [创建模板](https://github.com/Kakakit/first-principles-pilot/tree/extensions/extension-templates/structure-statistics) 均在该分支。主体后端、前端和通用协议继续在 main 开发。
+扩展的唯一开发入口是同仓库的 [extensions 分支](https://github.com/Kakakit/first-principles-pilot/tree/extensions)，[扩展源码](https://github.com/Kakakit/first-principles-pilot/tree/extensions/resources/extensions)、[ZIP 目录](https://github.com/Kakakit/first-principles-pilot/tree/extensions/extensions) 与 [创建模板](https://github.com/Kakakit/first-principles-pilot/tree/extensions/tests/fixtures/report-templates/structure-statistics) 均在该分支。主体后端、前端和通用协议继续在 main 开发。
 
 ## 开发与安装
 
