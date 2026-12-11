@@ -2,7 +2,7 @@
   "schema": "fpilot.extension.v2",
   "id": "local-crystal-field-analysis",
   "name": "轨道占据、能级与劈裂分析",
-  "version": "2.5.6",
+  "version": "2.5.8",
   "description": "VASP导出冻结局域配位与占据参考；Wannier核对结构并继承局域轴，轨道身份保留候选状态。",
   "entrypoint": "scripts/cli.py",
   "contexts": [

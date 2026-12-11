@@ -443,13 +443,13 @@
     {
       "id": "local-crystal-field-analysis",
       "name": "轨道占据、能级与劈裂分析",
-      "version": "2.5.6",
+      "version": "2.5.8",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/local-crystal-field-analysis",
-      "package": "extensions/packages/local-crystal-field-analysis-2.5.6.zip",
-      "sha256": "7822d5aa150794810af8f50a6b4959e805888ff7297b6df4c4f77904eec3749b",
-      "size_bytes": 111011,
+      "package": "extensions/packages/local-crystal-field-analysis-2.5.8.zip",
+      "sha256": "090e152f742d950ee809476276757c1be23ba1d56159291ddea7c27c34460d95",
+      "size_bytes": 111871,
       "files": [
         {
           "path": "ALGORITHM_REVIEW.md",
@@ -465,7 +465,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "fb7e899b65aa3f450f061c25dd122356575e3793d85fbc6403d9a5c60189e605"
+          "sha256": "2dc8c85aca3d00acec7e38a9ee83c9a26c9138fbe4b81b6eda88184d899297aa"
         },
         {
           "path": "fixtures/pdos/DOSCAR",
@@ -585,15 +585,15 @@
         },
         {
           "path": "viewer/main.js",
-          "sha256": "29f9f6f3c612e1f71a23c202e033fd97617ddbc846cd14f33d8dc80e5c8c2ec9"
+          "sha256": "93ab2e7ae1fe009d2ad9c883d32a0274774c902ab80a7a46983f471c215f089e"
         },
         {
           "path": "viewer/math.mjs",
-          "sha256": "c6fdbd2c982a70dd5e0ce3c5e56523022d78590d5c95a2271144c1f90efa35a8"
+          "sha256": "353d9c5c51bcad2ef3cf32647ab59a8f45fbcdd956047864da5c81b6a023b2dc"
         },
         {
           "path": "viewer/occupation-main.js",
-          "sha256": "6753127c7cb3288b86a320f0b4f848ab4d3120d93a543ef40c0361ad73d5a53c"
+          "sha256": "bf2e21ea7ffcd246876ad915c4a79e595c250ece83c1ffa31edf50c8e4917202"
         },
         {
           "path": "viewer/occupation-model.mjs",
@@ -605,7 +605,7 @@
         },
         {
           "path": "viewer/shell.html",
-          "sha256": "73308232e202006cd0430338c7d8006ee0f3ec01f0f246c45e1de58dccadfec2"
+          "sha256": "7310c9e05ed6c97cdce809fab8c128b832d9ea91f75333a0e4381c5d822803fe"
         }
       ]
     },

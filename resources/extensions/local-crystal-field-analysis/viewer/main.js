@@ -54,6 +54,14 @@ async function load(){
      ? '给 TB2J 的轨道成分文件目前只支持共线上、下自旋结果。'
      : '此结果缺少可下载的轨道成分文件。请选择同一对上、下自旋 Wannier 结果，加入 .amn 和 _u.mat。有解缠结时还需 _u_dis.mat 和 .eig。';
  }if(model.wf_identity&&data.wf_spin_alignment?.status==='BASIS_ALIGNMENT_NOT_ESTABLISHED')$('wf-note').textContent+='；上下自旋参考复重叠尚未对齐，不可仅按轨道序号确认共同基底。';
+ if(data.mode!=='pdos'){
+   const rows=shellIdentityRows(selection,model.wf_identity);
+   $('shell-identity').innerHTML=table(['初始投影','原始 WF 编号','原始 Hₘₘ / eV','最终参考归属','参考成分及坐标轴','子空间覆盖 / 原子归属占比'],rows.map(r=>[
+     r.initial,r.wf,num(r.onsite),r.owner?r.owner+' · '+r.label:'缺少经核对的 WF 身份',
+     r.components.map(c=>c.label+' '+pct(c.relative_weight)+'（'+(c.frame||'未记录坐标轴')+'）').join('；')||'—',
+     r.owner?pct(r.coverage)+' / '+pct(r.ownerFraction):'—'
+   ]));
+ }
  if(identityValid){const id=model.wf_identity;$('wf-table').innerHTML=table(['WF（1起）','参考归属','成分说明','参考子空间覆盖（非d纯度）','胞内占比','原子内主要分量占比','d参考分量'],id.orbitals.filter(r=>r.atom===state.atom).map(r=>[r.wf,r.element+r.atom,(['CROSS_CELL_MIXED','LOW_HOME_OVERLAP'].includes(r.status)?'胞内参考占比较低 WF':r.label),pct(r.coverage),pct(r.home_fraction),pct(r.dominant_fraction),r.components.filter(c=>c.l===2).map(c=>c.label+' '+pct(c.relative_weight)).join('；')]))+'<p>'+esc((id.notes||[]).join(' '))+'</p>';}else $('wf-table').textContent='';
  $('identity').textContent=(model.source.name||model.seed||'计算来源')+' · '+atom.element+atom.atom+' · '+(data.mode==='pdos'?'VASP 全局轨道坐标':'Wannier 子壳局域分析')+(data.mode==='hamiltonian'&&!selection.complete_shell?' · 当前模型仅含部分壳层，不补造缺失轨道':'');
  $('warnings').innerHTML=(model.warnings||[]).map(w=>'<p>'+esc(w)+'</p>').join('');
@@ -145,7 +153,9 @@ function drawDos(centroids,shellCentroid){
  const fermi=inRange(0)?marker(0,'#243b53','费米能级 E_F = 0 eV','8 4'):'';
  const lines=centroids.map((v,i)=>inRange(v)?marker(v,colors[i%colors.length],selection.labels[i]+' 重心 '+num(v*factor)+' '+state.unit,'3 4'):'').join('');
  $('dos').innerHTML=`<rect width="900" height="300" fill="white"/><rect x="${px(state.lower)}" y="30" width="${px(state.upper)-px(state.lower)}" height="215" fill="#dceafa"/><line x1="65" x2="855" y1="245" y2="245" stroke="#567"/>${fermi}${paths}${lines}<text x="65" y="275">${num(x[0])}</text><text x="790" y="275">${num(x.at(-1))} eV</text><text x="65" y="20">PDOS / states·eV⁻¹ · 能量 E − E_F</text><text x="5" y="45">${num(ymax)}</text><text x="5" y="245">${num(ymin)}</text>`;
- $('legend').innerHTML=(fermi?'<span>E_F = 0 eV</span>':'')+selection.labels.map((label,i)=>`<span style="color:${colors[i%colors.length]}">${esc(label)} · 重心 ${centroids[i]==null?'未提供':num(centroids[i]*factor)+' '+state.unit}</span>`).join('');
+ const site=model.atoms.find(a=>a.atom===state.atom);
+ const scope=esc(site.element+' · 结构第 '+site.atom+' 号原子 · VASP 全局轴');
+ $('legend').innerHTML='<strong>'+scope+'</strong>'+(fermi?'<span>E_F = 0 eV</span>':'')+selection.labels.map((label,i)=>`<span style="color:${colors[i%colors.length]}">${esc(label)} · 重心 ${centroids[i]==null?'未提供':num(centroids[i]*factor)+' '+state.unit}</span>`).join('');
  $('shell-centroid').textContent=`${'spd'[selection.l]} 整壳重心（相对 E_F） ${shellCentroid==null?'未提供':num(shellCentroid*factor)+' '+state.unit}`;
 }
 function drawGroups(){if(!current)return;const gs=state.groups[groupKey()]||[],f=state.unit==='meV'?1000:1,means=gs.map(g=>groupMean(current.values_ev,g.indices));$('groups').innerHTML=gs.map((g,i)=>`<p>${esc(g.name)}：${g.indices.map(j=>esc(current.labels[j])).join('、')}；重心 ${num(means[i]==null||current.display_offset_ev===null?null:(means[i]-current.display_offset_ev)*f)} ${state.unit}（图中参考） <button data-remove="${i}">移除</button></p>`).join('')+(gs.length>=2?'<p>'+gs.slice(1).map((g,i)=>esc(g.name)+' − '+esc(gs[0].name)+' = '+num(means[i+1]!=null&&means[0]!=null?(means[i+1]-means[0])*f:null)+' '+state.unit).join('；')+'</p>':'');$('groups').querySelectorAll('button').forEach(b=>b.onclick=()=>{gs.splice(Number(b.dataset.remove),1);drawGroups();});}

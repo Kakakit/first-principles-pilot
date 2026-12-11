@@ -23,3 +23,19 @@ export function relativeLevels(values, reference, fermiEv = null) {
  const offset = levelOffset(values, reference, fermiEv);
  return values.map(value => Number.isFinite(value) && Number.isFinite(offset) ? value - offset : null);
 }
+
+// The shell orders its raw matrix by WF number; the identity report independently
+// assigns reference character and can assign that WF to a different atom.
+export function shellIdentityRows(shell, identity) {
+ const verified = identity && (!identity.binding?.udis_sha256 ||
+     identity.window_validation?.status === 'MATCHED_HR_DIAGONAL');
+ const byWF = new Map((verified ? identity.orbitals : []).map(row => [row.wf, row]));
+ return (shell.wf_indices || []).map((wf,index) => {
+   const row = byWF.get(wf);
+   return {wf, initial:shell.orbital_labels?.[index], onsite:shell.raw?.matrix?.real?.[index]?.[index],
+     owner:row ? row.element+row.atom : undefined, label:row?.label, status:row?.status,
+     coverage:row?.coverage, ownerFraction:row?.owner_fraction,
+     components:(row?.components || []).filter(c=>Number.isFinite(c.relative_weight)&&c.relative_weight>0)
+       .slice().sort((a,b)=>b.relative_weight-a.relative_weight)};
+ });
+}
