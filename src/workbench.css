@@ -161,3 +161,10 @@
 .green-workbench .flow-surface .step-card.analysis-chip{display:flex;align-items:center;gap:8px;width:210px;min-height:38px;padding:6px 12px;background:var(--color-surface);color:var(--color-muted-text);border:1px solid var(--ui-divider);border-radius:7px;box-shadow:none}
 .green-workbench .flow-surface .analysis-chip>strong{display:block;min-height:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-secondary);color:var(--color-text);font-weight:500;flex:1}
 .green-workbench .flow-surface .analysis-chip.is-selected{outline:2px solid var(--color-accent)}
+
+.analysis-comparison{min-width:0}
+.analysis-comparison-panes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min(320px,90%),1fr);overflow-x:auto;gap:12px;margin-top:12px;align-items:start}
+.analysis-comparison-pane{min-width:0;max-height:78vh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--ui-divider);border-radius:8px;padding:10px}
+.analysis-comparison-pane>header{position:sticky;top:-10px;z-index:1;background:var(--color-surface);padding:6px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.analysis-comparison-pane>header small{flex-basis:100%;color:var(--color-muted-text)}
+.analysis-comparison-pane iframe{width:100%;max-width:100%}

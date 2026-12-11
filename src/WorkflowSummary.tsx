@@ -32,7 +32,7 @@ export function projectTaskCounts(rows:{state:string}[]){return [
  ['已结束',rows.filter(r=>r.state==='COMPLETED').length],['失败',rows.filter(r=>r.state==='FAILED').length],['待核查',rows.filter(r=>r.state==='UNKNOWN').length],
 ] as [string,number][];}
 export function WorkflowTaskStrip({rows,loading}:{rows:ResultAttempt[];loading:boolean}){return <div className="workflow-task-strip" aria-label="项目任务数量"><span>运行记录</span>{projectTaskCounts(rows).map(([label,count])=><span key={label}>{label}<b>{loading?'—':count}</b></span>)}</div>;}
-function NodeTitle({label,readOnly,onRename}:{label:string;readOnly:boolean;onRename:(value:string,remember:boolean)=>void}){
+export function NodeTitle({label,readOnly,onRename}:{label:string;readOnly:boolean;onRename:(value:string,remember:boolean)=>void}){
  const [draft,setDraft]=useState<string|null>(null);
  const firstChange=useRef(true),composing=useRef(false);
  const accept=(text:string)=>{

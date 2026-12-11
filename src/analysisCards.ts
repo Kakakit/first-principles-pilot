@@ -3,6 +3,7 @@ import {createContext} from 'react';
 import type {Analysis,ExtensionManifest} from './extensionModel';
 import type {ArtifactRule} from './extensionProjectArtifact';
 
+export const AnalysisTitles=createContext<Record<string,string>>({});
 export const NewAnalysisContext=createContext<((nodeId:string,attemptId:string,extension:ExtensionManifest)=>void)|undefined>(undefined);
 export const PinAnalysisContext=createContext<((record:Analysis)=>void)|undefined>(undefined);
 

@@ -669,8 +669,15 @@ def series(key: str, selected: list[dict], emin: float = -4, emax: float = 4) ->
     if not all(math.isfinite(x) for x in (emin, emax)) or emin >= emax: raise ValueError('能量范围无效')
     if meta.get('remote_parts'):
         from . import compact_plots
-        return compact_plots.selected_series(meta, selected, emin, emax, CACHE_ROOT/key)
-    return _series_data(meta, CACHE_ROOT/key, selected, emin, emax)
+        result = compact_plots.selected_series(meta, selected, emin, emax, CACHE_ROOT/key)
+    else:
+        result = _series_data(meta, CACHE_ROOT/key, selected, emin, emax)
+    if result.get('dos') and meta.get('dos_attempt_id'):
+        poscar = CACHE_ROOT / key / meta['dos_attempt_id'] / 'POSCAR'
+        if poscar.is_file():
+            species = _species(poscar)
+            result['dos']['element_counts'] = {symbol: species.count(symbol) for symbol in set(species)}
+    return result
 
 
 def _series_data(meta, directory, selected, emin, emax):

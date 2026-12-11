@@ -75,6 +75,23 @@ def history(project_id=None,attempt_id=None,include_recycled=False):
     return sorted(rows,key=lambda r:r['created_at'],reverse=True)
 
 
+def comparison_choices(project_id):
+    """Only return descriptive metadata. Full results are fetched on selection."""
+    from .history_index import paths
+    choices=[]
+    for path in paths(ROOT,'analyses-v2',project_id=project_id):
+        try:
+            row=json.loads(path.read_text())
+            if row.get('project_id')!=project_id or row.get('state')!='COMPLETED' or inactive('analyses',row['id'],row):
+                continue
+            choices.append(dict(id=row['id'],name=row['manifest']['name'],created=row['created_at'],
+                                sources=[s.get('name') for s in row.get('sources',[])],
+                                summary=(row.get('result') or {}).get('summary','')[:180]))
+        except (OSError,ValueError,KeyError):
+            continue
+    return choices
+
+
 def card_records(project_id, ids):
     keys = set(ids.split(','))
     if not project_id or len(keys) > 502:

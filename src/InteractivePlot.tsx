@@ -21,7 +21,7 @@ type Candidate={id:string;node_id?:string;execution_scope?:string;stage:'bands'|
 type CacheMeta={id:string;remote_parts?:Record<string,unknown>;band_attempt_id?:string;dos_attempt_id?:string;band?:{elements:string[];orbitals:string[];spins:number;energy_reference:BandReference};dos?:{elements:string[];orbitals:string[];spins:number;energy_reference:BandReference;projection_note?:string};sources:Array<{name:string;size_bytes:number;local_path:string}>;compatible?:boolean;compatibility_note?:string};
 type Job={id:string;state:string;downloaded_bytes:number;total_bytes:number;available_bytes?:number;current_file?:string;error?:string;metadata?:CacheMeta};
 type Trace={element:string;orbital:string;weights?:number[][][];values?:number[][]};
-type PlotData={band?:{spins:number;x:number[];breaks:number[];ticks:Array<{x:number;label:string}>;energies:number[][][];traces:Trace[];reference:BandReference};dos?:{spins:number;energy:number[];total:number[][];traces:Trace[];reference:BandReference};compatible:boolean;compatibility_note:string};
+type PlotData={band?:{spins:number;x:number[];breaks:number[];ticks:Array<{x:number;label:string}>;energies:number[][][];traces:Trace[];reference:BandReference};dos?:{element_counts?:Record<string,number>;spins:number;energy:number[];total:number[][];traces:Trace[];reference:BandReference};compatible:boolean;compatibility_note:string};
 type PlotDraft={bandId:string;dosId:string;selected:string[]|null;emin:number;emax:number;pointSize:number;title:string};
 
 const api=(url:string,body?:unknown,signal?:AbortSignal)=>requestJson(url,body,undefined,{signal});
@@ -32,15 +32,15 @@ const label=(spin:number)=>spin===0?'Spin up':'Spin down';
 const bytes=(value:number)=>value<1048576?`${(value/1024).toFixed(1)} KiB`:`${(value/1048576).toFixed(1)} MiB`;
 const key=(element:string,orbital:string)=>`${element}|${orbital}`;
 const paddedEnergyMax=(emin:number,emax:number)=>emax+Math.max(Math.abs(emax)*0.25,(emax-emin)*0.05);
-type LegendGroup={element:string;orbitals:string[]};
+type LegendGroup={element:string;caption:string;orbitals:string[]};
 function legendLayout(context:CanvasRenderingContext2D,groups:LegendGroup[],width:number,spinNote:boolean,componentColor:(element:string,orbital:string)=>string){
   context.font='26px sans-serif';
   const entries:Array<{x:number;y:number;name:string;swatch?:string}>=[];
   let y=38;
   for(const group of groups){
     let x=32;
-    entries.push({x,y,name:group.element});
-    x+=context.measureText(group.element).width+28;
+    entries.push({x,y,name:group.caption});
+    x+=context.measureText(group.caption).width+28;
     for(const orbital of group.orbitals){
       const name=orbital==='p'?'p-all':orbital==='d'?'d-all':orbital;
       const itemWidth=context.measureText(name).width+52;
@@ -240,7 +240,12 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
     return elements.map(element=>({element,orbitals:[...new Set([...(meta?.band?.orbitals||[]),...(meta?.dos?.orbitals||[])])]}));
   },[meta]);
   const componentColor=useMemo(()=>projectionColors(available.map(item=>item.element)),[available]);
-  const legendGroups=useMemo(()=>available.map(({element})=>({element,orbitals:shownSelection.filter(item=>item.startsWith(`${element}|`)).map(item=>item.split('|')[1])})).filter(group=>group.orbitals.length),[available,shownSelection]);
+  const legendGroups=useMemo(()=>available.map(({element})=>{
+    const count=data?.dos?.element_counts?.[element];
+    const hasDos=data?.dos?.traces.some(trace=>trace.element===element);
+    const caption=hasDos ? `${element}（DOS：${count ? count+' 个原子求和' : '同元素原子求和'}）` : element;
+    return {element,caption,orbitals:shownSelection.filter(item=>item.startsWith(`${element}|`)).map(item=>item.split('|')[1])};
+  }).filter(group=>group.orbitals.length),[available,shownSelection,data]);
   useEffect(()=>{
     if(job?.state!=='READY'||!meta)return;
     if(!quickDos&&draft.selected===null){const defaults=[key('Fe','d'),key('Cr','d'),key('O','p')].filter(value=>{const [element,group]=value.split('|');return available.some(item=>item.element===element&&(item.orbitals.includes(group)||groups[group]?.some(name=>item.orbitals.includes(name))))});updateDraft({selected:defaults});}
@@ -349,7 +354,7 @@ function InteractivePlot({project,initialBandId='',initialDosId='',compact=false
     </details>}
     {!data&&(preparing||running)&&<div className="plot-space-reserve" aria-hidden="true" style={{minHeight:bandId?(compact?300:390):(compact?320:460)}}/>}
     {!quickDos&&chartPanels}
-    {data&&<div className="plot-color-legend" aria-label="元素与轨道颜色图例">{legendGroups.map(group=><div className="plot-legend-group" key={group.element}><strong>{group.element}</strong>{group.orbitals.map(orbital=><span key={orbital}><i className="plot-legend-dot" style={{backgroundColor:componentColor(group.element,orbital)}}/>{orbital==='p'?'p-all':orbital==='d'?'d-all':orbital}</span>)}</div>)}{(data.band?.spins===2||data.dos?.spins===2)&&<small>自旋：实线／圆点为 up，虚线／三角为 down；颜色由元素和轨道决定。</small>}</div>}
+    {data&&<div className="plot-color-legend" aria-label="元素与轨道颜色图例">{legendGroups.map(group=><div className="plot-legend-group" key={group.element}><strong>{group.caption}</strong>{group.orbitals.map(orbital=><span key={orbital}><i className="plot-legend-dot" style={{backgroundColor:componentColor(group.element,orbital)}}/>{orbital==='p'?'p-all':orbital==='d'?'d-all':orbital}</span>)}</div>)}{(data.band?.spins===2||data.dos?.spins===2)&&<small>自旋：实线／圆点为 up，虚线／三角为 down；颜色由元素和轨道决定。</small>}</div>}
     {data&&<><label className="field">图片标题<input value={title} onChange={e=>updateDraft({title:e.target.value})} placeholder="例如 CrFeO 投影能带与 DOS"/></label><button className="button primary" disabled={saving||!currentPlot} onClick={()=>void save()}>{saving?'正在保存…':!currentPlot?(error?'曲线尚未更新':'正在更新曲线…'):'保存当前图与曲线数据'}</button></>}
     {message&&<p role="status">{message}</p>}{!quickDos&&error&&<p role="alert" className="structure-error">{error}</p>}
   </section>;

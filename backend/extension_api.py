@@ -82,6 +82,10 @@ def history(project_id:str=None,attempt_id:str=None,ids:str=None):
         return {'analyses':call(runs.card_records,project_id,ids)}
     return {'analyses':call(runs.history,project_id,attempt_id)}
 
+@router.get('/comparison-choices')
+def comparison_choices(project_id:str):
+    return {'choices':call(runs.comparison_choices,project_id)}
+
 @router.get('/card-states')
 def card_states(project_id:str,ids:str):
     return {'states':{r['id']:r['state'] for r in call(runs.card_records,project_id,ids)}}

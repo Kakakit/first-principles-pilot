@@ -1,3 +1,4 @@
+import {NodeTitle} from './WorkflowSummary';
 import AnalysisStep from './AnalysisStep';
 import {useEffect,useState} from 'react';
 import type {AnalysisBinding,Project,Step} from './model';
@@ -10,9 +11,9 @@ import {sourceCaption,type SourceCandidate} from './extensionSourceSelection';
 import {requestJson,errorMessage} from './apiClient';
 
 type Page='config'|'run'|'results';
-type Props={page:Page;viewedId?:string;go:(page:Page,id?:string)=>void;project:Project;node:Step;editable:boolean;update:(binding:AnalysisBinding,extension?:string)=>void;
+type Props={rename:(name:string,remember:boolean)=>void;page:Page;viewedId?:string;go:(page:Page,id?:string)=>void;project:Project;node:Step;editable:boolean;update:(binding:AnalysisBinding,extension?:string)=>void;
   next:(record:Analysis,extension:ExtensionManifest,rule:ArtifactRule)=>void};
-export default function AnalysisCardWorkspace({project,node,editable,update,next,page,go,viewedId}:Props){
+export default function AnalysisCardWorkspace({project,node,editable,update,next,page,go,viewedId,rename}:Props){
   const binding=node.data.analysisBinding||{};
   const [sources,setSources]=useState<SourceCandidate[]>([]),[records,setRecords]=useState<Analysis[]>([]);
   const [packages,setPackages]=useState<ExtensionManifest[]>([]),[error,setError]=useState(''),[loaded,setLoaded]=useState(false);
@@ -66,7 +67,7 @@ export default function AnalysisCardWorkspace({project,node,editable,update,next
     return ()=>controller.abort();
   },[reuseQuery,revision]);
   return <section className="node-results" data-navigation-scroll><article className="input-submit-card">
-    <div className="handoff-heading"><h2>{node.data.label}</h2><button className="button" onClick={()=>reload(v=>v+1)}>刷新记录</button></div>
+    <div className="handoff-heading"><NodeTitle label={node.data.label} readOnly={!editable} onRename={rename}/><button className="button" onClick={()=>reload(v=>v+1)}>刷新记录</button></div>
     {error&&<p role="alert">{error}</p>}
     {loaded&&<>
       {page!=='results'&&report&&<p role="status">{validReport?'上游报告':'上游报告不可用或连线已移除'} · {reportRecord?.manifest.name} · {report.path} {reportRecord&&new Date(reportRecord.created_at).toLocaleString()}</p>}
