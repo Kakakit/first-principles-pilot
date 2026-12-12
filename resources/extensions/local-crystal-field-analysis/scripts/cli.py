@@ -37,6 +37,12 @@ def collect(request,parse=True):
         if mode=='vasp':
             dos=selected(request,'doscar',source,False);structure=selected(request,'structure',source);outcar=selected(request,'outcar',source)
             choice=request['options'].get('vasp_quantity','auto')
+            if choice=='local_pdos':
+                from locproj_model import analyze as local_pdos
+                roles=[selected(request,role,source) for role in ('locproj','dos-eigenvalues','dos-mesh','doscar')]
+                models=local_pdos(*roles,structure,outcar,request['options'],source,check=not parse)
+                outputs.extend(models if parse else [{'mode':'pdos'}])
+                continue
             if choice not in ('auto','occupation','pdos'):raise InputNotApplicable('VASP分析内容选项无效')
             has_matrix=False
             if choice=='auto' and (source.get('stage')=='scf' or dos is None):

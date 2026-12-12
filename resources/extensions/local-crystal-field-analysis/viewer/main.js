@@ -48,7 +48,7 @@ async function load(){
  const localPdos = data.mode === 'pdos' && model.local_reference;
  $('reference-status').textContent=data.mode==='pdos'?(localPdos
    ? '占据报告来源 · '+(model.local_reference.source?.name||'冻结来源')+'。PDOS 按 VASP 全局坐标显示。'
-   : ''):model.local_reference?'已继承VASP参考：'+(model.local_reference.source?.name||'冻结来源')+'；结构与局域轴匹配；最终WF成分见下方，未自动通过科学验证。':'未导入VASP参考；局域轴由本次结构独立拟合，最终WF身份仍需核验。';
+   : model.pdos_frame?'LOCPROJ · '+model.pdos_frame+' · 高斯展宽 σ = 0.08 eV':''):model.local_reference?'已继承VASP参考：'+(model.local_reference.source?.name||'冻结来源')+'；结构与局域轴匹配；最终WF成分见下方，未自动通过科学验证。':'未导入VASP参考；局域轴由本次结构独立拟合，最终WF身份仍需核验。';
  const identityValid=!!model.wf_identity&&(!model.wf_identity.binding?.udis_sha256||model.wf_identity.window_validation?.status==='MATCHED_HR_DIAGONAL');$('wf-panel').hidden=data.mode==='pdos';$('wf-note').textContent=model.wf_identity_note||'此结果没有可下载的 TB2J 轨道成分文件。请在能级分析中选择同一对上、下自旋 Wannier 结果，并选入 .amn 和 _u.mat；有解缠结时还需 _u_dis.mat 和 .eig。';$('wf-download').disabled=!identityValid||!data.wf_identity_file;if (!identityValid || !data.wf_identity_file) {
    $('wf-note').textContent = model.spinors
      ? '给 TB2J 的轨道成分文件目前只支持共线上、下自旋结果。'
@@ -63,9 +63,9 @@ async function load(){
    ]));
  }
  if(identityValid){const id=model.wf_identity;$('wf-table').innerHTML=table(['WF（1起）','参考归属','成分说明','参考子空间覆盖（非d纯度）','胞内占比','原子内主要分量占比','d参考分量'],id.orbitals.filter(r=>r.atom===state.atom).map(r=>[r.wf,r.element+r.atom,(['CROSS_CELL_MIXED','LOW_HOME_OVERLAP'].includes(r.status)?'胞内参考占比较低 WF':r.label),pct(r.coverage),pct(r.home_fraction),pct(r.dominant_fraction),r.components.filter(c=>c.l===2).map(c=>c.label+' '+pct(c.relative_weight)).join('；')]))+'<p>'+esc((id.notes||[]).join(' '))+'</p>';}else $('wf-table').textContent='';
- $('identity').textContent=(model.source.name||model.seed||'计算来源')+' · '+atom.element+atom.atom+' · '+(data.mode==='pdos'?'VASP 全局轨道坐标':'Wannier 子壳局域分析')+(data.mode==='hamiltonian'&&!selection.complete_shell?' · 当前模型仅含部分壳层，不补造缺失轨道':'');
+ $('identity').textContent=(model.source.name||model.seed||'计算来源')+' · '+atom.element+atom.atom+' · '+(data.mode==='pdos'?(model.pdos_frame||'VASP 全局轨道坐标'):'Wannier 子壳局域分析')+(data.mode==='hamiltonian'&&!selection.complete_shell?' · 当前模型仅含部分壳层，不补造缺失轨道':'');
  $('warnings').innerHTML=(model.warnings||[]).map(w=>'<p>'+esc(w)+'</p>').join('');
- $('evidence').textContent=JSON.stringify(data.mode==='pdos'?{source:model.source,settings:model.settings,evidence:model.evidence,atom_lines:atom.evidence_lines}:{source:model.source,seed:model.seed,mapping_evidence:model.mapping_evidence,mapping:model.mapping,centres:model.centres,localization:model.localization,whole_atom_block:model.site_blocks?.find(a=>a.atom===state.atom),hr:model.hr_evidence,local_reference:model.local_reference,reference_alignment:selection.reference_alignment},(key,value)=>/hash|sha256|digest/i.test(key)?undefined:value,2);
+ $('evidence').textContent=JSON.stringify(data.mode==='pdos'?{source:model.source,settings:model.settings,evidence:model.evidence,atom_lines:atom.evidence_lines,coordination:atom.geometry}:{source:model.source,seed:model.seed,mapping_evidence:model.mapping_evidence,mapping:model.mapping,centres:model.centres,localization:model.localization,whole_atom_block:model.site_blocks?.find(a=>a.atom===state.atom),hr:model.hr_evidence,local_reference:model.local_reference,reference_alignment:selection.reference_alignment},(key,value)=>/hash|sha256|digest/i.test(key)?undefined:value,2);
  if(ticket===epoch){draw();$('status').textContent='冻结数据已加载；更改区间、单位和分组在页面内计算。';}
 }
 function metrics(){return state.frame==='coordination'&&selection.coordination_candidate?selection.coordination_candidate.metrics:state.frame==='global'&&selection.global_axes_candidate?selection.global_axes_candidate:selection.raw;}
@@ -102,7 +102,7 @@ function draw(){
    $('window-note').textContent=`积分范围 ${num(state.lower)} 至 ${num(state.upper)} eV（相对 E_F）。`+(moments.some(m=>m.negative_values)?' 含负 DOS，按原值积分。':'')+(moments.some(m=>m.centroid_ev==null)?' 有轨道积分权重非正，重心未提供。':'')+(values.some(v=>Number.isFinite(v)&&(v<state.lower||v>state.upper))?' 重心在区间外，检查负谱权重。':'');
    drawDos(values,shellMoment.centroid_ev);
    $('level-title').textContent='PDOS 轨道重心参考';
-   $('weights').textContent='重心按当前能量区间和原始全局轨道谱权重积分。';
+   $('weights').textContent=model.pdos_frame?'重心按当前能量区间和所选投影谱积分。':'重心按当前能量区间和原始全局轨道谱权重积分。';
   }else{
    h=metrics();values=hLevels(h,state.kind);labels=state.kind==='diagonal'?selection.orbital_labels:values.map((_,i)=>'能级 '+(i+1));
    $('level-title').textContent=state.kind==='diagonal'?'轨道平均能量 Hₘₘ':'局域本征能级';
@@ -129,7 +129,7 @@ function draw(){
        ? '已减去相对费米的壳层平均能量 ' + num(offset * factor) + ' ' + state.unit
        : referenceName + '数值未提供';
  $('energy-zero').textContent = referenceText;
- current={mode:data.mode,source:model.source,atom:state.atom,shell:selection.l,labels,values_ev:values,display_ev:relative,moments,unit:state.unit,reference:state.reference,reference_energy_ev:referenceEv,display_offset_ev:offset,fermi_ev:fermiEv,frame:data.mode==='pdos'?'VASP global':state.frame,kind:data.mode==='pdos'?'spectral_centroid':state.kind,range_ev:data.mode==='pdos'?[state.lower,state.upper]:null};
+ current={mode:data.mode,source:model.source,atom:state.atom,shell:selection.l,labels,values_ev:values,display_ev:relative,moments,unit:state.unit,reference:state.reference,reference_energy_ev:referenceEv,display_offset_ev:offset,fermi_ev:fermiEv,frame:data.mode==='pdos'?(model.pdos_frame||'VASP global'):state.frame,kind:data.mode==='pdos'?'spectral_centroid':state.kind,range_ev:data.mode==='pdos'?[state.lower,state.upper]:null};
  if(isPdos)current.shell_moment=shellMoment;
  const order=values.map((_,i)=>i).filter(i=>Number.isFinite(values[i])).sort((a,b)=>values[a]-values[b]);
  $('spectrum').innerHTML=table(['条目',(isPdos?'相对费米能量':'原始能量')+' / '+state.unit,'图中能量 / '+state.unit,'至下一条 / '+state.unit,...(moments?['积分权重 / states']:['主要轨道组成'])],values.map((v,i)=>{
@@ -154,7 +154,7 @@ function drawDos(centroids,shellCentroid){
  const lines=centroids.map((v,i)=>inRange(v)?marker(v,colors[i%colors.length],selection.labels[i]+' 重心 '+num(v*factor)+' '+state.unit,'3 4'):'').join('');
  $('dos').innerHTML=`<rect width="900" height="300" fill="white"/><rect x="${px(state.lower)}" y="30" width="${px(state.upper)-px(state.lower)}" height="215" fill="#dceafa"/><line x1="65" x2="855" y1="245" y2="245" stroke="#567"/>${fermi}${paths}${lines}<text x="65" y="275">${num(x[0])}</text><text x="790" y="275">${num(x.at(-1))} eV</text><text x="65" y="20">PDOS / states·eV⁻¹ · 能量 E − E_F</text><text x="5" y="45">${num(ymax)}</text><text x="5" y="245">${num(ymin)}</text>`;
  const site=model.atoms.find(a=>a.atom===state.atom);
- const scope=esc(site.element+' · 结构第 '+site.atom+' 号原子 · VASP 全局轴');
+ const scope=esc(site.element+' · 结构第 '+site.atom+' 号原子 · '+(model.pdos_frame||'VASP 全局轴'));
  $('legend').innerHTML='<strong>'+scope+'</strong>'+(fermi?'<span>E_F = 0 eV</span>':'')+selection.labels.map((label,i)=>`<span style="color:${colors[i%colors.length]}">${esc(label)} · 重心 ${centroids[i]==null?'未提供':num(centroids[i]*factor)+' '+state.unit}</span>`).join('');
  $('shell-centroid').textContent=`${'spd'[selection.l]} 整壳重心（相对 E_F） ${shellCentroid==null?'未提供':num(shellCentroid*factor)+' '+state.unit}`;
 }
@@ -166,7 +166,7 @@ async function boot(){
  const saved=(await rpc('read-state')).value;if(saved?.identity===data.identity&&Number.isInteger(saved.model)&&saved.model>=0&&saved.model<data.models.length){state={...state,...saved};if(!['eigen','diagonal'].includes(state.kind))state.kind='eigen';if(!['raw','centroid','fermi'].includes(state.reference))state.reference='centroid';if(!['eV','meV'].includes(state.unit))state.unit='eV';if(!state.groups||Array.isArray(state.groups)||typeof state.groups!=='object')state.groups={};}
  for(const mode of ['pdos','hamiltonian']){$(mode+'-tab').disabled=mode!==data.mode;$(mode+'-tab').setAttribute('aria-selected',String(mode===data.mode));$(mode+'-tab').title=mode===data.mode?'当前分析模式':'请在对应 DOS/SCF 或 Wannier90 结果任务中创建此模式的分析';}
  $('mode-note').textContent=data.mode==='pdos'?'DOS 完成即可查看，不需要 Wannier90 或 hr.dat。图中是所选区间的轨道谱重心，不是局域本征能级。':'从已有 hr.dat 提取局域壳层矩阵。默认展示本征能级和混合组成，不强制 t₂g/e_g 分组。';
- choices('model',data.models.map((m,i)=>[String(i),m.source.name||m.seed||'来源 '+(i+1)]),state.model);await load();
+ choices('model',data.models.map((m,i)=>[String(i),(m.source.name||m.seed||'来源 '+(i+1))+(m.pdos_frame?' · '+m.pdos_frame:'')]),state.model);await load();
  for(const id of ['model','atom','shell','spin'])$(id).onchange=()=>{state[id]=['model','atom','spin'].includes(id)?Number($(id).value):$(id).value;if(id==='model'){state.atom=null;state.shell='2';}if(id==='atom')state.shell='2';load().catch(fail);};
  for(const id of ['frame','kind','unit','reference'])$(id).onchange=()=>{state[id]=$(id).value;draw();};
  for(const id of ['lower','upper','lower-slider','upper-slider'])$(id).oninput=()=>{const key=id.startsWith('lower')?'lower':'upper';state[key]=$(id).value.trim()===''?NaN:Number($(id).value);$(key).value=Number.isFinite(state[key])?state[key]:'';$(key+'-slider').value=state[key];draw();};

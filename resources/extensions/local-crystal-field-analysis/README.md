@@ -1,3 +1,9 @@
+## 2.6.0 局域轴 d-PDOS
+
+在 DOS 结果选「局域轴 d-PDOS（LOCPROJ，双自旋）」，填写多面体（例如 CrS6、FeS4），或选用同结构的占据参考。需要同一份静态共线 ISPIN=2、ISYM=-1 均匀网格计算的 POSCAR、KPOINTS、OUTCAR、DOSCAR、EIGENVAL、LOCPROJ。在 INCAR 对所需原子选择完整 d 壳，例如结构第 1–6 号原子使用 `LOCPROJ = 1 2 3 4 5 6 : d : Pr`。
+
+结果的来源菜单可切换同一径向投影的局域轴与全局轴。每个自旋、k 点、能带分别旋转五个复振幅，取模平方并按 k 点权重生成谱。能量相对 DOSCAR 费米能，网格步长 0.01 eV，高斯标准差 0.08 eV。位点证据保存配体、周期镜像和轴矩阵，矩阵列依次表示局域 x、y、z。坐标约定决定轨道名称，等价配位可允许换轴。当前验证范围为 VASP 6 的共线双自旋 PAW Pr 投影。
+
 ## 2.5.5 局域混合轨道占比
 
 PDOS 图旁的混合项列出局域 d 轨道的重叠权重，按占比降序显示到一位小数。图下及 CSV、JSON 同时提供当前自旋和积分区间的整壳重心。它等于对该壳层所有原始投影谱求和后积分所得的重心。
@@ -175,3 +181,7 @@ Wannier 来源按类型自动选择中心原子的完整 d 壳，按实际配体
 独立检查：`python -m unittest discover -s resources/extensions/local-crystal-field-analysis/tests -p 'test_*core.py'`；`node --test tests/orbitalLevels.test.ts`。打包：`python scripts/package-extensions.py --extension local-crystal-field-analysis`。不导入宿主 backend、不自行 SSH、不提交研究任务。
 
 以下保留 2.0 的算法边界与历史说明；新使用方式以上文为准。
+
+### 服务器不支持大文件只读链接时
+
+在本次 DOS 目录完成计算后，使用有 NumPy 和 SciPy 的已有 Python 环境运行扩展的 `scripts/compact_locproj.py <DOS目录>`。也可将这条命令放在提交脚本确认 VASP 正常结束之后。生成的 `locproj-d-spectral.npz` 保存每个位点、每个自旋的 15 个独立实对称谱矩阵分量，适用于实 d 轨道坐标旋转。文件仍可重新选轴。扩展优先读取这个文件，并核对 POSCAR、KPOINTS、DOSCAR、EIGENVAL 和 OUTCAR 的来源。已有同名矩阵会保留。
