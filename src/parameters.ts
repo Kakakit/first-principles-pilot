@@ -1,3 +1,4 @@
+import {readProjections} from './locproj';
 import {calculationKind} from './scanNodes';
 import type {Project,Step} from './model';
 import type {StructureDocument} from './structure';
@@ -6,7 +7,7 @@ export type ParameterValue=string|null;
 export type HubbardRow={l:string;u:string;j:string};
 export type ParameterLayer={values:Record<string,ParameterValue>;preset?:'none'|'basic';moments?:Record<string,ParameterValue>;hubbard?:Record<string,HubbardRow>;confirmed_custom_tags?:string[];manualIncarText?:string;explicitCharge?:boolean;incarMode?:'overlay'|'complete';completeIncarText?:string;completeIncarFilename?:string};
 export type ParameterProject={version:1;shared:ParameterLayer;templates?:{name:string;layer:ParameterLayer}[]};
-export type Definition={tag:string;label:string;unit?:string;type:'number'|'integer'|'enum'|'ediffg'|'vector3';choices?:[string,string][];allow_positive_integer?:boolean;positive?:boolean;min?:number;help:string;url:string;applies_to?:string[]};
+export type Definition={tag:string;label:string;unit?:string;type:'number'|'integer'|'enum'|'ediffg'|'vector3'|'locproj';choices?:[string,string][];allow_positive_integer?:boolean;positive?:boolean;min?:number;help:string;url:string;applies_to?:string[]};
 export const definitions:Definition[]=catalog.definitions as Definition[];
 export const catalogRevision=String(catalog.schema)+' · '+String(catalog.retrieved)+' · 枚举复核 '+catalog.enum_reviewed;
 export const targetVaspVersion=String(catalog.target_vasp_version);
@@ -22,7 +23,7 @@ export function ionicCriterion(mode:string,magnitude:string):string|null {
 }
 export function validateLayer(value:unknown):asserts value is ParameterLayer {
  const p=value as ParameterLayer;const text=(v:unknown)=>v===null||(typeof v==='string'&&v.length<=200);
- if(!p||!p.values||Array.isArray(p.values)||typeof p.values!=='object'||Object.keys(p.values).length>100||!Object.values(p.values).every(text)||p.preset!==undefined&&!['none','basic'].includes(p.preset))throw new Error('参数草稿格式无效。');
+ if(!p||!p.values||Array.isArray(p.values)||typeof p.values!=='object'||Object.keys(p.values).length>100||!Object.entries(p.values).every(([tag,v])=>text(v)||tag==='LOCPROJ'&&typeof v==='string'&&v.length<=8192)||p.preset!==undefined&&!['none','basic'].includes(p.preset))throw new Error('参数草稿格式无效。');
  if(p.manualIncarText!==undefined&&(typeof p.manualIncarText!=='string'||new TextEncoder().encode(p.manualIncarText).length>262144))throw new Error('手动 INCAR 文本须不超过 256 KiB。');
  if(p.incarMode!==undefined&&!['overlay','complete'].includes(p.incarMode))throw new Error('INCAR 输入方式无效。');
  if(p.completeIncarText!==undefined&&(typeof p.completeIncarText!=='string'||new TextEncoder().encode(p.completeIncarText).length>262144||p.completeIncarText.includes('\0')))throw new Error('完整 INCAR 须为不超过 256 KiB 的普通文本。');
@@ -73,6 +74,11 @@ export function checkParameters(project:Project,node:Step):ParameterIssue[] {
   if(e.value===null)continue;const d=definitions.find(d=>d.tag===tag);
   if(!/^[A-Z][A-Z0-9_]*$/.test(tag)||managedTags.has(tag)&&tag!=='XC_FUNCTIONAL'){issues.push({level:'error',message:`${tag} 名称无效或由工作台管理。`});continue;}
   if(!d){if(!singleLineValue(e.value)){issues.push({level:'error',message:`${tag} 须为单行文本；多行内容请放入手动 INCAR。`});continue;}issues.push({level:'warning',message:`${tag} 为原样传递的参数，未自动验证。`});continue;}
+  if(d.type==='locproj'){
+   const match=readProjections(e.value);
+   if(!match)issues.push({level:'warning',message:'LOCPROJ 使用自定义投影定义，请核对最终 INCAR。'});
+   continue;
+  }
   if(!singleLineValue(e.value))issues.push({level:'error',message:`${tag} 须为安全单行文本。`});
   if(d.applies_to&&!d.applies_to.includes(calculationKind(node,project)))issues.push({level:'error',message:`${tag} 不适用于当前节点类型。`});
   if(tag==='EDIFFG'&&e.value!=='0'&&numeric(e.value)&&Number(e.value)===0)issues.push({level:'error',message:'力或能量阈值必须大于 0；若只按 NSW 停止，请显式选择仅步数（EDIFFG=0）。'});

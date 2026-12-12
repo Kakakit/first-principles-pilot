@@ -41,7 +41,8 @@ export default function ConfigurationPage({part,children,files=false}:{part?:str
   return ()=>{observer.disconnect();panel.removeEventListener('scroll',update);};
  },[]);
  useEffect(()=>{
-  const label=part==='files'?'k 点与赝势':part==='source'?'来源与重启':part==='physics'?'电子设置':'';
+  const label=part==='files'?'k 点与赝势':part==='source'?'来源与重启':'';
+  if(part==='physics')body.current?.scrollTo({top:0});
   if(label){const frame=requestAnimationFrame(()=>jump(label,false));return ()=>cancelAnimationFrame(frame);}
  },[part,jump]);
  const nav=useRef<HTMLElement>(null);

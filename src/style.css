@@ -902,3 +902,8 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .activity-popover{position:absolute;z-index:40;right:0;top:100%;width:min(24rem,85vw);max-height:65vh;overflow:auto;padding:1rem;background:var(--color-surface-raised);color:var(--color-text);box-shadow:0 6px 28px #0004;border-radius:12px}
 .activity-popover article{padding:.75rem 0}.activity-popover small{display:block;margin-top:.3rem}.activity-popover p{margin:.35rem 0}
 .canvas-chain-progress{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:.3rem 1rem;background:var(--color-surface);font-size:.85rem}
+
+.locproj-picker{display:grid;gap:6px;justify-items:start}
+.locproj-picker .boolean-parameter,.locproj-sites{display:flex;flex-wrap:wrap;gap:6px}
+.locproj-sites{max-height:12rem;overflow:auto;margin-block:6px}
+.locproj-sites label{display:inline-flex;align-items:center;gap:4px}

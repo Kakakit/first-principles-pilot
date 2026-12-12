@@ -448,6 +448,10 @@ def _generate(project, node_id, context=None, *, live=False):
         except ValueError as exc:
             errors.add('input.constraints', str(exc), 'input.constraints')
     tags = scalar_tags(values)
+    if validation_levels.get('LOCPROJ') == 'typed':
+        sites = parameter_catalog.projection_sites(tags['LOCPROJ'])
+        if any(site > len(geometry['atoms']) for site in sites):
+            errors.add('input.locproj-sites','LOCPROJ 位点编号超出本次 POSCAR，请重新选择投影原子。','parameter.LOCPROJ',subpage='physics')
     if not complete:
         tags.setdefault('ISTART', '0')
         tags.setdefault('ICHARG', expected_icharg)

@@ -2195,7 +2195,9 @@ def workbench_settings_read():
 @app.put('/api/workbench-settings')
 def workbench_settings_save(payload: dict):
     from . import workbench_settings
+    from .storage import ConflictError
     try:return workbench_settings.save(payload)
+    except ConflictError as exc:raise HTTPException(409,str(exc)) from exc
     except (ValueError,KeyError,OSError) as exc:raise HTTPException(422,str(exc)) from exc
 
 

@@ -56,7 +56,7 @@ def _layer(value, path, issues):
     else:
         for tag, raw in values.items():
             tag_path = f"{path}.values.{tag}"
-            if raw is not None and (not isinstance(raw, str) or len(raw) > 200):
+            if raw is not None and (not isinstance(raw, str) or len(raw) > (8192 if tag == "LOCPROJ" else 200)):
                 issues.append(issue(tag_path, "参数值必须是文本或 null", "type"))
             elif raw is not None:
                 try: parameter_catalog.validate_value(tag, raw, tag in confirmations)
@@ -265,7 +265,7 @@ def import_text(text):
 def schema_document():
     text = {"type": "string", "maxLength": 2000}
     layer = {"type": "object", "additionalProperties": False, "required": ["values"], "properties": {
-        "values": {"type": "object", "maxProperties": 100, "additionalProperties": {"type": ["string", "null"], "maxLength": 200}},
+        "values": {"type": "object", "maxProperties": 100, "properties": {"LOCPROJ": {"type": ["string", "null"], "maxLength": 8192}}, "additionalProperties": {"type": ["string", "null"], "maxLength": 200}},
         "confirmed_custom_tags": {"type": "array", "maxItems": 100, "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"}},
         "preset": {"enum": ["none", "basic"]},
         "moments": {"type": "object", "maxProperties": 1500, "additionalProperties": {"type": ["string", "null"], "maxLength": 200}},

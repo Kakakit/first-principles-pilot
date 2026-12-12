@@ -3,7 +3,7 @@ import {taskDestination,type TaskDestination,type TaskNavigation} from './taskNa
 export const projectPages=['flow','structure','config','run','results','properties'] as const;
 export const settingsSections=[
  ['appearance','通用与外观'],['server','服务器与运行脚本'],['data','数据与恢复'],
- ['config','POTCAR 库'],['operations','任务与监控'],['extensions','扩展与环境'],
+ ['config','POTCAR 库'],['parameter-modules','INCAR 参数模块'],['operations','任务与监控'],['extensions','扩展与环境'],
 ] as const;
 export function settingsSection(value?:string){
  if(value==='files')return 'config';

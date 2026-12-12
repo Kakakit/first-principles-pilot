@@ -19,9 +19,32 @@ def public_catalog():
     return {**CATALOG, 'revision': REVISION, 'managed_tags': sorted(MANAGED)}
 
 
+def projection_sites(value):
+    if not isinstance(value, str) or len(value) > 8192:
+        return None
+    text = value.strip()
+    if text.startswith('"') and text.endswith('"'):
+        text = text[1:-1]
+    elif '\n' in text:
+        return None
+    sites = []
+    for line in text.splitlines():
+        match = re.fullmatch(r'\s*([1-9]\d{0,3}(?:[ \t]+[1-9]\d{0,3})*)\s*:\s*(s|p|d|f|py|pz|px|dxy|dyz|dz2|dxz|dx2-y2)\s*:\s*(Pr|Ps|Hy)\s*', line, re.I)
+        if not match:
+            return None
+        sites.extend(map(int, match[1].split()))
+    return sites or None
+
+
 def validate_value(tag, value, confirmed_custom=False):
     if not isinstance(tag, str) or not TAG.fullmatch(tag) or tag in MANAGED | CONTRACT_LOCKED:
         raise ValueError('tag 名称无效或由工作台管理')
+    if tag == 'LOCPROJ':
+        if projection_sites(value) is not None:
+            return 'typed'
+        if isinstance(value, str) and SAFE_VALUE.fullmatch(value):
+            return 'official-passthrough'
+        raise ValueError('请选择 POSCAR 位点；其他局域投影定义可保留在 INCAR 原文中')
     if not isinstance(value, str) or not value.strip() or not SAFE_VALUE.fullmatch(value) or any(c in value for c in '\n\r;!#='):
         raise ValueError('值必须是安全的单行 INCAR 文本')
     definition = DEFINITIONS.get(tag)

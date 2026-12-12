@@ -710,6 +710,13 @@
       "url": "https://vasp.at/wiki/LORBIT"
     },
     {
+      "tag": "LOCPROJ",
+      "label": "局域轨道投影",
+      "type": "locproj",
+      "help": "按元素或 POSCAR 位点选择轨道和径向投影函数。Pr 和 Ps 需要赝势中对应的角动量通道。用于工作台局域轴 d-PDOS 时，请采用静态、共线 ISPIN=2、ISYM=-1 和完整均匀 k 网格。",
+      "url": "https://vasp.at/wiki/LOCPROJ"
+    },
+    {
       "tag": "LSORBIT",
       "label": "自旋轨道耦合",
       "type": "enum",
