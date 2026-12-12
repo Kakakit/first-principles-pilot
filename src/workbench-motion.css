@@ -1,0 +1,97 @@
+/* Interaction states stay legible without movement or a change in geometry. */
+.green-workbench :is(.parameter-detail-trigger,.configuration-parts button,.file-pane-toggle,.vasp-file-preview nav button,.frozen-input-tabs button):hover {
+  color:var(--color-accent);
+}
+.green-workbench .flow-surface .react-flow__node:not(.dragging) .step-card:not(.is-selected):hover {
+  border-color:color-mix(in srgb,var(--color-accent) 55%,var(--ui-divider));
+  box-shadow:0 3px 10px color-mix(in srgb,var(--color-text) 12%,transparent);
+}
+.green-workbench .flow-surface .react-flow__node:focus-visible .step-card {
+  outline:2px solid var(--color-accent);outline-offset:3px;
+}
+.green-workbench :is(.button,.icon-btn,.file-pane-toggle):enabled:active {
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,currentColor 22%,transparent);
+}
+.green-workbench .physical-parameter-table tbody tr:focus-within:not(.parameter-detail) {
+  background:color-mix(in srgb,var(--color-accent) 4%,transparent);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .green-workbench {
+    --motion-control:140ms;
+    --motion-select:150ms;
+    --motion-panel:180ms;
+    --motion-ease:cubic-bezier(.2,.7,.2,1);
+  }
+
+  /* Only page roots enter. Status updates and chart layers keep their existing paint. */
+  .canvas-column > :is(.flow-surface,.project-properties,.structure-workspace,.problem-notebook,.node-results,.settings-workbench,.workflow-project-overview),
+  .workflow-page > :is(.calculation-workspace,.input-workspace,.chain-panel),
+  .configuration-section > .module-layout-editor,
+  .configuration-file-pane:not([hidden]),
+  .physical-parameter-table .parameter-detail {
+    animation:workbench-enter var(--motion-panel) var(--motion-ease);
+  }
+  .workspace-tab-line {
+    transition:transform var(--motion-panel) var(--motion-ease),width var(--motion-panel) var(--motion-ease);
+  }
+  .workflow-inspector {animation:inspector-enter var(--motion-panel) var(--motion-ease)}
+  .green-workbench :is(dialog[open]:not(.action-issues-dialog),.modal-backdrop>.modal,.modal-scrim>.modal) {
+    animation:dialog-enter var(--motion-panel) var(--motion-ease);
+  }
+  .green-workbench dialog[open]:not(.action-issues-dialog)::backdrop {
+    animation:backdrop-enter var(--motion-panel) ease-out;
+  }
+
+  /* Keep React Flow's own transform, port locations and hit areas unchanged. */
+  .green-workbench .flow-surface .step-card {
+    transition-property:background-color,border-color,box-shadow;
+    transition-duration:var(--motion-select);
+    transition-timing-function:var(--motion-ease);
+  }
+  .flow-surface .react-flow__edge-path {
+    transition:stroke var(--motion-select) ease-out,stroke-width var(--motion-select) ease-out;
+  }
+  .green-workbench :is(.button,.text-button,.icon-btn,.project-item,.node-result-button,.canvas-node-more,
+      .file-pane-toggle,.configuration-parts button,.workspace-tabs button,.boolean-parameter button,
+      .vasp-file-preview nav button,.frozen-input-tabs button,.input-preview-divider span,
+      .disclosure-heading,.physical-parameter-table tbody tr,select,textarea,.search,
+      input:not([type]),input:is([type=text],[type=number],[type=search],[type=url],[type=email],[type=password],[type=tel])) {
+    transition-property:color,background-color,border-color,box-shadow;
+    transition-duration:var(--motion-control);
+    transition-timing-function:ease-out;
+  }
+  .green-workbench :is(.button,.icon-btn,.file-pane-toggle):enabled:active {transition-duration:55ms}
+  .green-workbench :is(.restart-picker,.restart-audit)>summary {
+    transition:margin-bottom var(--motion-panel) var(--motion-ease);
+  }
+  .green-workbench :is(.disclosure-action svg,.parameter-chevron) {
+    transition:transform var(--motion-panel) var(--motion-ease);
+  }
+
+  /* Keep native details semantics. Older engines still toggle immediately. */
+  @supports selector(details::details-content) and (interpolate-size:allow-keywords) {
+    .green-workbench details:not(.configuration-presets):is(.restart-picker,.restart-audit,.run-history,
+      .appearance-guide,.result-full-note,.recovery-guide,.workbench-disclosure,:has(>summary.disclosure-heading)) {
+      &::details-content {
+        interpolate-size:allow-keywords;
+        overflow:clip;
+        block-size:0;
+        opacity:0;
+        transition:block-size var(--motion-panel) var(--motion-ease),
+          opacity var(--motion-control) ease-out,content-visibility var(--motion-panel) allow-discrete,
+          overflow 0s allow-discrete;
+      }
+      /* Release clipping at rest so keyboard outlines and popovers remain visible. */
+      &[open]::details-content {
+        block-size:auto;
+        opacity:1;
+        overflow:visible;
+        transition-delay:0s,0s,0s,var(--motion-panel);
+      }
+    }
+  }
+}
+@keyframes workbench-enter {from {opacity:.76} to {opacity:1}}
+@keyframes inspector-enter {from {opacity:.65;translate:7px 0} to {opacity:1;translate:0 0}}
+@keyframes dialog-enter {from {opacity:.55;translate:0 5px} to {opacity:1;translate:0 0}}
+@keyframes backdrop-enter {from {opacity:0} to {opacity:1}}

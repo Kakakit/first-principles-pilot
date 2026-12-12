@@ -184,7 +184,6 @@ def _generate(project, node_id, context=None, *, live=False):
     values, origins = {}, {}
     from . import input_policy
     complete = incar_text.complete(local)
-    parameter_issues = warnings if complete else errors
     inherited = case_inheritance(project, node)
     layers = [("共享设置", shared.get("values", {}), shared.get('manualIncarText',''))]
     if inherited: layers.append(("继承 case · " + inherited["snapshot"]["parameter_summary"], inherited["values"], ''))
@@ -206,8 +205,6 @@ def _generate(project, node_id, context=None, *, live=False):
     except ValueError as exc:
         errors.add('input.incar',str(exc),'parameter.incar',subpage='physics')
         return {'errors':errors,'warnings':[],'dependencies':[],'files':{},'ready':False}
-    if not complete and kind in ('bands', 'dos', 'vasp-wannier') and 'LORBIT' not in values:
-        values['LORBIT'], origins['LORBIT'] = '11', '节点执行合同'
     confirmations = set(shared.get('confirmed_custom_tags', [])) | set(local.get('confirmed_custom_tags', []))
     validation_levels = {}
     for tag, value in values.items():
@@ -222,7 +219,7 @@ def _generate(project, node_id, context=None, *, live=False):
             if definition and definition.get('applies_to') and kind not in definition['applies_to']:
                 raise ValueError('该参数不适用于当前节点类型')
         except ValueError as exc:
-            parameter_issues.append(f"{tag}: {exc}")
+            warnings.append(f"{tag}: {exc}")
     required = ["XC_FUNCTIONAL", "ENCUT", "EDIFF", "ISPIN", "ISMEAR", "NSW", "IBRION", "LDAU"]
     if kind == "relax":
         required += ["ISIF", "EDIFFG"]
@@ -231,16 +228,16 @@ def _generate(project, node_id, context=None, *, live=False):
         required.append("SIGMA")
     for tag in required:
         if not complete and values.get(tag) is None:
-            parameter_issues.append(f"请明确 {tag}")
+            warnings.append(f"请明确 {tag}")
     noncollinear = values.get('LSORBIT') == 'true' or values.get('LNONCOLLINEAR') == 'true'
     if values.get('LSORBIT') == 'true' and values.get('LNONCOLLINEAR') == 'false':
-        parameter_issues.append('LSORBIT=true 会启用非共线框架，不能设置 LNONCOLLINEAR=false')
+        warnings.append('LSORBIT=true 会启用非共线框架，不能设置 LNONCOLLINEAR=false')
     if noncollinear and values.get('ISPIN') != '1':
-        parameter_issues.append('非共线/SOC 请使用 ISPIN=1；VASP 6.5 起 ISPIN=2 与非共线 MAGMOM 组合会报错')
+        warnings.append('非共线/SOC 请使用 ISPIN=1；VASP 6.5 起 ISPIN=2 与非共线 MAGMOM 组合会报错')
     if values.get('SAXIS') is not None and not noncollinear:
-        parameter_issues.append('SAXIS 仅用于非共线/SOC 节点')
+        warnings.append('SAXIS 仅用于非共线/SOC 节点')
     if values.get('NPAR') is not None and values.get('NCORE') is not None:
-        parameter_issues.append('NPAR 与 NCORE 不能同时设置')
+        warnings.append('NPAR 与 NCORE 不能同时设置')
     for tag, level in validation_levels.items():
         if level == 'official-passthrough':
             warnings.append(f'{tag} 按 VASP Wiki 已知 tag 原样传递；目标 VASP 版本与物理适用性未自动验证')
@@ -249,10 +246,10 @@ def _generate(project, node_id, context=None, *, live=False):
     try:
         if kind == "relax":
             if number(values.get("NSW")) <= 0 or values.get("IBRION") not in ("1", "2", "3"):
-                parameter_issues.append("优化需 NSW > 0 和离子优化算法")
+                warnings.append("优化需 NSW > 0 和离子优化算法")
         elif number(values.get("NSW")) != 0 or values.get("IBRION") != "-1":
-            parameter_issues.append("静态、能带和 DOS 需 NSW=0、IBRION=-1")
-    except ValueError: parameter_issues.append('节点类型合同无法读取 NSW；请核对最终 INCAR')
+            warnings.append("静态、能带和 DOS 需 NSW=0、IBRION=-1")
+    except ValueError: warnings.append('节点类型合同无法读取 NSW；请核对最终 INCAR')
     def incomplete_report():
         result = {"errors": errors, "warnings": warnings, "dependencies": [], "files": {}, "ready": False}
         if not live:
@@ -316,43 +313,23 @@ def _generate(project, node_id, context=None, *, live=False):
         for name in source_plan['required_files']:
             dependencies.append({'node_id': source_plan['parent_id'], 'file': name, 'status': 'pending',
                                  'check': '核对实际文件、结构顺序及对应收敛证据；冻结具体 attempt'})
+    if kind in source_contracts.FIXED and 'CHGCAR' not in source_plan['required_files']:
+        warnings.append('未继承 SCF 电荷，常规固定电荷计算需选择 CHGCAR 并设置 ICHARG=11')
     expected_icharg = str(source_plan['initialization']['ICHARG'])
     # Legacy drafts with ICHARG=1 but no source selection remain reviewable;
     # preparation still requires an explicit source. New SourceDraft owns init.
     restart_required = not source_draft and not source_plan['parent_id'] and values.get('ICHARG') == '1'
-    if complete:
-        explicit_charge = False
-        defaults = {'ISTART': 1 if 'WAVECAR' in source_plan['required_files'] else 0}
-        defaults['ICHARG'] = 0 if values.get('ISTART', str(defaults['ISTART'])) != '0' else 2
-        for name, recommended in source_plan['initialization'].items():
-            actual = values.get(name, str(defaults[name]))
-            try:
-                source_plan['initialization'][name] = int(actual)
-            except (TypeError, ValueError):
-                errors.add('input.restart', name + ' 须为整数', 'parameter.' + name, subpage='physics')
-                continue
-            if values.get(name) is None and recommended != int(actual):
-                errors.add('input.restart', name + ' 缺省值与来源合同不一致，请明确填写', 'parameter.' + name, subpage='physics')
-            elif recommended != int(actual):
-                warnings.append(name + ' 与来源建议不同，按实际 INCAR 核对条件文件')
-    else:
-        if not source_draft and not restart_required:
-            if values.get('ISTART') not in (None, str(source_plan['initialization']['ISTART'])):
-                errors.append('ISTART 非零需要已核对的 WAVECAR 重启合同')
-        local_charge = local.get('values', {}).get('ICHARG')
-        explicit_charge = ('ICHARG' in manual_tags
-                           or local_charge is not None and local.get('explicitCharge') is True
-                           or not source_draft and kind not in source_contracts.FIXED and values.get('ICHARG') is not None)
-        for name, value in source_plan['initialization'].items():
-            if name == 'ICHARG' and explicit_charge:
-                if values.get(name) is not None and values[name] != expected_icharg:
-                    warnings.append('ICHARG 与来源建议 '+expected_icharg+' 不同，按实际 INCAR 核对条件文件')
-                continue
-            if restart_required and name == 'ICHARG':
-                continue
-            if name in manual_tags:
-                if values[name] != str(value): errors.append(name+' 手动文本与计算来源合同不一致；请选择对应文件来源或修改文本')
-            else: values[name], origins[name] = str(value), '计算来源合同'
+    if not source_draft and not restart_required:
+        if values.get('ISTART') not in (None, str(source_plan['initialization']['ISTART'])):
+            warnings.append('ISTART 非零需要已核对的 WAVECAR 重启合同')
+        if kind not in source_contracts.FIXED and values.get('ICHARG') not in (None, expected_icharg):
+            warnings.append('ICHARG 当前来源建议为 '+expected_icharg+'，请核对实际电荷初值')
+    for name, value in source_plan['initialization'].items():
+        if complete or name in values or restart_required and name == 'ICHARG':
+            if values.get(name) is not None and str(values[name]) != str(value):
+                warnings.append(name+' 与来源建议 '+str(value)+' 不同，保留当前输入')
+        else:
+            values[name], origins[name] = str(value), '来源推荐默认'
     if restart_required:
         warnings.append('ICHARG=1 需要 CHGCAR；此草稿可先冻结，再在准备运行时选择兼容来源')
     if kind in ('scf', 'relax') and values.get('LCHARG') == 'false':
@@ -364,13 +341,13 @@ def _generate(project, node_id, context=None, *, live=False):
             except ValueError:
                 needs_charge = False  # child generation reports its own invalid policy
             if needs_charge:
-                parameter_issues.append('该节点有读取 CHGCAR 的下游，LCHARG 必须开启')
+                warnings.append('该节点有读取 CHGCAR 的下游，LCHARG 必须开启')
                 break
     if (values.get('EMIN') is None) != (values.get('EMAX') is None):
-        parameter_issues.append('EMIN 与 EMAX 必须同时设置')
+        warnings.append('EMIN 与 EMAX 必须同时设置')
     elif values.get('EMIN') is not None and values.get('EMAX') is not None:
         try:
-            if number(values['EMIN']) >= number(values['EMAX']): parameter_issues.append('EMIN 必须小于 EMAX')
+            if number(values['EMIN']) >= number(values['EMAX']): warnings.append('EMIN 必须小于 EMAX')
         except ValueError: pass
     options = node["data"].get("inputDraft", {})
     if options.get('kpoints_edit') is not None:
@@ -381,29 +358,29 @@ def _generate(project, node_id, context=None, *, live=False):
     kmesh_generation = None
     effective_potcar_id = options.get('potcar_id') or project.get('sharedPotcar', {}).get('id')
     effective_potcar_provenance = options.get('potcar_provenance_id') if options.get('potcar_id') else project.get('sharedPotcar', {}).get('provenance_id')
-    if not inherited and kind in ("bands", "dos", "vasp-wannier") and parent and calculation_kind(parent, project) == "scf":
+    if not inherited and source_plan["electronic_usage"] == "fixed" and parent and calculation_kind(parent, project) == "scf":
         parent_layer = parent["data"].get("parameters", {})
         parent_values = dict(shared.get("values", {}))
         parent_values.update(parent_layer.get("values", {}))
         for tag in ("XC_FUNCTIONAL", "ENCUT", "ISPIN", "LDAU", "LSORBIT", "LNONCOLLINEAR", "SAXIS", "GGA_COMPAT"):
             if parent_values.get(tag) != values.get(tag):
-                warnings.append(f"{tag} 与上游 SCF 不一致；固定电荷来源的模型差异须在授权前审阅")
+                warnings.append(f"{tag} 与上游 SCF 不一致；建议核对固定电荷来源的模型差异")
         parent_potcar_id = parent["data"].get("inputDraft", {}).get("potcar_id") or project.get('sharedPotcar', {}).get('id')
         if effective_potcar_id != parent_potcar_id:
-            warnings.append("POTCAR 与上游 SCF 不同；固定电荷来源差异须在授权前审阅")
+            warnings.append("POTCAR 与上游 SCF 不同；建议核对固定电荷来源")
         if values.get("LDAU") == "true":
             for tag in ("LDAUTYPE", "LMAXMIX"):
                 if parent_values.get(tag) != values.get(tag):
-                    warnings.append(f"{tag} 与上游 SCF 不一致；须审阅固定电荷来源")
+                    warnings.append(f"{tag} 与上游 SCF 不一致；建议核对固定电荷来源")
             parent_u = dict(shared.get("hubbard", {}), **parent_layer.get("hubbard", {}))
             current_u = dict(shared.get("hubbard", {}), **local.get("hubbard", {}))
             if any(parent_u.get(s) != current_u.get(s) for s in species):
-                warnings.append("U / J / L 与上游 SCF 不一致；须审阅固定电荷来源")
+                warnings.append("U / J / L 与上游 SCF 不一致；建议核对固定电荷来源")
         if values.get("ISPIN") == "2" or noncollinear:
             parent_m = dict(shared.get("moments", {}), **parent_layer.get("moments", {}))
             current_m = dict(shared.get("moments", {}), **local.get("moments", {}))
             if any(parent_m.get(a["id"]) != current_m.get(a["id"]) for a in geometry["atoms"]):
-                warnings.append("磁矩对称性设置与上游 SCF 不一致；须审阅固定电荷来源")
+                warnings.append("磁矩对称性设置与上游 SCF 不一致；建议核对固定电荷来源")
     reference_geometry = bool(source_plan['structure_file'])
     files = {"POSCAR.reference" if reference_geometry else "POSCAR": geometry["poscar"]}
     constraints = options.get('selective_flags')
@@ -452,18 +429,13 @@ def _generate(project, node_id, context=None, *, live=False):
         sites = parameter_catalog.projection_sites(tags['LOCPROJ'])
         if any(site > len(geometry['atoms']) for site in sites):
             errors.add('input.locproj-sites','LOCPROJ 位点编号超出本次 POSCAR，请重新选择投影原子。','parameter.LOCPROJ',subpage='physics')
-    if not complete:
-        tags.setdefault('ISTART', '0')
-        tags.setdefault('ICHARG', expected_icharg)
-        tags.setdefault('LCHARG', '.FALSE.' if kind in ('bands', 'dos', 'vasp-wannier') else '.TRUE.')
-        tags.setdefault('LWAVE', '.FALSE.')
     if kind == 'vasp-wannier' and not complete:
         from .projections import body, simple_count
         projection_text = options.get('projections', '')
         recommended_wann = simple_count(projection_text, geometry['atoms'], noncollinear)
         raw_wann = values.get('NUM_WANN') if 'NUM_WANN' in manual_tags else options.get('num_wann', '')
         if not isinstance(raw_wann, str) or not re.fullmatch(r'[1-9]\d*', raw_wann.strip()):
-            parameter_issues.append('请明确填写 NUM_WANN 正整数；简单轨道计数仅供参考，复杂投影请手动填写')
+            warnings.append('请明确填写 NUM_WANN 正整数；简单轨道计数仅供参考，复杂投影请手动填写')
             num_wann = None
         else:
             num_wann = int(raw_wann)
@@ -472,16 +444,15 @@ def _generate(project, node_id, context=None, *, live=False):
             except (TypeError, ValueError):
                 too_many_bands = False  # NBANDS 的类型错误由参数审查单独报告
             if num_wann > 100000 or too_many_bands:
-                parameter_issues.append('NUM_WANN 不得超过 NBANDS，且须为合理的正整数')
-        tags.update(ISYM='-1', NCORE='1', KPAR='1', LWANNIER90='.TRUE.', LWANNIER90_RUN='.FALSE.',
-                    LWRITE_MMN_AMN='.TRUE.')
+                warnings.append('NUM_WANN 不得超过 NBANDS，且须为合理的正整数')
+        # Interface values are supplied at node creation, not forced here.
         if num_wann is not None:
             tags['NUM_WANN'] = str(num_wann)
         if projection_text.strip():
             content = body(projection_text)
             tags['WANNIER90_WIN'] = '"\nBegin Projections\n' + content + ('' if content.endswith('\n') else '\n') + 'End Projections\n"'
         for tag in ('ISYM','NCORE','KPAR','LWANNIER90','LWANNIER90_RUN','LWRITE_MMN_AMN','NUM_WANN','WANNIER90_WIN'):
-            if tag not in manual_tags: origins[tag] = 'VASP-Wannier 节点合同'
+            if tag not in manual_tags: origins[tag] = 'VASP-Wannier 节点默认'
     moments = dict(shared.get("moments", {}))
     if inherited and inherited["moments"]:
         if [a["element"] for a in geometry["atoms"]] != inherited["elements"]: errors.add('input.case-atoms','case 磁矩与当前结构元素或原子顺序不符','parameter.MAGMOM',subpage='physics')
@@ -497,16 +468,16 @@ def _generate(project, node_id, context=None, *, live=False):
                 vectors.extend(str(number(part)) for part in parts)
             tags['MAGMOM'] = ' '.join(vectors)
         except ValueError:
-            parameter_issues.append('非共线/SOC 请按原子 ID 填写三个初始 MAGMOM 分量，例如 0 0 4')
+            warnings.append('非共线/SOC 请按原子 ID 填写三个初始 MAGMOM 分量，例如 0 0 4')
     elif not complete and values.get("ISPIN") == "2" and 'MAGMOM' not in manual_tags:
         try:
             tags["MAGMOM"] = " ".join(str(number(moments.get(a["id"]))) for a in geometry["atoms"])
         except ValueError:
-            parameter_issues.append("请按原子 ID 填写全部初始 MAGMOM")
+            warnings.append("请按原子 ID 填写全部初始 MAGMOM")
     hubbard = dict(shared.get("hubbard", {}), **(inherited["hubbard"] if inherited else {}), **local.get("hubbard", {}))
     if not complete and values.get("LDAU") == "true" and not all(k in manual_tags for k in ('LDAUL','LDAUU','LDAUJ')):
         if not values.get("LDAUTYPE"):
-            parameter_issues.append("请明确 LDAUTYPE")
+            warnings.append("请明确 LDAUTYPE")
         ls, us, js = [], [], []
         for element in species:
             row = hubbard.get(element, {})
@@ -519,11 +490,11 @@ def _generate(project, node_id, context=None, *, live=False):
                     raise ValueError()
                 ls.append(l); us.append(str(u)); js.append(str(j))
             except ValueError:
-                parameter_issues.append(f"{element} 的 L / U / J 未明确")
+                warnings.append(f"{element} 的 L / U / J 未明确")
         tags.update({k:v for k,v in dict(LDAUL=" ".join(ls), LDAUU=" ".join(us), LDAUJ=" ".join(js)).items() if k not in manual_tags})
         needed = max([2 * int(l) for l in ls] + [0])
         if input_policy.advise(warnings, number, values.get("LMAXMIX") or "0") is not None and number(values.get("LMAXMIX") or "0") < needed:
-            errors.add('input.lmaxmix',f'当前 +U 电荷交接需要显式 LMAXMIX ≥ {needed}','parameter.LMAXMIX',subpage='physics')
+            warnings.append(f'建议 +U 电荷交接显式设置 LMAXMIX ≥ {needed}，并核对来源 CHGCAR')
     try:
         if options.get('weighted_kpoints'):
             if native:
@@ -533,7 +504,7 @@ def _generate(project, node_id, context=None, *, live=False):
         elif kind == "bands":
             files["KPOINTS"] = path_file(options)
             if tetrahedron:
-                parameter_issues.append("能带路径不支持四面体积分")
+                warnings.append("能带路径不支持四面体积分")
         elif native:
             if not complete:
                 if 'KSPACING' not in tags:
@@ -545,14 +516,14 @@ def _generate(project, node_id, context=None, *, live=False):
         else:
             files['KPOINTS'], grid, center = mesh_file(options)
             if values.get('KPAR') is not None and (input_policy.advise(warnings, number, values['KPAR']) or 0) > math.prod(grid):
-                parameter_issues.append('KPAR 大于规则网格总 k 点数，不可并行分组')
+                warnings.append('KPAR 大于规则网格总 k 点数，不可并行分组')
             if options.get('kmesh_info'):
                 from . import kpoints
                 kmesh_generation=kpoints.generation_info(options['kmesh_info'],[int(x) for x in grid],center)
             if tetrahedron:
                 warnings.append("四面体积分仍需实际 VASP 网格和适用性验证；网格尺寸检查不证明四面体可用")
                 if min(grid) < 2:
-                    parameter_issues.append("当前四面体模式要求三个方向至少各 2 个网格点")
+                    warnings.append("当前四面体模式要求三个方向至少各 2 个网格点")
     except ValueError as exc:
         errors.add('input.kpoints',str(exc) if native else f'KPOINTS: {exc}','input.path' if kind=='bands' else 'input.grid')
     potcar = None
@@ -577,7 +548,7 @@ def _generate(project, node_id, context=None, *, live=False):
             errors.add('input.potcar-content','POTCAR 数据集数或 LEXCH / ENMAX 不完整','input.potcar')
         expected = "CA" if values.get("XC_FUNCTIONAL") == "LDA" else "PE"
         if any(r.get("lexch", "").upper() != expected for r in records):
-            parameter_issues.append("POTCAR 泛函元数据与所选泛函不匹配（PBEsol 使用 PBE 势）")
+            warnings.append("POTCAR 泛函元数据与所选泛函不匹配（PBEsol 使用 PBE 势）")
         cutoff = input_policy.advise(warnings, number, values.get("ENCUT")) if values.get("ENCUT") is not None else None
         if records and cutoff is not None and cutoff < max(r.get("enmax", 0) for r in records):
             warnings.append("ENCUT 低于 POTCAR 最大 ENMAX，请给出收敛依据")
@@ -586,11 +557,6 @@ def _generate(project, node_id, context=None, *, live=False):
     files["INCAR"] = complete_text if complete else incar_text.render(tags, manual_fragments)
     # Source checks and displayed metadata must describe the exact saved text.
     tags = incar_text.parse(files['INCAR'])[0]
-    if explicit_charge and not restart_required:
-        try:
-            source_plan['initialization']['ICHARG'] = int(incar_text.semantic('ICHARG', tags['ICHARG']))
-        except (KeyError, TypeError, ValueError):
-            errors.add('input.icharg', 'ICHARG 须为整数', 'parameter.ICHARG', subpage='physics')
     external_issue = incar_text.external_update_issue(tags)
     if external_issue:
         errors.add('input.external-update', external_issue, 'parameter.incar', subpage='physics')
@@ -621,11 +587,8 @@ def _generate(project, node_id, context=None, *, live=False):
     if kind == 'vasp-wannier':
         for name,expected in {'ISYM':'-1','NCORE':'1','KPAR':'1','LWANNIER90':'true','LWANNIER90_RUN':'false','LWRITE_MMN_AMN':'true'}.items():
             if incar_text.semantic(name,tags.get(name,'')) != expected:
-                parameter_issues.append(name+' 手动文本与 VASP-Wannier 接口合同不一致；请修改文本，未自动改回')
-    try:
-        source_contracts.validate_pead(files['INCAR'])
-    except ValueError as exc:
-        parameter_issues.append(str(exc))
+                warnings.append(name+' 与 VASP-Wannier 节点建议不同，保留当前输入')
+    input_policy.advise(warnings, source_contracts.validate_pead, files['INCAR'])
     warnings.append("输入格式与兼容性审查不代替能量、力、k 点和磁态收敛验证")
     incar_tags = {tag: {'value': value,
                         'source': origins[tag] if tag in origins else
@@ -634,7 +597,7 @@ def _generate(project, node_id, context=None, *, live=False):
                                   'Hubbard 元素表' if tag in ('LDAUL','LDAUU','LDAUJ') else '工作台执行合同',
                         'validation': validation_levels.get(tag, 'generated-contract')}
                   for tag, value in tags.items()}
-    return {"file_requirements":file_requirements,"sampling_mode":"spacing" if native else "explicit","sampling_note":sampling_note,"incar_mode": "complete" if complete else "overlay", "manual_duplicates": [] if complete else incar_text.duplicates(layers), "errors": errors, "warnings": warnings, "dependencies": dependencies, "files": files,
+    return {"file_requirements":file_requirements,"sampling_mode":"spacing" if native else "explicit","sampling_note":sampling_note,"parameter_review": input_policy.REVIEW, "incar_mode": "complete" if complete else "overlay", "manual_duplicates": [] if complete else incar_text.duplicates(layers), "errors": errors, "warnings": warnings, "dependencies": dependencies, "files": files,
             "ready": not errors and not dependencies and not restart_required, "potcar": potcar, "species": species,
             "potcar_source": "节点覆盖" if options.get('potcar_id') else "项目共享",
             "reference_geometry_sha256": base_geometry,
@@ -683,7 +646,8 @@ def freeze(project, node_id, reason, *, context=None, report=None, verification_
         from .action_issues import ActionBlocked
         raise ActionBlocked('请先修正输入错误：'+'; '.join(report['errors']),report.get('issues',[]))
     from . import source_contracts
-    source_contracts.validate_pead(report['files']['INCAR'])
+    from . import input_policy
+    input_policy.advise(report['warnings'], source_contracts.validate_pead, report['files']['INCAR'])
     policy = report['source_plan']
     node = next(n for n in project['nodes'] if n['id'] == node_id)
     if prepared_source is not None:
@@ -700,6 +664,8 @@ def freeze(project, node_id, reason, *, context=None, report=None, verification_
     else:
         source_contract = source_contracts.freeze(project, node_id, report, verification_mode, execution_scope, selection=reviewed_selection)
     from . import branch_bindings
+    if source_contract:
+        report['warnings'] = list(dict.fromkeys(report['warnings'] + source_contract.get('warnings', [])))
     if source_contract and report.get("parameter_source"): source_contract["parameter_source"] = report["parameter_source"]
     branch_bindings.check(project,node_id,source_contract=source_contract,scope=execution_scope)
     if report["errors"]:
@@ -733,7 +699,42 @@ def freeze(project, node_id, reason, *, context=None, report=None, verification_
     return {"id": key, "manifest": manifest, "download": f"/api/inputs/{key}/download"}
 
 
-def history(project_id=None):
+def frozen_preview(key, project_id, node_id):
+    """Read the saved files without running current input or submission checks."""
+    from . import recycle
+    if not re.fullmatch('[a-f0-9]{64}', key) or recycle.inactive('inputs', key, {'project_id': project_id}):
+        raise ValueError('冻结记录不可用')
+    path = ROOT / 'inputs' / (key + '.zip')
+    raw = path.read_bytes()
+    if digest(raw) != key:
+        raise ValueError('冻结包校验失败')
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        manifest = json.loads(archive.read('manifest.json'))
+        owner = (json.loads(archive.read('project.json')).get('id')
+                 if 'project.json' in archive.namelist() else manifest.get('project_id'))
+        if owner != project_id or manifest['node_id'] != node_id:
+            raise ValueError('冻结记录与当前节点不符')
+        files = {}
+        for name in ('INCAR', 'POSCAR', 'POSCAR.reference', 'KPOINTS', 'POTCAR'):
+            if name not in archive.namelist():
+                continue
+            data = archive.read(name)
+            expected = manifest.get('files', {}).get(name, {}).get('sha256')
+            if expected and digest(data) != expected:
+                raise ValueError('冻结文件校验失败')
+            files[name] = data.decode('utf-8', errors='replace')
+        if not files:
+            raise ValueError('该冻结记录没有可查看的输入文件')
+    plan = manifest.get('source_plan') or {}
+    sources = plan.get('required_files') or [d['file'] for d in manifest.get('dependencies', [])]
+    return {'files': files, 'reason': manifest.get('reason'), 'stage': manifest.get('stage'),
+            'created_at': datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
+            'sources': sources, 'sampling_note': manifest.get('sampling_note'),
+            'potcar_titles': [r.get('titel') for r in (manifest.get('potcar') or {}).get('records', [])],
+            'warnings': manifest.get('warnings') or []}
+
+
+def history(project_id=None, node_id=None):
     result = []
     from .scans import case_scopes
     scan_scopes=case_scopes()
@@ -748,6 +749,8 @@ def history(project_id=None):
                 bundle_project_id = json.loads(archive.read('project.json'))['id']
             except (KeyError, ValueError):
                 bundle_project_id = manifest.get('project_id')
+            if node_id is not None and manifest.get('node_id') != node_id:
+                continue
             if project_id is not None and bundle_project_id != project_id:
                 continue
             if (ROOT / 'recycle' / 'inputs' / path.stem).exists():
@@ -759,7 +762,7 @@ def history(project_id=None):
                            "band_path_source_attempt_id": manifest.get('band_path_source_attempt_id'),
                            "requires_ncl": any(incar_text.semantic(tag,str(manifest.get('incar_tags', {}).get(tag, {}).get('value', ''))) == 'true' for tag in ('LSORBIT', 'LNONCOLLINEAR')),
                            "reason": manifest["reason"], "download": f"/api/inputs/{path.stem}/download"})
-            if len(result) >= 100:
+            if node_id is None and len(result) >= 100:
                 break
     return result
 

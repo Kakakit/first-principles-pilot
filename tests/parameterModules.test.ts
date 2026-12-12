@@ -1,11 +1,30 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {moveLayoutItem,stageModules,withoutModule,type Library} from '../src/parameterModules';
+import {copyStageLayout,moveLayoutItem,stageModules,withoutModule,type Library} from '../src/parameterModules';
 
 const base:Library={
  modules:[{id:'mine',name:'常用',tags:['ENCUT','PREC']}],fields:{},
  stages:{dos:{shown:['mine'],hidden:['2'],members:{'0':['ENCUT','EDIFF','NELM']}},scf:{shown:['mine'],hidden:[]}}
 };
+
+test('copying the current SCF draft replaces selected layouts and keeps subsequent edits independent',()=>{
+ const mixed=moveLayoutItem(base,'scf',{id:'mine'},{id:'system:3',after:true});
+ const draft=moveLayoutItem(mixed,'scf',{id:'system:0',tag:'EDIFF'},{id:'system:0',tag:'ENCUT',after:false});
+ draft.stages.scf.hidden=['1'];
+ const copied=copyStageLayout(draft,'scf',['dos','bands']);
+ for(const target of ['dos','bands']){
+  assert.deepEqual(stageModules(copied,target),stageModules(draft,'scf'));
+ }
+ assert.equal(copied.stages.relax,undefined);
+ assert.equal(copied.stages.scf,draft.stages.scf);
+ assert.deepEqual(draft.stages.dos,base.stages.dos);
+ assert.notEqual(copied.stages.dos.order,copied.stages.bands.order);
+ assert.notEqual(copied.stages.dos.members?.['custom:mine'],copied.modules[0].tags);
+ const adjusted=moveLayoutItem(copied,'dos',{id:'mine',tag:'PREC'},{id:'system:4',tag:'NEDOS',after:true});
+ assert.deepEqual(adjusted.stages.dos.members?.['custom:mine'],['ENCUT']);
+ assert.deepEqual(stageModules(adjusted,'bands'),stageModules(draft,'scf'));
+ assert.deepEqual(stageModules(adjusted,'scf'),stageModules(draft,'scf'));
+});
 
 test('mixed module order survives hiding and restoring a group, scoped to a stage',()=>{
  const next=moveLayoutItem(base,'dos',{id:'mine'},{id:'system:3',after:true});

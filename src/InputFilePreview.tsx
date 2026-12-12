@@ -1,5 +1,5 @@
 import {useIssueField} from './useActionCheck';
-import {useRef,useState} from 'react';
+import {useImperativeHandle,useRef,useState} from 'react';
 import {definitions,knownTags} from './parameters';
 import type {ParameterLayer} from './parameters';
 import type {Draft} from './InputPanel';
@@ -9,7 +9,7 @@ export type FileReport={
  poscar_review?:{before:number;after:number;text:string};partial?:boolean;incar_notes?:string[];files:Record<string,string>;errors:string[];sampling_mode?:string;sampling_note?:string;reference_geometry_sha256?:string;
  species?:string[];potcar_source?:string;potcar?:{records:{element:string;titel:string;enmax?:number}[]};
 };
-type Props={report:FileReport|null;busy:boolean;error:string;layer:ParameterLayer;structure?:StructureDocument;draft:Draft;
+type Props={openIncarRef?:React.Ref<()=>void>;report:FileReport|null;busy:boolean;error:string;layer:ParameterLayer;structure?:StructureDocument;draft:Draft;
  onLayer:(layer:ParameterLayer)=>void;onDraft:(update:(draft:Draft)=>Draft)=>void;bands:boolean};
 
 function constraintRows(structure:StructureDocument, poscar?:string){
@@ -73,9 +73,14 @@ export function meshFields(text:string,bands:boolean):Partial<Draft>{
  if(lines.length<4||lines.length>5||lines[1]!=='0'||!/^([gm])/i.test(lines[2])||grid.length!==3||grid.some(x=>!/^\d+$/.test(x)||Number(x)<1||Number(x)>1000)||shift.length!==3||shift.some(x=>!Number.isFinite(Number(x))))throw Error('需要 Gamma 或 Monkhorst-Pack 网格、三个正整数及可选的三分量位移。');
  return {weighted_kpoints:undefined,grid:grid.join(' '),center:/^g/i.test(lines[2])?'Gamma':'Monkhorst-Pack',mesh_shift:shift.join(' '),kmesh_info:undefined};
 }
-export default function InputFilePreview({report,busy,error,layer,onLayer,structure,draft,onDraft,bands}:Props){
+export default function InputFilePreview({openIncarRef,report,busy,error,layer,onLayer,structure,draft,onDraft,bands}:Props){
  const [file,setFile]=useState('INCAR'),[query,setQuery]=useState(''),[message,setMessage]=useState('');
  useIssueField(field=>{if(field==="parameter.incar")setFile("INCAR");if(field==="input.constraints"||field==="input.poscar")setFile("POSCAR");if(field==="input.kpoints-edit")setFile("KPOINTS");});
+ useImperativeHandle(openIncarRef,()=>()=>{
+  setFile('INCAR');
+  setMessage('');
+  requestAnimationFrame(()=>editor.current?.focus());
+ },[]);
  const editor=useRef<HTMLTextAreaElement>(null),upload=useRef<HTMLInputElement>(null);
  const ktext=draft.kpoints_edit??null;
  const setKtext=(text:string|null)=>onDraft(d=>({...d,kpoints_edit:text??undefined}));

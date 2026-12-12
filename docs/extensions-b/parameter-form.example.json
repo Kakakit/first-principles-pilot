@@ -1,0 +1,59 @@
+{
+  "options_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "elements": {
+        "type": "array", "title": "分析元素", "uniqueItems": true,
+        "items": {"type": "string", "minLength": 1}, "default": [],
+        "description": "从来源选择元素。没有元素清单时，可逐个添加元素符号。"
+      },
+      "energy_min": {"type": "number", "title": "能量下限 / eV", "default": -4},
+      "energy_max": {"type": "number", "title": "能量上限 / eV", "default": 4},
+      "reference": {
+        "type": "string", "title": "能量参考", "default": "source",
+        "oneOf": [{"const": "source", "title": "读取来源"}, {"const": "manual", "title": "手动指定"}]
+      },
+      "reference_ev": {"type": "number", "title": "参考能量 / eV"},
+      "mesh": {
+        "type": "array", "title": "采样网格", "minItems": 3, "maxItems": 3,
+        "items": {"type": "integer", "minimum": 1}, "default": [5, 5, 5]
+      },
+      "export_table": {"type": "boolean", "title": "导出数据表", "default": false},
+      "precision": {"type": "integer", "title": "显示小数位数", "enum": [2, 4, 6, 8], "default": 4},
+      "mapping": {
+        "type": "array", "title": "位点标签", "default": [],
+        "items": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "site": {"type": "integer", "minimum": 1, "title": "原子序号（从 1 开始）"},
+            "label": {"type": "string", "minLength": 1, "title": "显示名称"}
+          },
+          "required": ["site", "label"]
+        }
+      },
+      "report": {"type": "string", "format": "data-url", "title": "补充报告（可选）"},
+      "caption": {"type": "string", "title": "图题"},
+      "notes": {"type": "string", "title": "分析备注"}
+    },
+    "required": ["energy_min", "energy_max", "reference", "mesh"],
+    "if": {"properties": {"reference": {"const": "manual"}}, "required": ["reference"]},
+    "then": {"required": ["reference_ev"]}
+  },
+  "ui_schema": {
+    "ui:groups": [
+      {"title": "分析对象", "fields": ["elements"]},
+      {"title": "能量范围与采样", "fields": ["energy_min", "energy_max", "reference", "reference_ev", "mesh"]},
+      {"title": "输出设置", "fields": ["export_table", "precision", "caption", "notes"]},
+      {"title": "高级设置", "fields": ["mapping", "report"], "collapsed": true}
+    ],
+    "ui:visibility": {"reference_ev": {"field": "reference", "equals": "manual"}},
+    "elements": {"ui:widget": "checkboxes", "ui:options": {"source_enum": "elements", "orderable": false}},
+    "reference": {"ui:widget": "radio"},
+    "mesh": {"ui:options": {"orderable": false, "addable": false, "removable": false}},
+    "mapping": {"ui:options": {"orderable": false}},
+    "report": {"ui:options": {"accept": ".json"}},
+    "caption": {"ui:options": {"fullWidth": true}},
+    "notes": {"ui:widget": "textarea", "ui:options": {"rows": 3}}
+  }
+}

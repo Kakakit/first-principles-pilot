@@ -103,7 +103,7 @@ export default function PyW90AdvicePanel(props:Props){
   const fingerprint=JSON.stringify([parameters,win,emin,emax,dosId,energyReference,integration,projectionSelection]);
   const currentFingerprint=useRef(fingerprint);currentFingerprint.current=fingerprint;
   useEffect(()=>{setPreview(null);},[fingerprint]);
-  useEffect(()=>{if(preview)previewElement.current?.scrollIntoView({block:'nearest',behavior:'smooth'});},[preview]);
+  useEffect(()=>{if(preview)previewElement.current?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});},[preview]);
   const enabled=sourceReady&&!!energyReference&&!busy&&emin.trim()!==''&&emax.trim()!==''&&Number.isFinite(Number(emin))&&Number.isFinite(Number(emax))&&Number(emin)<Number(emax);
   const payload=(windows:Windows)=>({project,node_id:nodeId,parent_id:parentId,alias,seed,emin:Number(emin),emax:Number(emax),energy_reference:energyReference,relative_windows:windows});
   const run=async(mode:'eig'|'pre'|'check')=>{

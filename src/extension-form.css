@@ -1,0 +1,110 @@
+/* Shared by the analysis card and the result-page extension panel. */
+.green-workbench .extension-workspace .extension-selection > label {
+ min-width:min(100%,12rem);
+ grid-template-columns:minmax(0,1fr);
+}
+.green-workbench .extension-workspace .extension-selection > label:last-child {min-width:min(100%,16rem)}
+.green-workbench .extension-workspace :is(.extension-selection,.extension-sources,.extension-extra,.extension-field) select {
+ width:100%;min-width:0;max-width:100%;text-overflow:ellipsis;
+}
+.green-workbench .extension-workspace > :is(.extension-field,.field) {
+ display:grid;grid-template-columns:minmax(0,1fr);gap:6px;overflow-wrap:anywhere;
+ padding:12px 16px;background:var(--color-surface-raised);margin:12px 0;border-radius:var(--radius);
+}
+.green-workbench .extension-workspace > .extension-field :is(label,button) {font-size:var(--ui-control)}
+.green-workbench .extension-workspace > .extension-field button {justify-self:start}
+.green-workbench .extension-workspace > .extension-field p {margin:0;font-size:var(--ui-caption)}
+.green-workbench .extension-workspace .extension-sources > div {
+ display:grid;grid-template-columns:minmax(0,1fr);gap:6px;overflow-wrap:anywhere;
+}
+.extension-source-files {
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:12px 16px;
+}
+.green-workbench .extension-source-files > label {
+ display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;
+ min-width:0;gap:6px;margin:6px 0 0;font-size:var(--ui-control);
+}
+.green-workbench .extension-options {
+ container:extension-form / inline-size;
+ min-width:0;overflow-wrap:anywhere;
+}
+.extension-options :is(fieldset,legend,.extension-form-field,.extension-array-row,.extension-group) {
+ min-inline-size:0;max-inline-size:100%;
+}
+.green-workbench .extension-options .extension-form-field {margin:0}
+.extension-groups {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:12px 0 20px}
+.green-workbench .extension-options .extension-group {
+ padding:16px;margin:0;border:1px solid var(--ui-divider);border-radius:var(--radius);
+}
+.green-workbench .extension-options .extension-group > :is(h5,summary) {
+ margin:0;font-size:var(--ui-control);font-weight:650;line-height:1.5;
+}
+.green-workbench .extension-options .extension-group > h5 {
+ padding-inline-start:10px;border-inline-start:3px solid var(--color-accent);
+}
+.extension-fields,.extension-array-row .rjsf-field-object > fieldset {
+ display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px 20px;
+}
+.extension-fields {margin-top:16px}
+/* A scalar between two full rows should have room for its explanation. */
+.extension-fields > :is(:first-child,[data-wide] + *):is(:last-child,:has(+ [data-wide])) {
+ grid-column:1/-1;
+}
+.extension-fields > [data-wide],.extension-array-row fieldset > :is(legend,p,[data-wide],button) {grid-column:1/-1}
+@container extension-form (min-width: 38rem) {
+ .extension-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container extension-form (min-width: 46rem) {
+ .extension-array-row .rjsf-field-object > fieldset {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.green-workbench .extension-options .extension-form-field :is(.control-label,legend) {
+ display:block;margin:0 0 6px;padding:0;font-size:var(--ui-control);font-weight:600;line-height:1.5;
+}
+.green-workbench .extension-options .extension-form-field :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+ width:100%;max-width:100%;min-width:0;text-overflow:ellipsis;
+}
+.green-workbench .extension-options .extension-form-field input[type=file] {height:auto;padding:8px}
+.green-workbench .extension-options .extension-form-field input[type=file]::file-selector-button {
+ color:var(--color-accent);background:var(--color-surface-raised);border:1px solid var(--ui-divider);
+ border-radius:var(--radius);font:inherit;padding:3px 10px;margin-right:10px;cursor:pointer;
+}
+.green-workbench .extension-options .extension-form-field legend .required {margin-inline-start:.25em}
+.green-workbench .extension-options .extension-form-field textarea {min-height:5em;resize:vertical}
+.green-workbench .extension-options :is(.extension-hint,.field-description,.help-block,.error-detail) {
+ margin:6px 0 0;font-size:var(--ui-caption);color:var(--color-muted-text);line-height:1.6;
+}
+.green-workbench .extension-options .extension-hint p {margin:0}
+.green-workbench .extension-options .error-detail {color:var(--color-danger);padding:0;list-style:none}
+.green-workbench .extension-options :is(.checkboxes,.field-radio-group) {display:flex;gap:8px;flex-wrap:wrap}
+.green-workbench .extension-options :is(.checkboxes,.field-radio-group) :is(.checkbox,.radio) {min-width:0;margin:0}
+.green-workbench .extension-options :is(.checkboxes,.field-radio-group) label {
+ display:flex;margin:0;min-width:0;max-width:100%;padding:6px 12px;cursor:pointer;
+ border:1px solid var(--ui-control-border);border-radius:var(--radius);font-size:var(--ui-control);
+ transition:background-color 140ms,border-color 140ms;
+}
+.green-workbench .extension-options :is(.checkboxes,.field-radio-group) label:has(input:checked) {
+ background:color-mix(in srgb,var(--color-accent) 8%,transparent);border-color:var(--color-accent);
+}
+.green-workbench .extension-options :is(.checkboxes,.field-radio-group) label:has(input:disabled) {cursor:default;opacity:.7}
+.green-workbench .extension-options :is(.checkbox label,.checkboxes label > span,.field-radio-group label > span) {
+ display:flex;min-width:0;align-items:center;gap:8px;line-height:1.5;
+}
+.green-workbench .extension-options .extension-form-field :is(input[type=checkbox],input[type=radio]) {
+ width:16px;height:16px;margin:0;padding:0;flex:none;accent-color:var(--color-accent);
+}
+.extension-options .array-item-list {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.extension-array-row,.extension-array-tools {display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px}
+.extension-array-row > .extension-form-field {flex:1 1 12rem}
+.extension-array-row:has(> .rjsf-field-object) {
+ padding:12px;border-radius:var(--radius);background:var(--color-surface-raised);
+}
+.extension-array-row > .rjsf-field-object {flex-basis:100%}
+.extension-array-tools {margin-inline-start:auto}
+.green-workbench .extension-options .extension-array-action {margin:0;min-width:0;min-height:32px}
+.green-workbench .extension-options .array-item-list:not(:empty) + .rjsf-array-item-add {margin-top:10px}
+.extension-options [data-vector] > fieldset > .array-item-list {
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,5.5rem),1fr));
+}
+@media (prefers-reduced-motion:reduce) {
+ .green-workbench .extension-options :is(.checkboxes,.field-radio-group) label {transition:none}
+}

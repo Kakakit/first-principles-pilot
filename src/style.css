@@ -633,9 +633,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .extension-downloads img{max-width:100%;max-height:420px;display:block}
 .extension-notice{padding:12px;background:var(--color-success-soft);border-radius:var(--radius);color:var(--color-success)}
 .extension-empty{padding:16px;background:var(--color-canvas);border-radius:var(--radius)}
-.extension-sources>div{padding:14px;background:var(--color-surface-raised);border-radius:var(--radius);margin:8px 0;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-.extension-sources label{min-width:170px;flex:1}
-.extension-sources span{color:var(--color-muted-text);font-size:var(--font-secondary)}
 .extension-source-picker{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .extension-source-selection{width:100%;padding:16px;background:var(--color-surface-raised);border-radius:var(--radius)}
 .extension-source-candidates{max-height:380px;overflow:auto;margin:12px 0;border:1px solid var(--color-border);border-radius:var(--radius)}
@@ -646,14 +643,10 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .extension-extra>details>label{margin:10px 0}
 .extension-extra{display:grid;gap:12px}
 .extension-options .rjsf fieldset{border:0;margin:0;padding:0}
-.extension-options .form-group{margin:14px 0}
-.extension-options .control-label{display:block;margin-bottom:6px;font-weight:600}
 .extension-options .checkbox label{display:flex;flex-direction:row;align-items:center}
-.extension-options .field-description{font-size:var(--font-secondary);color:var(--color-muted-text);margin:5px 0}
 .extension-options .text-danger,.extension-options .error-detail{color:var(--color-danger)}
 .extension-options .errors{padding:12px;background:var(--color-danger-soft);border-radius:var(--radius)}
 .extension-options button[type=submit]{margin:8px 0 12px}
-.extension-options .form-control{max-width:680px;width:100%}
 .extension-check-actions{margin-bottom:14px}
 .extension-dispatch-review{padding:18px;background:var(--color-surface-raised);border-radius:var(--radius);margin:15px 0}
 .analysis-state{white-space:nowrap;border-radius:var(--radius);background:var(--color-surface-raised);color:var(--color-muted-text);padding:4px 11px;font-size:var(--font-secondary)}
@@ -668,7 +661,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 @media(max-width:700px){.extension-heading{flex-direction:column}
 .extension-package-list{grid-template-columns:1fr}
 .extension-manager,.extension-workspace{padding:14px}
-.extension-sources>div{flex-direction:column;align-items:stretch}
 }
 .extension-table table{width:100%;border-collapse:collapse;font-size:var(--font-size);text-align:left}
 .extension-table th{padding:10px 12px;background:var(--color-surface-raised);border-bottom:1px solid var(--color-border);text-align:left;white-space:nowrap}
@@ -881,10 +873,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .server-registration-actions{display:grid;gap:12px;margin-top:12px}.server-registration-actions details{overflow-wrap:anywhere}
 
 /* Generic extension forms: package-defined groups, visible actions and inline help. */
-.extension-field-explained{display:grid;grid-template-columns:minmax(180px,1fr) minmax(220px,1fr);gap:16px;align-items:start;max-width:1050px}
-.extension-field-explained aside{padding:8px 12px;border-left:3px solid var(--color-border);color:var(--color-muted-text);line-height:1.65;font-size:var(--font-secondary)}
-.extension-field-explained aside p{margin:0}.extension-advanced{margin:20px 0;padding:14px;border:1px solid var(--color-border);border-radius:var(--radius)}.extension-advanced>summary{cursor:pointer;font-weight:600}.extension-array-action{margin:4px 6px 4px 0;min-height:32px}.extension-options input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--color-accent)}
-@media(max-width:800px){.extension-field-explained{grid-template-columns:1fr;gap:6px}}
 
 /* Common result host: all installed extensions share these location receipts. */
 .extension-remote-storage{margin:16px 0;padding:16px;border:1px solid var(--color-success);border-left-width:4px;border-radius:var(--radius);background:var(--color-success-soft)}

@@ -1,7 +1,7 @@
 import ProgramPanel from './ProgramPanel';
 import IndependentScanWorkspace from './IndependentScanWorkspace';
 import type {WindowDraft,WindowAdoption} from './windowScan';
-import SourcePanel from './SourcePanel';
+
 import type {SourceDraft} from './SourcePanel';
 import {useEffect} from 'react';
 import ConfigurationPage from './ConfigurationPage';
@@ -29,6 +29,7 @@ type Props={
   onWannierDraft:(nodeId:string,key:string,value:import('./wannierDraft').WannierDraft)=>void;
   onWindowChange:(value:WindowDraft)=>void;onWindowAdopt:(value:WindowAdoption)=>void;
   onScanDraft:NonNullable<Parameters<typeof ScanPanel>[0]['onDraft']>;
+  layoutRef?:React.Ref<()=>void>;
   onReview:(bundleId?:string)=>void;onConfigure:()=>void;initialAttemptId?:string;onAttemptChange?:(id:string,reason:'user'|'default'|'replace')=>void;onResults:(nodeId:string,attemptId:string,subpage?:string)=>void;
 };
 
@@ -41,12 +42,11 @@ export default function CalculationWorkspace(props:Props) {
   if(node.data.kind==='wannier90')return <WannierPanel project={project} initialNodeId={nodeId} embedded onDraft={props.onWannierDraft} view={view} onReview={()=>onReview()} onConfigure={onConfigure}/>;
   if(node.data.kind==='scan')return <IndependentScanWorkspace {...props}/>;
   return <div className="calculation-workspace">
-    {view==='config'&&<ConfigurationPage files part={props.configPart}>{(footer,preview)=><>
-      <ParameterPanel key={nodeId} previewHost={preview} onFileDraft={props.onDraft} continuous sourcePanel={<div data-action-field="input.source"><SourcePanel advanced project={project} nodeId={nodeId} onChange={value=>props.onSource(nodeId,value)}/></div>} project={project} initialNodeId={nodeId} embedded onLayer={props.onLayer} onTemplates={props.onTemplates} onNumWann={props.onNumWann} onProjections={props.onProjections}/>
+    {view==='config'&&<ConfigurationPage layoutRef={props.layoutRef} part={props.configPart} onHistory={()=>onReview()}>{(footer,preview,showPreview,editor)=><>
+      <ParameterPanel key={nodeId} layoutEditor={editor} previewHost={preview} onShowFiles={showPreview} onFileDraft={props.onDraft} continuous onSource={value=>props.onSource(nodeId,value)} project={project} initialNodeId={nodeId} embedded onLayer={props.onLayer} onTemplates={props.onTemplates} onNumWann={props.onNumWann} onProjections={props.onProjections}/>
       <InputPanel reviewFooter={footer} project={project} initialNodeId={nodeId} embedded onDraft={props.onDraft} onSharedPotcar={props.onSharedPotcar} onReview={onReview}/>
     </>}</ConfigurationPage>}
     {view==='run'&&<div className="review-body">
-      <div className="review-guide"><button className="button" onClick={onConfigure}>返回计算配置</button></div>
       <ExecutionPanel project={project} initialNodeId={nodeId} initialBundleId={props.bundleId} initialAttemptId={props.initialAttemptId} onAttemptChange={props.onAttemptChange} onResults={props.onResults}/>
     </div>}
   </div>;

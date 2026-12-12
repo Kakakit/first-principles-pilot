@@ -1961,8 +1961,8 @@ def assemble_potcars(payload: PotcarAssembly):
 
 
 @app.get('/api/inputs/history')
-def input_history(project_id: str):
-    return history(project_id)
+def input_history(project_id: str, node_id: Optional[str] = None):
+    return history(project_id, node_id)
 
 
 @app.post('/api/potcars')
@@ -2031,6 +2031,16 @@ def freeze_inputs(payload: InputRequest):
     except (ValueError, KeyError, TypeError, OSError) as exc:
         from .action_issues import error_detail
         raise HTTPException(422,error_detail(exc)) from exc
+
+
+@app.get('/api/inputs/{key}/preview')
+def preview_frozen_inputs(key: str, project_id: str, node_id: str):
+    from zipfile import BadZipFile
+    from .inputs import frozen_preview
+    try:
+        return frozen_preview(key, project_id, node_id)
+    except (OSError, KeyError, ValueError, BadZipFile) as exc:
+        raise HTTPException(404, '冻结输入不可用或文件校验失败，请刷新记录后重试') from exc
 
 
 @app.get('/api/inputs/{key}/download')
@@ -2221,6 +2231,20 @@ def wannier_configuration_freeze(payload: WannierFreeze):
 @app.get('/api/wannier90/configurations')
 def wannier_configurations(project_id:str,node_id:str):
     return wannier_execution.configurations(project_id,node_id)
+
+
+@app.get('/api/wannier90/configurations/{key}/preview')
+def preview_frozen_wannier(key: str, project_id: str, node_id: str):
+    from . import recycle
+    try:
+        item = wannier_execution.configuration(key)
+        if (item['project_id'] != project_id or item['node_id'] != node_id or
+                recycle.inactive('wannier-inputs', key, item)):
+            raise ValueError('记录不可用')
+        return {'files': {item['seed'] + '.win': item['win']}, 'stage': 'wannier90',
+                'reason': item.get('input_reason'), 'created_at': item.get('created_at')}
+    except (KeyError, ValueError, OSError) as exc:
+        raise HTTPException(404, '冻结的 Wannier90 输入不可用，请刷新记录后重试') from exc
 
 
 class LegacyBranchRequest(SourceRequest):

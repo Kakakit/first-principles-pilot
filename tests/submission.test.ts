@@ -44,13 +44,11 @@ test('copied downstream stages refer to the copied parent and scan templates sta
  assert.equal((copied.nodes.find(n=>n.data.kind==='scan')!.data.sourceDraft as {mode:string}).mode,'new');
  assert.equal(copied.edges.some(e=>e.source===r.id||e.target===c.id),false);
 });
-test('electronic source governs displayed restart parameters and legacy values do not override it',()=>{
+test('explicit restart parameters survive an electronic source recommendation',()=>{
  const p=newProject('来源'),n=makeStep('scf',{x:0,y:0},1);p.nodes.push(n);
  n.data.parameters={values:{ISTART:'0',ICHARG:'2'}};n.data.sourceDraft={mode:'self',files:'both'};
- assert.equal(effectiveParameters(p,n).ISTART.value,'1');assert.equal(effectiveParameters(p,n).ICHARG.value,'1');
+ assert.equal(effectiveParameters(p,n).ISTART.value,'0');assert.equal(effectiveParameters(p,n).ICHARG.value,'2');
  assert.equal(checkParameters(p,n).some(i=>/ISTART|ICHARG/.test(i.message)),false);
- n.data.parameters.explicitCharge=true;
- assert.equal(effectiveParameters(p,n).ICHARG.value,'2');
  n.data.sourceDraft={mode:'new',files:'charge'};assert.equal(effectiveParameters(p,n).ISTART.value,'0');assert.equal(effectiveParameters(p,n).ICHARG.value,'2');
 });
 

@@ -70,6 +70,12 @@ class ReuseTests(unittest.TestCase):
         self.assertEqual(len(report['sources'][0]['candidates']), 2)
         self.assertTrue(self.preview({'r': 'old-relax'})['ready'])
 
+    def test_chain_respects_an_explicit_upstream_attempt(self):
+        self.store({**self.old, 'id': 'newer', 'created_at': '2099-01-01'})
+        node = next(n for n in self.project['nodes'] if n['id']=='c')
+        node['data']['sourceDraft'] = {'mode':'upstream','files':'structure','inherit_structure':True,'attempt_id':'old-relax'}
+        self.assertEqual(self.preview()['reuse_sources']['r'], 'old-relax')
+
     def test_historical_input_difference_requires_choice_and_drives_model_comparison(self):
         project = copy.deepcopy(self.project)
         project['nodes'][1]['data']['parameters']['values']['ENCUT'] = '500'

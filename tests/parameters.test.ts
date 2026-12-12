@@ -45,7 +45,7 @@ test('parameter resolution does not mutate shared settings or adjacent stages',(
 });
 
 test('DOS and bands default to LORBIT 11 while explicit overrides survive',()=>{
- const p=sample().projects[0];const band=p.nodes[3];assert.deepEqual(effectiveParameters(p,band).LORBIT,{value:'11',source:'节点执行合同'});
+ const p=sample().projects[0];const band=p.nodes[3];assert.equal(effectiveParameters(p,band).LORBIT.value,'11');
  band.data.parameters={values:{LORBIT:'10'}};assert.equal(effectiveParameters(p,band).LORBIT.value,'10');
 });
 
@@ -60,12 +60,41 @@ test('SOC requires vector moments, noncollinear spin setting and nonzero SAXIS',
 
 test('zero force/energy thresholds are invalid drafts; only explicit steps accepts zero',()=>{
  assert.equal(ionicCriterion('steps',''),'0');assert.equal(ionicCriterion('force','0'),'-0');assert.equal(ionicCriterion('energy','0.0'),'+0.0');assert.equal(ionicCriterion('force','0.02'),'-0.02');assert.equal(ionicCriterion('force','0.'),'-0.');
- const p=sample().projects[0],n=p.nodes[1];n.data.parameters={preset:'basic',values:{NSW:'20',EDIFFG:'-0'}};assert.ok(checkParameters(p,n).some(i=>i.level==='error'&&i.message.includes('阈值')));
+ const p=sample().projects[0],n=p.nodes[1];n.data.parameters={preset:'basic',values:{NSW:'20',EDIFFG:'-0'}};assert.ok(checkParameters(p,n).some(i=>i.level==='warning'&&i.message.includes('阈值')));
  n.data.parameters.values.EDIFFG='0';assert.equal(checkParameters(p,n).filter(i=>i.level==='error').length,0);
 });
 
 test('VASP-Wannier LORBIT default respects shared and node overrides',()=>{
- const p=sample().projects[0],n=p.nodes[3];n.data.kind='vasp-wannier';assert.equal(effectiveParameters(p,n).LORBIT.value,'11');
+ const p=sample().projects[0],n=p.nodes[3];n.data.kind='vasp-wannier';assert.equal(effectiveParameters(p,n).LORBIT.value,'11');n.data.parameters={values:{}};
  p.parameters={version:1,shared:{values:{LORBIT:'10'}}};assert.equal(effectiveParameters(p,n).LORBIT.value,'10');
  n.data.parameters={values:{LORBIT:'12'}};assert.equal(effectiveParameters(p,n).LORBIT.value,'12');
+});
+
+test('complete INCAR and overlay drafts survive workspace export and restore',()=>{
+ const workspace=sample(),node=workspace.projects[0].nodes[2];
+ node.data.parameters={values:{ENCUT:'450'},incarMode:'complete',completeIncarText:'# complete\nENCUT=520\n',completeIncarFilename:'INCAR.test',manualIncarText:'NELM=100\n'};
+ const restored=parseWorkspace(JSON.stringify(workspace)).projects[0].nodes[2].data.parameters!;
+ assert.deepEqual(restored,node.data.parameters);
+ restored.incarMode='overlay';assert.equal(restored.completeIncarText,'# complete\nENCUT=520\n');
+});
+
+test('independent restart files drive recommendations and retain an explicit override',()=>{
+ const p=sample().projects[0],n=p.nodes.find(n=>n.data.kind==='scf')!;
+ n.data.parameters={values:{}};
+ const init=()=>{const e=effectiveParameters(p,n);return [e.ISTART.value,e.ICHARG.value];};
+ n.data.sourceDraft={mode:'upstream',purpose:'charge',files:'structure',inherit_structure:true};
+ assert.deepEqual(init(),['0','2']);
+ for(const [files,expected] of [['charge',['0','1']],['wave',['1','0']],['both',['1','1']]] as const){
+  n.data.sourceDraft={mode:'upstream',purpose:'charge',files,inherit_structure:false};
+  assert.deepEqual(init(),expected);
+ }
+ n.data.parameters.values.ISTART='0';
+ assert.deepEqual(init(),['0','1']);
+ const relax=p.nodes.find(n=>n.data.kind==='relax')!;
+ relax.data.sourceDraft={mode:'self',purpose:'continue',files:'wave',inherit_structure:true};
+ relax.data.parameters={values:{ISIF:'3'}};
+ assert.equal(effectiveParameters(p,relax).ISTART.value,'2');
+ const dos=p.nodes.find(n=>n.data.kind==='dos')!;
+ dos.data.sourceDraft={mode:'upstream',purpose:'charge',files:'charge',inherit_structure:false};
+ assert.equal(effectiveParameters(p,dos).ICHARG.value,'11');
 });

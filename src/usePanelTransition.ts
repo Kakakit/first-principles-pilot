@@ -9,8 +9,8 @@ export function usePanelTransition<T extends HTMLElement>(section:string | numbe
     previous.current = section;
     const panel = element.current;
     if (!panel || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
-    const animation = panel.animate([{opacity:0.78}, {opacity:1}], {
-      duration:260, easing:'ease-out'
+    const animation = panel.animate([{opacity:0.76}, {opacity:1}], {
+      duration:180, easing:'cubic-bezier(.2,.7,.2,1)'
     });
     return () => animation.cancel();
   }, [section]);

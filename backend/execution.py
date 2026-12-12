@@ -68,6 +68,20 @@ def validate_parallel(incar, ranks, gpu=False):
         raise ValueError(f'KPAR={kpar}、NCORE={ncore} 与本次 MPI 核数 {ranks} 不整除')
 
 
+def review_parallel(manifest,incar,profile,source):
+    from . import input_policy,source_contracts
+    args=(incar,profile.get('mpi_ranks',profile.get('ppn',profile.get('ntasks'))))
+    gpu=profile.get('resource_mode')=='gpu'
+    warnings=[]
+    if input_policy.advisory(manifest):
+        input_policy.advise(warnings,validate_parallel,*args,gpu=gpu)
+        input_policy.advise(warnings,source_contracts.validate_wave_parallel,source,*args,gpu=gpu)
+    else:
+        validate_parallel(*args,gpu=gpu)
+        source_contracts.validate_wave_parallel(source,*args,gpu=gpu)
+    return warnings
+
+
 def with_exit_trap(script, scheduler=None):
     if scheduler == 'custom': return script
     marker='trap \'rc=$?; printf "%s\\n" "$rc" > .exit-status\' EXIT'
@@ -184,21 +198,29 @@ def _bundle_cached(file_identity, key, allow_dependencies):
     return manifest,files
 
 
+def _effective_initialization(incar):
+    result = {}
+    for key in ('ISTART', 'ICHARG'):
+        value = _incar_value(incar, key)
+        result[key] = int(value) if value and re.fullmatch(r'[+-]?\d+', value) else value
+    return result
+
+
 def _restart_policy(manifest, files):
     policy = manifest.get('source_plan')
     if manifest.get('source_contract', {}).get('schema') == 'fpilot.source-contract.v2' and policy:
         init = policy['initialization']
-        def initialization(name):
-            actual = _incar_value(files['INCAR'], name)
-            if actual is not None or manifest.get('incar_mode') != 'complete':
-                return actual
-            if name == 'ISTART':
-                return '1' if 'WAVECAR' in policy['required_files'] else '0'
-            return '0' if initialization('ISTART') != '0' else '2'
-        if any(initialization(name) != str(value) for name, value in init.items()):
+        from . import input_policy, incar_text
+        if input_policy.advisory(manifest):
+            tags = incar_text.parse(files['INCAR'].decode())[0]
+            missing = set(incar_text.conditional_files(tags)) - set(policy['required_files'])
+            if missing:
+                raise ValueError('冻结来源缺少 INCAR 所需文件：' + '、'.join(sorted(missing)))
+            init = _effective_initialization(files['INCAR'])
+        elif any(_incar_value(files['INCAR'], name) != str(value) for name, value in init.items()):
             raise ValueError('冻结初始化参数与来源文件角色不一致')
         return {'schema': 'fpilot.vasp-restart.v2', 'stage': manifest['stage'], **init,
-                'required_files': policy['required_files'], 'uses_wavecar': 'WAVECAR' in policy['required_files'],
+                'required_files': policy['required_files'], 'uses_wavecar': 'WAVECAR' in policy['required_files'] and init['ISTART'] != 0,
                 'note': '读取本次角色合同绑定的具体文件；不代表物理有效性。'}
     dependencies=manifest.get('dependencies') or []
     stage=manifest.get('stage')
@@ -336,19 +358,21 @@ def _v2_chain_source(bundle_id, manifest, source_id, alias, kind):
         start = sources.wave_start(stage, raw['INCAR'], continuing=stage == 'relax')
         policy.update(mode='self', parent_id=None, parent_stage=None, purpose='continue' if stage == 'relax' else 'charge',
                       structure_file='CONTCAR' if stage == 'relax' else 'POSCAR',
+                      files='wave' if stage == 'relax' else 'both',
                       required_files=['CONTCAR', 'WAVECAR'] if stage == 'relax' else ['POSCAR', 'CHGCAR', 'WAVECAR'],
                       electronic_usage='none' if stage == 'relax' else 'initial',
                       initialization={'ISTART': start, 'ICHARG': 0 if stage == 'relax' else 1})
         report['files']['INCAR'] = _restart_incar(raw['INCAR'], 'wave' if stage == 'relax' else 'both', start).decode()
-    policy['acknowledge_differences'] = True  # reviewed in this chain's authorization
     contract = sources.bind(policy, source, report, manifest.get('verification_mode', 'full'))
     roles = contract['roles']
+    electronic = ('wavefunction' in roles, 'charge' in roles)
+    file_mode = {(True,True): 'both', (True,False): 'wave', (False,True): 'charge', (False,False): 'structure'}
     return {'schema': 'fpilot.chain-source.v1', 'source_attempt_id': source_id,
             'source_path': next(iter(roles.values()))['source_path'], 'source_state': source['state'],
             'source_job_id': source.get('job_id'), 'kind': kind,
             'verification_mode': contract['verification_mode'], 'source_contract': contract,
-            'mode': 'wave' if kind == 'relax-restart' else 'both' if 'WAVECAR' in policy['required_files'] else 'charge',
-            'initialization': policy['initialization'], 'actual_poscar': report['files']['POSCAR'],
+            'mode': file_mode[electronic],
+            'initialization': _effective_initialization(report['files']['INCAR'].encode()), 'actual_poscar': report['files']['POSCAR'],
             'files': {role['file']: role['metadata'] for role in roles.values()}}
 
 
@@ -681,7 +705,7 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
             files['POSCAR'] = chain_source['actual_poscar'].encode()
         if manifest.get('stage') == 'bands' and chain_source_kind == 'dependency':
             structure_file = manifest.get('source_plan', {}).get('structure_file', 'CONTCAR')
-            if (manifest.get('band_path_source_sha256') != chain_source['files'].get(structure_file, {}).get('sha256') or
+            if structure_file and (manifest.get('band_path_source_sha256') != chain_source['files'].get(structure_file, {}).get('sha256') or
                     manifest.get('band_path_source_attempt_id') != chain_source_id):
                 raise ValueError('能带路径与本次 SCF 实际结构来源不一致')
         if chain_source_kind in ('relax-restart', 'scf-restart'):
@@ -699,13 +723,9 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
     external_issue = incar_text.external_update_issue(incar_text.parse(files['INCAR'].decode())[0])
     if external_issue:
         raise ValueError(external_issue)
+    parameter_warnings=[]
     if scheduler != 'custom':
-        validate_parallel(files.get('INCAR', b'').decode('utf-8', errors='replace'),
-                          rendered['profile'].get('mpi_ranks', rendered['profile'].get('ppn', rendered['profile'].get('ntasks'))),
-                          gpu=rendered['profile'].get('resource_mode') == 'gpu')
-        source_contracts.validate_wave_parallel(chain_source.get('source_contract') if chain_source else contract, files['INCAR'],
-                                                rendered['profile'].get('mpi_ranks', rendered['profile'].get('ppn', rendered['profile'].get('ntasks'))),
-                                                gpu=rendered['profile'].get('resource_mode') == 'gpu')
+        parameter_warnings=review_parallel(manifest,files.get('INCAR',b'').decode('utf-8',errors='replace'),rendered['profile'],chain_source.get('source_contract') if chain_source else contract)
     restart_policy=None
     dependency=None
     if manifest.get('dependencies') and not restart and not chain_source and not contract:
@@ -721,17 +741,22 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
         raise ValueError('该冻结输入没有图依赖；若要读取上游 CHGCAR，请在“续算来源”中选择 attempt')
     ncl_required=any(_incar_value(files['INCAR'],tag) in ('.TRUE.','TRUE','T') for tag in ('LSORBIT','LNONCOLLINEAR'))
     executable_name=PurePosixPath(config['vasp_executable']).name
+    from . import input_policy
     if ncl_required and executable_name!='vasp_ncl':
-        raise ValueError('非共线/SOC 输入必须明确选择 vasp_ncl 运行方式/脚本；不会自动替换程序命令')
+        if input_policy.advisory(manifest):parameter_warnings.append('SOC／非共线输入通常需要 vasp_ncl，请核对所选脚本；保留当前选择')
+        else:raise ValueError('非共线/SOC 输入必须明确选择 vasp_ncl 运行方式/脚本')
     if executable_name not in ('vasp_std','vasp_ncl'):
-        raise ValueError('当前 VASP 程序应明确选择 vasp_std 或 vasp_ncl')
+        if input_policy.advisory(manifest):parameter_warnings.append('请核对脚本中的实际 VASP 程序')
+        else:raise ValueError('当前 VASP 程序应明确选择 vasp_std 或 vasp_ncl')
     with tempfile.TemporaryDirectory() as temp:
         for name,data in files.items():
             target='POSCAR' if name=='POSCAR.reference' else name
             (Path(temp)/target).write_bytes(data)
         audit=servers.pbs.audit_inputs(temp,profile='relax' if manifest['stage']=='relax' else 'static',executable=executable_name)
+    audit=input_policy.input_audit(audit,manifest)
+    audit.setdefault('warnings',[]).extend(parameter_warnings)
     audit=_review_input_audit(audit,dependency or (chain_source if chain_source_kind == 'dependency' else None),
-                              role_source or restart or (chain_source if chain_source_kind != 'dependency' else None),manifest['stage'])
+                              role_source or restart,manifest['stage'])
     if rendered['profile'].get('resource_mode') == 'gpu' and _incar_value(files['INCAR'], 'NCORE') not in (None, '', '1'):
         audit.setdefault('warnings', []).append('GPU 模式按 VASP OpenACC 的 NCORE=1 检查 MPI/KPAR；原 INCAR 未修改，实际 GPU 程序能力仍需核对')
     storage_source = role_source or chain_source or restart or dependency
@@ -781,6 +806,7 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
     stored_config = dict(config)
     stored_config['remote_workspace_root'] = root
     record={'id':key,'state':'PREPARED','created_at':now(),'bundle_id':bundle_id,'config':stored_config,
+            'parameter_review':manifest.get('parameter_review'), 'incar_mode':manifest.get('incar_mode','overlay'),
             'probe_id':probe_id,'node':node,'cores':cores,'reason':reason,'profile':rendered['profile'],
             'project_id':identity['project_id'],'flow_id':identity['flow_id'],'node_id':identity['node_id'],
             'project_name':project.get('name'),
@@ -800,7 +826,7 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
                                 'files': {('POSCAR' if name == 'POSCAR.reference' else name):
                                           {'sha256': hashlib.sha256(raw).hexdigest(), 'size_bytes': len(raw)}
                                           for name, raw in files.items()},
-                                'initialization': {name: int(value) if value is not None else None for name in ('ISTART', 'ICHARG') for value in [_incar_value(files['INCAR'], name)]},
+                                'initialization': _effective_initialization(files['INCAR']),
                                 'source_files': storage_plan},
             'execution_scope':execution_scope or identity['node_id'],'branch_scopes':binding['scopes'],
             'settings_snapshot':settings_snapshot,
@@ -964,11 +990,7 @@ def submit(key):
         files.pop('POSCAR.reference', None)
         files['POSCAR'] = record['chain_source_snapshot']['actual_poscar'].encode()
     if scheduler_name(record) != 'custom':
-        validate_parallel(files.get('INCAR', b'').decode(), record['profile'].get('mpi_ranks', record['profile'].get('ppn', record['profile'].get('ntasks'))),
-                          gpu=record['profile'].get('resource_mode') == 'gpu')
-        source_contracts.validate_wave_parallel(record.get('chain_source_snapshot', {}).get('source_contract') or record.get('source_contract'), files.get('INCAR', b''),
-                                                record['profile'].get('mpi_ranks', record['profile'].get('ppn', record['profile'].get('ntasks'))),
-                                                gpu=record['profile'].get('resource_mode') == 'gpu')
+        review_parallel(manifest,files.get('INCAR',b'').decode(),record['profile'],record.get('chain_source_snapshot',{}).get('source_contract') or record.get('source_contract'))
     if not fast and record.get('dependency_snapshot') and not record.get('source_contract'):
         fresh_dependency=dependency_snapshot(record['bundle_id'],manifest,files,
             record['dependency_snapshot']['upstream_attempt_id'],record['config']['alias'],

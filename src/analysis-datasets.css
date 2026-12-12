@@ -3,8 +3,8 @@
 .analysis-dataset-layout{display:grid;grid-template-columns:minmax(230px,30%) minmax(0,1fr);gap:20px;margin-top:16px;align-items:start}
 .analysis-dataset-layout>aside,.analysis-dataset-detail{min-width:0;overflow-wrap:anywhere}
 .analysis-dataset-layout>aside{max-height:75vh;overflow:auto;padding:2px 8px 10px 2px}
-.analysis-dataset-entry{position:relative;margin:8px 0;padding-right:28px}
-.analysis-dataset-entry>button:not(.record-remove){display:flex;flex-direction:column;gap:7px;width:100%;text-align:left;white-space:normal;padding:12px;border:1px solid var(--color-border,#dce3ec);border-radius:8px;background:var(--color-surface,#fff);color:inherit;cursor:pointer}
+.analysis-dataset-entry{position:relative;padding-right:28px}
+.analysis-dataset-entry>button:not(.record-remove){display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;white-space:normal;padding:10px;border:1px solid var(--color-border,#dce3ec);border-radius:8px;background:var(--color-surface,#fff);color:inherit;cursor:pointer}
 .analysis-dataset-entry>button.active{border-color:var(--color-accent,#4577da);box-shadow:inset 3px 0 var(--color-accent,#4577da)}
 .analysis-dataset-entry small{line-height:1.5;opacity:.8}
 .analysis-dataset-entry .record-remove{right:0;top:6px}
@@ -21,4 +21,28 @@
 .analysis-files img{width:100%;max-width:720px}
 .analysis-file-preview .input-text{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .analysis-dataset-detail .extension-presentation iframe{max-width:100%}
-@media(max-width:1000px){.analysis-dataset-layout{grid-template-columns:1fr}.analysis-dataset-layout>aside{max-height:35vh}.analysis-dataset-detail{max-height:none;overflow:visible}}
+
+/* The results tab and the standalone dataset browser have different available widths. */
+.analysis-datasets:not(.embedded) {container:datasets / inline-size}
+.green-workbench .analysis-datasets:not(.embedded)>.handoff-heading {
+  display:flex;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin:0;
+}
+.analysis-datasets:not(.embedded)>.handoff-heading :is(h2,p) {margin:0}
+.analysis-datasets:not(.embedded)>.handoff-heading p {font-size:var(--ui-control);color:var(--ui-muted);margin-top:4px}
+.green-workbench .analysis-datasets:not(.embedded)>.analysis-dataset-layout {
+  grid-template-columns:clamp(250px,34%,370px) minmax(0,1fr);gap:16px;margin-top:12px;
+}
+.analysis-dataset-layout>aside .history-rows {gap:10px}
+.analysis-dataset-entry>button.active {background:color-mix(in srgb,var(--color-accent) 4%,var(--color-surface))}
+.analysis-dataset-entry>button:not(.record-remove):hover {border-color:var(--color-accent)}
+.analysis-dataset-entry>button strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.analysis-dataset-entry>button small {overflow-wrap:anywhere}
+.analysis-dataset-detail>h3 {margin:0 0 6px}
+.analysis-dataset-detail>p {margin:6px 0;font-size:var(--ui-control)}
+.analysis-dataset-detail code {white-space:pre-wrap;overflow-wrap:anywhere}
+@container datasets (max-width:675px) {
+  .green-workbench .analysis-datasets:not(.embedded)>.analysis-dataset-layout {grid-template-columns:minmax(0,1fr)}
+  .analysis-dataset-layout>aside {max-height:30vh;padding-inline-end:2px}
+  .analysis-dataset-layout>aside .history-rows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+  .analysis-dataset-detail {max-height:none;overflow:visible;padding:0}
+}

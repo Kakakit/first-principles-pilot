@@ -6,7 +6,7 @@ function savedRatio(stacked:boolean){
   const value=Number(localStorage.getItem(preference+(stacked?'height':'width')));
   if(value>0&&value<1)return value;
  }catch{/* Local storage is optional. */}
- return stacked ? 0.32 : 0.4;
+ return stacked ? 0.56 : 0.36;
 }
 
 export default function InputPreviewDivider({controls}:{controls:string}){
@@ -20,8 +20,8 @@ export default function InputPreviewDivider({controls}:{controls:string}){
   const stacked=getComputedStyle(split).flexDirection==='column';
   const size=stacked?split.clientHeight:split.clientWidth;
   if(!size)return;
-  const min=Math.min(stacked?100:240,Math.round(size*.4));
-  const max=Math.max(min,size-Math.min(stacked?120:260,Math.round(size*.4))-10);
+  const min=Math.min(stacked?180:280,Math.round(size*.4));
+  const max=Math.max(min,size-Math.min(stacked?145:400,Math.round(size*.5))-10);
   const value=Math.max(min,Math.min(max,Math.round(size*(ratio??savedRatio(stacked)))));
   split.style.setProperty('--input-preview-size',value+'px');
   if(ratio!==undefined){
@@ -40,7 +40,7 @@ export default function InputPreviewDivider({controls}:{controls:string}){
  return <div ref={handle} className="input-preview-divider" role="separator" tabIndex={0}
   aria-label={stacked?'调整输入文件预览高度':'调整输入文件预览宽度'} aria-controls={controls}
   aria-orientation={stacked?'horizontal':'vertical'} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
-  title="拖动调整预览大小，双击恢复默认" onDoubleClick={()=>resize(stacked ? 0.32 : 0.4)}
+  title="拖动调整预览大小，双击恢复默认" onDoubleClick={()=>resize(stacked ? 0.56 : 0.36)}
   onPointerDown={e=>{
    if(e.button!==0||drag.current)return;
    e.preventDefault();

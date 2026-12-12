@@ -1,13 +1,14 @@
 import {useState} from 'react';
 import {definitions,knownTags,managedTags,singleLineValue} from './parameters';
-import {useModuleLibrary,reloadLibrary,legacyLibrary,importLegacy,defaultLayout,toggleMember,updateLibrary,withoutModule,stageModules,memberKey,moveLayoutItem} from './parameterModules';
+import {useModuleLibrary,reloadLibrary,legacyLibrary,importLegacy,defaultLayout,toggleMember,updateLibrary,withoutModule,stageModules,memberKey,moveLayoutItem,copyStageLayout} from './parameterModules';
 import type {Library,PersonalField,PersonalModule} from './parameterModules';
 import type {StructureDocument} from './structure';
 import {useParameterDrag} from './useParameterDrag';
 import Input from './ParameterInput';
 import LocprojPicker from './LocprojPicker';
 
-const stages=[['relax','结构优化'],['scf','自洽'],['dos','态密度'],['bands','能带'],['vasp-wannier','VASP → Wannier']];
+const stages=[['relax','结构优化'],['scf','自洽（SCF）'],['dos','态密度（DOS）'],['bands','能带'],['vasp-wannier','VASP → Wannier']];
+const stageName=(stage:string)=>stages.find(([id])=>id===stage)?.[1]??stage;
 type Props={initialStage?:string;values?:Record<string,{value:string|null}>;structure?:StructureDocument;poscar?:string;onClose?:()=>void};
 export default function PersonalModuleSettings({initialStage,values,structure,poscar,onClose}:Props){
  const {library,revision,ready,busy,message}=useModuleLibrary();
@@ -15,9 +16,16 @@ export default function PersonalModuleSettings({initialStage,values,structure,po
  const [draft,setDraft]=useState<{lib:Library;revision:number}|null>(null),[notice,setNotice]=useState('');
  const [legacy,setLegacy]=useState(legacyLibrary),[importing,setImporting]=useState(false);
  const [adding,setAdding]=useState(''),[name,setName]=useState('');
+ const [targets,setTargets]=useState<string[]|null>(null);
  const lib=draft?.lib??library,layout=lib.stages[stage]??defaultLayout;
  function edit(next:Library){setDraft({lib:next,revision:draft?.revision??revision});setNotice('');}
- function reset(){setDraft(null);setImporting(false);setAdding('');setNotice('');}
+ function reset(){setDraft(null);setImporting(false);setAdding('');setNotice('');setTargets(null);}
+ function copyLayout(){
+  if(!targets?.length)return;
+  edit(copyStageLayout(lib,stage,targets));
+  setNotice('已复制到'+targets.map(stageName).join('、')+'。可切换阶段微调，点「保存布局」一起生效。');
+  setTargets(null);
+ }
  async function save(){
   if(!draft)return;
   const saved=await updateLibrary(()=>draft.lib,draft.revision);
@@ -44,8 +52,27 @@ export default function PersonalModuleSettings({initialStage,values,structure,po
   if(next!==lib)edit(next);
  });
  return <section id={'modules-'+stage} className="parameter-workspace module-layout-editor">
- <header className="layout-actions"><h3>编辑参数布局</h3>{!onClose&&<label>计算阶段 <select value={stage} onChange={e=>{setStage(e.target.value);setAdding('');}}>{stages.map(([id,n])=><option key={id} value={id}>{n}</option>)}</select></label>}
- <button className="button" disabled={!draft||busy} onClick={save}>保存布局</button><button disabled={!draft||busy} onClick={reset}>撤销未保存修改</button>{onClose&&<button disabled={busy} onClick={()=>{if(!draft||confirm('放弃未保存的布局修改？'))onClose();}}>返回计算参数</button>}</header>
+ <header className="layout-actions">
+  <h3>编辑参数布局</h3>
+  <label>计算阶段 <select value={stage} disabled={busy} onChange={e=>{
+   setStage(e.target.value);setAdding('');setTargets(null);setNotice('');
+  }}>{stages.map(([id,n])=><option key={id} value={id}>{n}</option>)}</select></label>
+  <button className="button" disabled={!ready||busy} aria-expanded={targets!==null}
+   onClick={()=>setTargets(targets?null:[])}>复制到其他阶段</button>
+  <button className="button" disabled={!draft||busy||targets!==null} onClick={save}>保存布局</button>
+  <button disabled={!draft||busy} onClick={reset}>撤销未保存修改</button>
+  {onClose&&<button disabled={busy} onClick={()=>{if(!draft||confirm('放弃未保存的布局修改？'))onClose();}}>返回计算参数</button>}
+  {targets&&<fieldset className="layout-copy" disabled={busy||!ready}>
+   <legend>将{stageName(stage)}的当前布局复制到</legend>
+   {stages.filter(([id])=>id!==stage).map(([id,title])=><label key={id}>
+    <input type="checkbox" checked={targets.includes(id)} onChange={()=>setTargets(toggleMember(targets,id))}/>
+    {title}{lib.stages[id]&&<small>已有布局</small>}
+   </label>)}
+   <p>复制会替换所选阶段的布局草稿，保留各节点的 INCAR 取值。保存前可以撤销。</p>
+   <button className="button primary" disabled={!targets.length} onClick={copyLayout}>复制布局</button>
+   <button onClick={()=>setTargets(null)}>取消</button>
+  </fieldset>}
+ </header>
  <p role="status">{message||notice||(draft?'有未保存的布局修改':'拖动左侧手柄调整顺序，参数也可以拖到其他模块。保存后应用到同阶段的所有节点。')}{message&&<button onClick={reloadLibrary}>重新加载</button>}</p>
  <fieldset disabled={!ready||busy} className="layout-canvas">
  {legacy&&!importing&&<button onClick={()=>{edit(importLegacy(lib,legacy));setImporting(true);}}>导入此浏览器的旧模块与阶段布局</button>}
@@ -61,8 +88,8 @@ export default function PersonalModuleSettings({initialStage,values,structure,po
  <button disabled={index===shown.length-1} onClick={()=>drag.nudge({id:m.id},1)}>下移</button>
  {!builtin&&<button onClick={()=>edit(withoutModule(lib,m.id))}>删除模块</button>}</div>
  <table className="physical-parameter-table"><thead><tr><th>参数</th><th>参数值预览</th><th>单位</th><th>布局操作</th></tr></thead><tbody>
- {m.tags.map(tag=>{const d=definitions.find(def=>def.tag===tag),f=lib.fields[tag],v=values?.[tag]?.value??null;
- return <tr key={tag} data-layout-tag={tag} data-layout-drop={drag.indicator(m.id,tag)}><th scope="row">{drag.handle({id:m.id,tag},tag)}<code>{tag}</code> {d?.label||f?.label}</th><td><fieldset disabled className="layout-preview">{tag==='LOCPROJ'?<LocprojPicker structure={structure} poscar={poscar} value={v} onChange={()=>{}}/>:d?<Input definition={d} value={v} onChange={()=>{}}/>:f?<PersonalInput field={f} value={v} onChange={()=>{}}/>:v}</fieldset></td><td>{d?.unit||'—'}</td><td>{f&&<button onClick={()=>setAdding(m.id+'/'+tag)}>修改控件</button>}<button onClick={()=>changeTags(original,original.tags.filter(t=>t!==tag))}>移出</button></td></tr>;
+ {m.tags.map(tag=>{const d=definitions.find(def=>def.tag===tag),f=lib.fields[tag],v=stage===initialStage?values?.[tag]?.value??null:null;
+ return <tr key={tag} data-layout-tag={tag} data-layout-drop={drag.indicator(m.id,tag)}><th scope="row">{drag.handle({id:m.id,tag},tag)}<code>{tag}</code> {d?.label||f?.label}{tag==='ISTART'&&<small> · 计算来源随此参数移动</small>}</th><td><fieldset disabled className="layout-preview">{tag==='LOCPROJ'?<LocprojPicker structure={structure} poscar={poscar} value={v} onChange={()=>{}}/>:d?<Input definition={d} value={v} onChange={()=>{}}/>:f?<PersonalInput field={f} value={v} onChange={()=>{}}/>:v}</fieldset></td><td>{d?.unit||'—'}</td><td>{f&&<button onClick={()=>setAdding(m.id+'/'+tag)}>修改控件</button>}<button onClick={()=>changeTags(original,original.tags.filter(t=>t!==tag))}>移出</button></td></tr>;
  })}</tbody></table>
  {adding===m.id||adding.startsWith(m.id+'/')?<TagEditor key={adding} module={original} lib={lib} initialTag={adding.split('/')[1]} onDone={()=>setAdding('')} apply={(tags,field)=>changeTags(original,tags,field)}/>:<button onClick={()=>setAdding(m.id)}>添加参数</button>}</section>;
  })}

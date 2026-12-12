@@ -99,7 +99,7 @@ def _case(request, batch, selection):
     inputs.put_file(inputs.ROOT / 'potcars' / potcar_id, files['POTCAR'])
     node['data']['inputDraft'] = {**sampling, 'potcar_id': potcar_id}
     node['data']['sourceDraft'] = {'mode': 'upstream', 'purpose': 'charge', 'files': options['files'],
-                                  'read_charge': options['files'] != 'structure',
+                                  'inherit_structure': True, 'read_charge': options['files'] in ('charge','both'),
                                   'attempt_id': record['id'], 'scan_batch_id': batch['id'], 'scan_case_id': case['id'],
                                   'acknowledge_differences': options['acknowledge_differences']}
     project['nodes'].append(node)
@@ -156,7 +156,7 @@ def preview(project, source_batch_id, selections, name='后续 SCF', incar='', g
             any(not isinstance(item, dict) or not item.get('case_id') or not item.get('attempt_id') for item in selections) or
             len({item['case_id'] for item in selections}) != len(selections)):
         raise ValueError('请选择 1–64 个不重复的 case 与明确运行版本')
-    if files not in ('structure', 'charge', 'both') or center not in ('Gamma', 'Monkhorst-Pack'):
+    if files not in ('structure', 'charge', 'wave', 'both') or center not in ('Gamma', 'Monkhorst-Pack'):
         raise ValueError('后续计算的输入选项无效')
     if not isinstance(name, str) or not name.strip() or len(name) > 200 or not isinstance(incar, str) or len(incar) > 20000:
         raise ValueError('请输入有效批次名称和 INCAR 覆盖')

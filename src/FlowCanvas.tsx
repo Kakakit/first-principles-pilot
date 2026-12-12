@@ -41,7 +41,7 @@ function StepCard({data, selected,id}: NodeProps<Step>) {
       <div className="step-identity"><strong title={data.label}>{data.label}</strong>{data.label!==meta.label&&<span className="step-en">{meta.label}</span>}</div>
       {selected&&typeof data.moreActions==='function'&&<button type="button" className="canvas-node-more nodrag nopan" aria-label={'操作：'+data.label} onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();(data.moreActions as (id:string,x:number,y:number)=>void)(id,r.left,r.bottom);}}>⋯</button>}
     </div>
-    {data.kind==='structure'&&<p>{data.params.material||'未指定结构'}</p>}
+    {data.kind==='structure'&&<p title={String(data.params.material||'')}>{data.params.material||'未指定结构'}</p>}
     {data.kind!=='structure'&&data.kind!=='wannier90'&&data.kind!=='analysis'&&inheritance&&<div className="node-inheritance" title={inheritance.title}><span>{inheritance.text}</span></div>}
     {data.kind==='analysis'&&!chainSelection?<div className="step-foot"><span>{data.analysisBinding?.resultId?'已关联分析结果':'后处理配置'}</span><span>{data.analysisBinding?.report?'已指定上游报告':''}</span></div>:chainSelection?<div className="step-foot chain-selection-foot"><span>{chainSelection==='execute'?'本次执行':chainSelection==='reuse'?'复用历史结果':chainSelection==='pending'?'历史来源待核对':chainSelection==='context'?'流程上下文':'本次不执行'}</span></div>:
       <div className="step-foot"><span>{data.kind==='structure'?(data.structure?'已导入':'待导入'):data.kind==='scan'?'批次容器':resultState?'运行记录':'配置草稿'}</span>{data.kind!=='structure'&&(resultState&&openResults?<button className="node-result-button" onClick={event=>{event.stopPropagation();openResults();}}>{resultState==='UNKNOWN'?'待核查 · 核查原任务':statusLabel(resultState)}</button>:<span>{data.kind==='scan'?'按批次执行':attemptStatus==='error'?'状态暂不可读':attemptStatus==='loading'?'正在读取状态':'未提交'}</span>)}</div>}
@@ -70,7 +70,7 @@ export default function FlowCanvas({project,nodes,edgeId=null,onChange,onSelecti
     const selected=editing&&flow.getNodes().find(node=>node.selected);
     if(selected&&next.width<width){
      const left=selected.position.x*view.zoom;
-     const cardWidth=(selected.measured?.width||256)*view.zoom;
+     const cardWidth=(selected.measured?.width||232)*view.zoom;
      if(cardWidth+24<=next.width)x=Math.max(12-left,Math.min(x,next.width-12-cardWidth-left));
     }
     void flow.setViewport({...view,x,y:view.y+(next.height-height)/2});
@@ -79,7 +79,14 @@ export default function FlowCanvas({project,nodes,edgeId=null,onChange,onSelecti
   });
   observer.observe(container.current);return()=>observer.disconnect();
  },[flow,editing]);
- useLayoutEffect(()=>{if(!flow||!focusNode)return;const node=project.nodes.find(n=>n.id===focusNode.id);if(node)void flow.setCenter(node.position.x+140,node.position.y+75,{zoom:1});},[flow,focusNode]);
+ useLayoutEffect(()=>{
+  if(!flow||!focusNode)return;
+  const node=flow.getNode(focusNode.id)??project.nodes.find(n=>n.id===focusNode.id);
+  if(!node)return;
+  const chip=node.data.kind==='analysis';
+  const width=node.measured?.width??(chip?210:232),height=node.measured?.height??(chip?38:164);
+  void flow.setCenter(node.position.x+width/2,node.position.y+height/2,{zoom:1});
+ },[flow,focusNode]);
  const [measurements,setMeasurements]=useState<CanvasMeasurements>(()=>({projectId:project.id,dimensions:new Map()}));
  const renderNodes=measuredCanvasNodes(nodes,project.id,measurements);
  const selectedIds=nodes.filter(node=>node.selected).map(node=>node.id);
@@ -118,6 +125,6 @@ export default function FlowCanvas({project,nodes,edgeId=null,onChange,onSelecti
   onNodeDoubleClick={(event,node)=>{if(!editing||!onNodeOpen||(event.target as HTMLElement).closest('button,a,input,select,textarea'))return;event.preventDefault();event.stopPropagation();onNodeOpen(node.id);}}
   onNodeClick={(event,node)=>{if(editing&&project.nodes.some(item=>item.id===node.id))onSelectionChange?.(event.metaKey||event.ctrlKey?(selectedIds.includes(node.id)?selectedIds.filter(id=>id!==node.id):[...selectedIds,node.id]):[node.id]);onNodeClick(node.id);}} onEdgeClick={editing?(_,edge)=>{if(project.edges.some(item=>item.id===edge.id))onEdgeClick?.(edge.id);}:undefined} onPaneClick={onPaneClick} onConnect={editing?onConnect:undefined} isValidConnection={connection=>editing&&canConnect(project.nodes,project.edges,connection.source,connection.target)}
   fitView={!initialViewport} fitViewOptions={{padding:0.15,minZoom:0.25,maxZoom:editing?1:undefined,nodes:initialNodes}} minZoom={0.25} maxZoom={1.7} deleteKeyCode={null} defaultEdgeOptions={{type:'smoothstep'}} proOptions={{hideAttribution:false}} aria-label={editing?'计算流程画布':'计算链节点选择画布'}>
-  <Background gap={20} size={1} color={theme.colors.canvasGrid}/><Controls showInteractive={false}/><MiniMap nodeColor={node=>catalog[(node.data as Step['data']).kind].color} maskColor={theme.colors.canvas+'b3'} bgColor={theme.colors.surface} pannable zoomable/>
+  <Background gap={20} size={1} color={theme.colors.canvasGrid}/><Controls showInteractive={false}/><MiniMap style={{width:104,height:68}} nodeColor={node=>catalog[(node.data as Step['data']).kind].color} maskColor={theme.colors.canvas+'b3'} bgColor={theme.colors.surface} pannable zoomable/>
  </ReactFlow></div>;
 }

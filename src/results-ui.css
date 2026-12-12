@@ -13,12 +13,12 @@
 .green-workbench .extension-grid{gap:24px}.green-workbench .extension-workspace{padding:0;margin:0;border:0;background:none;box-shadow:none}.green-workbench .extension-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:0;margin:0 0 16px}.green-workbench .extension-heading h3{margin:0;font-size:var(--ui-section)}
 .green-workbench .extension-selection{display:flex;flex-wrap:wrap;gap:12px 16px;padding:0;margin:0 0 8px;border:0;background:none}.green-workbench .extension-selection>label{min-width:160px;flex:1;display:grid;gap:4px;font-size:var(--ui-caption);margin:0}.green-workbench .extension-selection>label:last-child{flex:2;min-width:256px}.green-workbench .extension-selection select{width:100%;padding:4px 8px!important;min-height:32px}
 .green-workbench .extension-runtime-choice{padding:0;border:0;background:none;margin:8px 0;font-size:var(--ui-caption)}.green-workbench .extension-runtime-choice>summary,.green-workbench .extension-help>summary{font-size:var(--ui-caption);padding:4px 0}.green-workbench .extension-runtime-choice p{font-size:var(--ui-control);margin:8px 0}.green-workbench .extension-help{padding:0;border:0;background:none;margin:8px 0 16px}.green-workbench .extension-help p{font-size:var(--ui-control)}
-.green-workbench .extension-sources{margin:16px 0 24px;padding:0;border:0;background:none}.green-workbench .extension-sources>div{padding:12px 16px;background:var(--color-surface-raised);border:0;border-radius:var(--radius);margin:8px 0}.green-workbench .extension-sources strong{font-size:var(--ui-control);overflow-wrap:anywhere}.green-workbench .extension-sources span{font-size:var(--ui-caption);color:var(--color-muted-text)}.green-workbench .extension-sources label{display:grid;grid-template-columns:minmax(128px,1fr) minmax(160px,2fr);align-items:center;gap:12px;font-size:var(--ui-control);margin:12px 0 0}.green-workbench .extension-sources select{min-width:0;padding:4px 8px!important;min-height:32px}
-.green-workbench .extension-form,.green-workbench .extension-options{padding:0;border:0;background:none}.green-workbench .extension-common{display:grid;grid-template-columns:1fr 1fr;gap:16px 24px;padding:16px 0;margin:0}.green-workbench .extension-form-field{margin:0 0 16px;min-width:0}.green-workbench .extension-form-field .control-label{font-size:var(--ui-control);font-weight:600;display:block;margin:0 0 8px}.green-workbench .extension-form-field :is(input:not([type=checkbox]):not([type=radio]),select,textarea){width:100%;min-width:0}.green-workbench .extension-field-explained{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.green-workbench .extension-field-explained aside{font-size:var(--ui-caption);color:var(--color-muted-text);padding:0;background:none;border:0;line-height:1.7}.green-workbench .extension-field-explained aside p{margin:0}.green-workbench .extension-form-field .checkbox label{display:flex;align-items:start;line-height:1.6;gap:8px}.green-workbench .extension-form-field .checkbox input{margin-top:4px}.green-workbench .extension-form .field-object,.green-workbench .extension-form .field-array{min-width:0}.green-workbench .extension-array-action{margin-right:8px}.green-workbench .extension-check-actions{display:flex;gap:12px;align-items:center;min-height:48px;flex-wrap:wrap}.green-workbench .extension-check-actions p{font-size:var(--ui-control);margin:0}
+.green-workbench .extension-sources{margin:16px 0 24px;padding:0;border:0;background:none}.green-workbench .extension-sources>div{padding:12px 16px;background:var(--color-surface-raised);border:0;border-radius:var(--radius);margin:8px 0}.green-workbench .extension-sources strong{font-size:var(--ui-control);overflow-wrap:anywhere}.green-workbench .extension-sources span{font-size:var(--ui-caption);color:var(--color-muted-text)}.green-workbench .extension-sources select{min-width:0;padding:4px 8px!important;min-height:32px}
+.green-workbench .extension-form,.green-workbench .extension-options{padding:0;border:0;background:none}.green-workbench .extension-check-actions{display:flex;gap:12px;align-items:center;min-height:48px;flex-wrap:wrap}.green-workbench .extension-check-actions p{font-size:var(--ui-control);margin:0}
 .green-workbench .extension-dispatch-review{padding:16px;border:1px solid var(--ui-control-border);background:var(--color-surface-raised);border-radius:var(--radius);margin:24px 0}.green-workbench .extension-history{margin-top:32px;padding-top:24px;border-top:1px solid var(--ui-divider)}.green-workbench .filter-bar{padding:12px 0;gap:16px;background:none;border:0}.green-workbench .filter-bar label{font-size:var(--ui-caption);gap:4px}.green-workbench .filter-bar select,.green-workbench .filter-bar input{padding:4px 8px!important;height:32px}.green-workbench .filter-bar>span{font-size:var(--ui-caption);color:var(--color-muted-text)}
 .green-workbench .plot-panel,.green-workbench .plot-settings{padding:16px;border:1px solid var(--ui-divider);background:var(--color-surface);box-shadow:none}.green-workbench .plot-toolbar,.green-workbench .plot-actions{gap:8px}.green-workbench .local-plot{max-width:100%;height:auto}.green-workbench .plot-panel canvas{max-width:100%}
-@media(max-width:1200px){.green-workbench .result-evidence-strip{gap:12px}.green-workbench .metric-grid{gap:16px}.green-workbench .extension-common{grid-template-columns:1fr}}
-@media(max-width:900px){.green-workbench .node-results{padding:16px}.green-workbench .node-results>.page-heading{flex-wrap:wrap;gap:12px}.green-workbench .result-evidence-strip,.green-workbench .metric-grid{grid-template-columns:1fr 1fr}.green-workbench .result-context>label{min-width:128px}.green-workbench .result-context>label:last-child{min-width:192px}.green-workbench .section-action-heading{flex-wrap:wrap}.green-workbench .result-sections{gap:12px}.green-workbench .extension-sources label{grid-template-columns:1fr}}
+@media(max-width:1200px){.green-workbench .result-evidence-strip{gap:12px}.green-workbench .metric-grid{gap:16px}}
+@media(max-width:900px){.green-workbench .node-results{padding:16px}.green-workbench .node-results>.page-heading{flex-wrap:wrap;gap:12px}.green-workbench .result-evidence-strip,.green-workbench .metric-grid{grid-template-columns:1fr 1fr}.green-workbench .result-context>label{min-width:128px}.green-workbench .result-context>label:last-child{min-width:192px}.green-workbench .section-action-heading{flex-wrap:wrap}.green-workbench .result-sections{gap:12px}}
 .green-workbench .result-feedback:empty{display:none}.green-workbench .node-results>.page-heading>.result-mode{margin:0}.green-workbench .node-results>.problem-note-entry>button:first-child{margin:0 0 8px;padding:4px 0;border:0;background:none;color:var(--color-muted-text)}
 
 .node-results .result-disclosure {
@@ -28,3 +28,67 @@
 }
 .result-disclosure::before {content:'▸'}
 .result-disclosure[aria-expanded=true]::before {content:'▾'}
+
+/* Give the complete remote path its own line, even with long host or job names. */
+.green-workbench .node-results>.result-directory {margin:0 0 14px;padding:0;border:0}
+.green-workbench .result-directory .remote-result-path {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;
+  padding:10px 14px;margin:8px 0 0;align-items:center;font-size:var(--ui-control);
+}
+.result-directory .remote-result-path strong {overflow-wrap:anywhere}
+.result-directory .remote-result-path code {
+  grid-column:1/-1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;
+}
+.result-directory .remote-result-path .button {grid-column:2;grid-row:1}
+.green-workbench .node-results>.page-heading>.result-mode {margin-inline-start:auto}
+.green-workbench .result-context>label select {min-width:0;width:100%}
+.green-workbench .result-files {container:files / inline-size}
+.green-workbench .result-files .section-action-heading {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:4px;
+}
+.result-files .file-toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;margin-inline-start:auto}
+.result-files .file-toolbar :is(.file-collection,.manifest-export) {margin:0;min-width:0;max-width:100%}
+.result-files .file-toolbar:has(.collection-selector,.collection-jobs li,.manifest-export p) {flex-basis:100%;margin:0}
+.result-files .file-toolbar .file-collection:has(.collection-selector,.collection-jobs li) {flex-basis:100%}
+.green-workbench .result-files .filter-bar {margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:8px 14px;align-items:end}
+.green-workbench .result-files .filter-bar label {min-width:0;margin:0}
+.green-workbench .result-files .filter-bar span {align-self:end;line-height:var(--field-height)}
+.green-workbench .result-files .atoms-scroll table {table-layout:fixed;width:100%;min-width:0}
+.green-workbench .result-files .atoms-scroll :is(th,td) {padding:8px;vertical-align:middle;overflow-wrap:anywhere;white-space:normal}
+.result-files .atoms-scroll th:first-child {width:6.5em}
+.result-files .atoms-scroll th:nth-child(3) {width:6.5em}
+.result-files .atoms-scroll th:nth-child(4) {width:10em}
+.result-files .atoms-scroll th:last-child {width:13em}
+.result-files .artifact-actions {display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.result-files .artifact-actions>* {white-space:nowrap}
+.result-files .artifact-actions>.danger {margin-inline-start:auto}
+.result-files .file-preview h4 {overflow-wrap:anywhere}
+@container files (max-width:760px) {
+  .result-files .atoms-scroll th:first-child {width:16%}
+  .result-files .atoms-scroll th:nth-child(3) {width:14%}
+  .result-files .atoms-scroll th:nth-child(4) {width:17%}
+  .result-files .atoms-scroll th:last-child {width:29%}
+  .green-workbench .result-files .atoms-scroll :is(th,td) {padding-inline:5px}
+}
+@container files (max-width:610px) {
+  .result-files .file-toolbar {margin-inline-start:0}
+  .green-workbench .result-files .filter-bar {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .green-workbench .result-files .filter-bar span {grid-column:1/-1;line-height:1.5}
+  .green-workbench .result-files .atoms-scroll table {min-width:540px}
+}
+
+/* Keep the comparison view aligned to the same outer margins as the selected result. */
+.green-workbench .node-results>.compare-results {padding:0;overflow:visible}
+.green-workbench .compare-results>.handoff-heading {
+  display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 12px;
+}
+.green-workbench .compare-results>.handoff-heading h2 {font-size:var(--ui-section);margin:0}
+.green-workbench .compare-results .comparison-picker label {
+  display:flex;flex-direction:row;align-items:flex-start;gap:10px;
+  font-size:var(--ui-control);padding:10px 6px;margin:0;cursor:pointer;
+}
+.green-workbench .compare-results .comparison-picker label>span {min-width:0;overflow-wrap:anywhere}
+.green-workbench .compare-results .comparison-picker label>input {margin:2px 0 0;flex:none}
+.compare-results .comparison-picker label:has(input:checked) {background:var(--color-accent-soft)}
+.comparison-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.comparison-actions>span {font-size:var(--ui-control);color:var(--ui-muted);margin-inline-end:auto}

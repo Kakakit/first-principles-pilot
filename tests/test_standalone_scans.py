@@ -115,7 +115,7 @@ class StandaloneScanTests(unittest.TestCase):
                 self.assertEqual(report['errors'],[])
                 self.assertEqual(report['stage'],kind)
                 if kind!='relax':self.assertIn('NSW = 0',report['files']['INCAR'])
-                if kind=='vasp-wannier':self.assertIn('NCORE = 1',report['files']['INCAR'])
+                if kind=='vasp-wannier':self.assertNotIn('NCORE',report['incar_tags'])
 
     def test_prepare_keeps_scan_stage_and_ordinary_audit(self):
         batch=self.frozen();case=batch['cases'][0]

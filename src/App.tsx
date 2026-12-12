@@ -242,8 +242,11 @@ export default function App() {
   const node=project.nodes.find(n=>n.id===selected);
   useEffect(()=>{nodeSelections.current.set(project.id,project.nodes.some(n=>n.id===selected)?selected:null);setNodeEditOpen(false);setNodeAdvancedOpen(false);setSnapshotOpen(false);},[project.id,selected]);
   const configurable=configurationNodes(project);
+  const editLayout=useRef<(()=>void)|null>(null);
   const activeCalculation=configurable.find(item=>item.id===selected)||configurable[0];
   const openConfiguration=()=>navigate({page:'config',nodeId:activeCalculation?.id||null});
+  const upstreamLabel=tab!=='config'&&tab!=='run'?'':tab==="run"&&runScope==="chain"?"以下方冻结计算链与复用来源为准":project.edges.filter(edge=>edge.target===activeCalculation?.id).map(edge=>project.nodes.find(item=>item.id===edge.source)?.data.label).filter(Boolean).join('、')||'尚未连接';
+  const nodeConfig=runScope!=='chain'&&activeCalculation&&!activeCalculation.data.continuationBatchId&&['relax','scf','dos','bands','vasp-wannier'].includes(activeCalculation.data.kind);
   const openRun=(scope:'node'|'chain',targetNodeId?:string,bundleId?:string)=>navigate({page:'run',nodeId:targetNodeId||activeCalculation?.id||null,runScope:scope,bundleId});
   const setRunScope=(scope:'node'|'chain')=>navigate({...navigation,runScope:scope});
   const updateAttempt=(nodeId:string,id:string,reason:'user'|'default'|'replace')=>{
@@ -439,18 +442,17 @@ export default function App() {
             next={(record,extension,rule)=>openAnalysisCard(record,{extension,rule})}/></div>
           :(tab==='config'||tab==='run')?<div className="workflow-page">
             <div className="workflow-context">
-              <label>{tab==="run"&&runScope==="chain"?"画布定位节点（不改变执行范围）":"当前计算节点"}<select aria-label="当前计算节点" value={activeCalculation?.id||''} onChange={e=>navigate({...navigation,nodeId:e.target.value,attemptId:"",subpage:undefined,bundleId:undefined})}>{[...configurable,...project.nodes.filter(n=>n.data.kind==='analysis')].map(item=><option key={item.id} value={item.id}>{item.data.label}{item.data.label!==catalog[item.data.kind].label?" · "+catalog[item.data.kind].label:""}</option>)}</select></label>
-              {activeCalculation?.data.kind!=='program'&&<div className="workflow-source"><span>{tab==="run"&&runScope==="chain"?"执行范围":"直接上游"}</span><strong>{tab==="run"&&runScope==="chain"?"以下方冻结计算链与复用来源为准":project.edges.filter(edge=>edge.target===activeCalculation?.id).map(edge=>project.nodes.find(item=>item.id===edge.source)?.data.label).filter(Boolean).join('、')||'尚未连接'}</strong></div>}
+              <label>{tab==="run"&&runScope==="chain"?"画布定位节点（不改变执行范围）":"当前计算节点"}<select aria-label="当前计算节点" title={activeCalculation?.data.label} value={activeCalculation?.id||''} onChange={e=>navigate({...navigation,nodeId:e.target.value,attemptId:"",subpage:undefined,bundleId:undefined})}>{[...configurable,...project.nodes.filter(n=>n.data.kind==='analysis')].map(item=><option key={item.id} value={item.id}>{item.data.label}{item.data.label!==catalog[item.data.kind].label?" · "+catalog[item.data.kind].label:""}</option>)}</select></label>
+              {activeCalculation?.data.kind!=='program'&&<div className="workflow-source"><span>{tab==="run"&&runScope==="chain"?"执行范围":"直接上游"}</span><strong title={upstreamLabel}>{upstreamLabel}</strong></div>}
               {activeCalculation?.data.kind!=='program'&&<label>计算范围<select aria-label="运行范围" value={runScope} onChange={e=>setRunScope(e.target.value as typeof runScope)}><option value="node">当前节点{activeCalculation?.data.kind==='scan'?'的参数迭代批次':''}</option><option value="chain">计算链：选择多个 VASP 节点</option></select></label>}
               {tab==='config'&&['relax','scf','dos','bands','vasp-wannier'].includes(calculationKind(activeCalculation??undefined,project)||'')&&<button className="button" onClick={()=>{
-                const trigger=document.querySelector<HTMLButtonElement>('[data-edit-parameter-layout]');
-                if(trigger){trigger.click();requestAnimationFrame(()=>document.querySelector('.module-layout-editor')?.scrollIntoView({block:'start'}));}
-                else if(document.querySelector('.module-layout-editor'))document.querySelector('.module-layout-editor')?.scrollIntoView({block:'start'});
+                if(editLayout.current)editLayout.current();
                 else navigate({page:'settings',section:'parameter-modules',focus:'modules-'+calculationKind(activeCalculation??undefined,project)});
               }}>管理参数模块</button>}
-              {tab==='config'&&<button className="button" onClick={()=>openRun('node')}>运行审阅与历史</button>}
+              {tab==='run'&&nodeConfig&&<button className="button" onClick={openConfiguration}>返回计算配置</button>}
+              {tab==='config'&&!nodeConfig&&<button className="button" onClick={()=>openRun('node')}>运行审阅与历史</button>}
             </div>
-            {runScope==='chain'&&activeCalculation?.data.kind!=='program'?<ChainPanel chainId={navigation.chainId} key={project.id+':'+(navigation.chainId||'')} project={project} initialNodeId={selected} view={tab==='config'?'config':'run'} onReview={id=>navigate({page:'run',nodeId:selected,runScope:'chain',chainId:id})} onOpenStep={(id,attempt)=>openWorkspace(attempt?'results':'config',id,attempt||undefined)} onConfigure={()=>navigate({page:'config',nodeId:selected,runScope:'chain'})}/>:activeCalculation?<CalculationWorkspace onContinuationCreated={!syncReadOnly&&disk.ready?acceptContinuation:undefined} onProject={next=>changeProject(()=>next)} key={project.id+activeCalculation.id} project={project} nodeId={activeCalculation.id} view={tab==='config'?'config':'run'}
+            {runScope==='chain'&&activeCalculation?.data.kind!=='program'?<ChainPanel chainId={navigation.chainId} key={project.id+':'+(navigation.chainId||'')} project={project} initialNodeId={selected} view={tab==='config'?'config':'run'} onReview={id=>navigate({page:'run',nodeId:selected,runScope:'chain',chainId:id})} onOpenStep={(id,attempt)=>openWorkspace(attempt?'results':'config',id,attempt||undefined)} onConfigure={()=>navigate({page:'config',nodeId:selected,runScope:'chain'})}/>:activeCalculation?<CalculationWorkspace layoutRef={editLayout} onContinuationCreated={!syncReadOnly&&disk.ready?acceptContinuation:undefined} onProject={next=>changeProject(()=>next)} key={project.id+activeCalculation.id} project={project} nodeId={activeCalculation.id} view={tab==='config'?'config':'run'}
               bundleId={navigation.bundleId} configPart={(navigation.focus||nav.view?.scroll!==undefined?undefined:navigation.subpage) as 'physics'|'source'|'files'|undefined}
               onReview={bundleId=>openRun('node',activeCalculation.id,bundleId)}
               onConfigure={openConfiguration} initialAttemptId={resultAttemptId} onAttemptChange={(id,reason)=>updateAttempt(activeCalculation.id,id,reason)} onResults={(nodeId,attemptId,subpage)=>{if(subpage)navigate({page:'results',projectId:project.id,nodeId,attemptId,subpage});else openWorkspace('results',nodeId,attemptId);}}

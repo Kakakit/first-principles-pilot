@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {errorMessage,requestJson} from './apiClient';
 import type {Project} from './model';
 import type {ContinuationCreated} from './scanContinuation';
+import {electronicFiles} from './restart';
 import './continuation.css';
 
 type Choice={case_id:string;index:number;attempt_id:string;parameters:{key:string;value:string}[];eligible:boolean;reason:string;alias?:string;job_id?:string};
@@ -12,7 +13,7 @@ export default function ContinueScan({project,batchId,initialAttemptId,onCreated
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [choices,setChoices]=useState<Choice[]>([]),[selected,setSelected]=useState<string[]>([]),[children,setChildren]=useState<ContinuationCreated[]>([]);
  const [name,setName]=useState('后续 SCF'),[incar,setIncar]=useState(''),[grid,setGrid]=useState(''),[center,setCenter]=useState('Gamma');
- const [files,setFiles]=useState('structure'),[acknowledge,setAcknowledge]=useState(false),[preview,setPreview]=useState<Preview|null>(null);
+ const [files,setFiles]=useState('structure'),[preview,setPreview]=useState<Preview|null>(null);
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<AbortController|null>(null);
  useEffect(()=>{if(open&&!dialog.current?.open)dialog.current?.showModal();},[open]);
  useEffect(()=>()=>{request.current?.abort();},[]);
@@ -31,7 +32,7 @@ export default function ContinueScan({project,batchId,initialAttemptId,onCreated
  const inspect=()=>void act(async signal=>{
   const data=await requestJson('/api/scan-continuations/preview',{project,source_batch_id:batchId,
    selections:choices.filter(item=>selected.includes(item.case_id)).map(item=>({case_id:item.case_id,attempt_id:item.attempt_id})),
-   name,incar,grid,center,files,acknowledge_differences:acknowledge},undefined,{signal});
+   name,incar,grid,center,files},undefined,{signal});
   if(!signal.aborted)setPreview(data);
  });
  const create=()=>void act(async signal=>{
@@ -51,8 +52,12 @@ export default function ContinueScan({project,batchId,initialAttemptId,onCreated
    <fieldset disabled={busy} className="continuation-options"><label className="workbench-field-line"><span className="field-line-name">批次名称</span><input value={name} maxLength={200} onChange={event=>change(()=>setName(event.target.value))}/></label>
     <label className="workbench-field-line"><span className="field-line-name">统一 INCAR 覆盖（选填）</span><textarea value={incar} maxLength={20000} placeholder={'例如 ENCUT = 520\nEDIFF = 1E-7'} onChange={event=>change(()=>setIncar(event.target.value))}/></label>
     <div className="parameter-grid"><label>统一 k 网格（选填）<input value={grid} placeholder="留空继承各 case 的网格" onChange={event=>change(()=>setGrid(event.target.value))}/></label>{grid.trim()&&<label>网格中心<select value={center} onChange={event=>change(()=>setCenter(event.target.value))}><option>Gamma</option><option>Monkhorst-Pack</option></select></label>}
-     <label>接力文件<select value={files} onChange={event=>change(()=>setFiles(event.target.value))}><option value="structure">仅结构</option><option value="charge">结构与 CHGCAR</option><option value="both">结构、CHGCAR 与 WAVECAR</option></select></label></div>
-    {files!=='structure'&&<label className="checkbox-row"><input type="checkbox" checked={acknowledge} onChange={event=>change(()=>setAcknowledge(event.target.checked))}/>已核对电子初值的参数差异</label>}
+     <div className="restart-files"><strong>接力文件</strong><span>各 case 的 CONTCAR</span>
+      {(['charge','wave'] as const).map(which=><label key={which}><input type="checkbox" checked={files==='both'||files===which}
+       onChange={event=>{const checked=event.target.checked;
+        change(()=>setFiles(electronicFiles(which==='charge'?checked:['charge','both'].includes(files),
+         which==='wave'?checked:['wave','both'].includes(files))));}}/>{which==='charge'?'CHGCAR':'WAVECAR'}</label>)}
+     </div></div>
     <div className="action-row"><button className="text-button" onClick={()=>change(()=>setSelected(choices.filter(item=>item.eligible).map(item=>item.case_id)))}>选择全部可用 case</button><button className="text-button" onClick={()=>change(()=>setSelected([]))}>清空选择</button><span>已选 {selected.length} / {choices.length}</span></div>
     <div className="atoms-scroll"><table><thead><tr><th>选择</th><th>来源 case</th><th>扫描条件</th><th>原运行 / 主机</th><th>可用性</th></tr></thead><tbody>{choices.map(item=><tr key={item.case_id}><td><input type="checkbox" aria-label={`选择 Case ${item.index+1}`} disabled={!item.eligible} checked={selected.includes(item.case_id)} onChange={event=>change(()=>setSelected(old=>event.target.checked?[...old,item.case_id]:old.filter(id=>id!==item.case_id)))}/></td><td>{item.index+1}</td><td>{item.parameters.map(parameter=>`${parameter.key}=${parameter.value}`).join(' · ')}</td><td>{item.job_id||'尚无运行'} · {item.alias||'—'}</td><td>{item.eligible?'完成与收敛证据可用':item.reason}</td></tr>)}</tbody></table></div>
    </fieldset>

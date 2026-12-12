@@ -55,7 +55,7 @@ export function instantiateBatch(project:Project,selection:string[],files:BatchI
         const data=clearExecutionBindings(source.data);
         const rule=source.data.sourceDraft as Record<string,unknown>|undefined;
         if(rule?.mode==='upstream'&&stage>1||rule?.mode==='new'){
-          node.data.sourceDraft=Object.fromEntries(Object.entries(rule).filter(([key])=>['mode','purpose','files','read_charge'].includes(key)));
+          node.data.sourceDraft=Object.fromEntries(Object.entries(rule).filter(([key])=>['mode','purpose','files','read_charge','inherit_structure'].includes(key)));
         }
         node.data.params=data.params;
         node.data.note=data.note;

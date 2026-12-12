@@ -185,17 +185,13 @@ def _workflow_project(project, ordered):
         values = item['data'].setdefault('parameters', {'values': {}}).setdefault('values', {})
         shared = result.get('parameters', {}).get('shared', {}).get('values', {})
         before = {tag: values.get(tag, shared.get(tag)) for tag in ('LWAVE', 'LCHARG')}
-        if kind == 'relax':
-            values['LWAVE'] = 'true'
-            needs_charge = any(e['source'] == key and nodes[e['target']]['data']['kind'] in KINDS and 'CHGCAR' in source_contracts.plan(result, e['target'])['required_files'] for e in result['edges'])
-            if needs_charge:values['LCHARG']='true'
-            else:values.setdefault('LCHARG','false')
-        elif kind == 'scf':
-            values.update(LWAVE='true', LCHARG='true')
-        else:
-            values.setdefault('LWAVE', 'false')
-            values.setdefault('LCHARG', 'false')
-        differences[key] = {tag: {'before': before[tag], 'after': values[tag]}
+        from . import incar_text
+        layer=item['data']['parameters']
+        explicit,_,_,_=incar_text.resolve([('共享',shared,result.get('parameters',{}).get('shared',{}).get('manualIncarText','')),('节点',values,layer.get('manualIncarText',''))])
+        if not incar_text.complete(layer):
+            for tag in ('LWAVE','LCHARG'):
+                if tag not in explicit:values[tag]='true' if kind in ('relax','scf') else 'false'
+        differences[key] = {tag: {'before': before[tag], 'after': values.get(tag)}
                             for tag in before if before[tag] != values.get(tag)}
         direct_parent=next((e['source'] for e in result['edges'] if e['target']==key),None)
         if kind == 'bands' and nodes.get(direct_parent,{}).get('data',{}).get('kind')!='scan':
@@ -282,20 +278,21 @@ def _reuse(project, nodes, parents, ordered, reports, source_alias, choices, mod
                 candidate.update(eligible=True, differences=_input_differences(draft, manifest, files),
                                  evidence=verdict, files=receipt, source_path=ex.attempt_path(record)['shell'],
                                  bundle_id=record['bundle_id'], verification_mode=mode)
-                frozen_reports[record['id']] = {'files': {'INCAR': files['INCAR'].decode()},
+                frozen_reports[record['id']] = {'files': {k:v.decode() for k,v in files.items() if k in ('INCAR','POSCAR','KPOINTS')},
                                                'potcar': {'sha256': manifest['files']['POTCAR']['sha256']}}
             except (ValueError, KeyError, OSError) as exc:
                 candidate['reason'] = str(exc)
             candidates.append(candidate)
         eligible = [item for item in candidates if item['eligible']]
-        selected = next((item for item in eligible if item['attempt_id'] == choices.get(parent)), None)
-        if not choices.get(parent):
-            consumes_electronic = any(parents[key] == parent and reports[key]['source_plan']['electronic_usage'] != 'none' for key in ordered)
-            matching=[item for item in eligible if not consumes_electronic or not item['differences']]
-            selected=matching[0] if matching else None
-        reason = '' if selected else ('所选历史来源当前不可用' if choices.get(parent) else
-                                     '有多个来源或输入差异，请显式选择历史结果' if eligible else
+        pins = {reports[key]['source_plan']['draft'].get('attempt_id') for key in ordered
+                if parents[key] == parent and reports[key].get('dependencies')}
+        pins.discard(None)
+        requested = choices.get(parent) or next(iter(pins), None)
+        selected = next((item for item in eligible if not requested or item['attempt_id'] == requested), None)
+        reason = '' if selected else ('所选历史来源当前不可用' if requested else
                                      '尚无提供 ' + '、'.join(sorted(names)) + ' 的合格结果')
+        if len(pins)>1 and not choices.get(parent):
+            selected, reason = None, '多个下游指定的历史来源不同，请为本次计算链选择共用来源'
         sources.append({'node_id': parent, 'label': nodes[parent]['data']['label'],
                         'required_files': sorted(names), 'candidates': candidates,
                         'selected_attempt_id': selected['attempt_id'] if selected else None,
@@ -389,6 +386,7 @@ def _preview(project, node_ids, source_alias=None, reuse_sources=None, verificat
                                                         **{k:v.encode() for k,v in a['files'].items() if k in ('KPOINTS','POSCAR')},
                                                         'POTCAR': inputs.potcar_bytes(a['potcar']['sha256'])}, b)
             b['errors'].extend(review['blockers'])
+            b['warnings'].extend(review['warnings'] + review['differences'])
         old, new = a.get('files', {}).get('INCAR', '').encode(), b.get('files', {}).get('INCAR', '').encode()
         for tag in MODEL_TAGS:
             before, after = ex._incar_value(old, tag), ex._incar_value(new, tag)
@@ -692,6 +690,8 @@ def _band_bundle(run, step, source_id):
     source = ex.get(source_id)
     manifest, _ = ex.bundle(step['bundle_id'], allow_dependencies=True)
     structure_file = manifest.get('source_plan', {}).get('structure_file', 'CONTCAR')
+    if not structure_file:
+        return  # The path was generated from the configured structure in _workflow_project.
     preview = artifacts.preview(source_id, structure_file, 'head', 262144, True)
     if preview.get('partial') or not preview.get('structure'):
         raise ValueError('SCF 实际结构不完整，能带路径未生成')

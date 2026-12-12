@@ -55,11 +55,11 @@ test('static to relax requires NSW, preserves usable values and respects explici
   n.data.parameters!.values.NSW=null;assert.equal(effectiveParameters(p,n).NSW.value,null);
 });
 
-test('interface effective parallel values match execution contract without modifying old draft',()=>{
+test('interface parallel defaults remain editable without modifying old draft',()=>{
   const p=newProject('test'),n=makeStep('vasp-wannier');p.nodes.push(n);
-  assert.deepEqual(n.data.parameters?.values,{NSW:'0',IBRION:'-1',NCORE:'1'});
+  assert.equal(n.data.parameters?.values.NSW,'0');assert.equal(n.data.parameters?.values.NCORE,'1');assert.equal(n.data.parameters?.values.LWANNIER90,'true');
   n.data.parameters!.values.NCORE='6';n.data.parameters!.values.KPAR='2';const before=structuredClone(n);
-  const e=effectiveParameters(p,n);assert.equal(e.NCORE.value,'1');assert.equal(e.KPAR.value,'1');assert.equal(e.NCORE.source,'节点执行合同');assert.deepEqual(n,before);
+  const e=effectiveParameters(p,n);assert.equal(e.NCORE.value,'6');assert.equal(e.KPAR.value,'2');assert.equal(e.NCORE.source,'节点覆盖');assert.deepEqual(n,before);
 });
 
 test('a comparison draft keeps only incoming edges and never copies approval',async()=>{

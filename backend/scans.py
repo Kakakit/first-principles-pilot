@@ -131,7 +131,8 @@ def geometry_baseline(project, base_id, scope):
     report = inputs.generate(project, base_id)
     if report['errors']:
         raise ValueError('请先修正基础输入：' + '；'.join(report['errors']))
-    source_contracts.validate_pead(report['files']['INCAR'])
+    from .input_policy import advise
+    advise(report['warnings'],source_contracts.validate_pead,report['files']['INCAR'])
     from .scan_geometry import validate_source
     validate_source(report['source_plan'])
     contract = source_contracts.freeze(project, base_id, report, 'lightweight', scope)
@@ -252,13 +253,26 @@ def preview(project, scan_node_id, base_node_id, dimensions=None, mode='vasp', f
     baseline = geometry_baseline(project, base_node_id, scan_node_id) if any(d['kind'] == 'poscar' for d in dimensions) else None
     cases = []
     seen_inputs = set()
-    base_files = inputs.generate(project, base_node_id)['files']
+    base_report = inputs.generate(project, base_node_id)
+    base_files = base_report['files']
+    # Resolve once for the whole scan. A newly completed attempt must not
+    # silently change the source between review and freezing individual cases.
+    from . import source_contracts
+    origin, source_inputs = None, None
+    if (base_report.get('source_plan') or {}).get('required_files'):
+        selection = source_contracts.resolve(project, base_node_id, scan_node_id, report=base_report)
+        origin = selection.get('selected_attempt_id')
+        if origin and not selection['blockers']:
+            _, source_inputs = source_contracts.actual_inputs(ex.get(origin))
     if baseline:
         base_files = {**base_files, 'POSCAR': baseline['text']}
         base_files.pop('POSCAR.reference', None)
     for index, values in enumerate(itertools.product(*axes)):
         case = case_project(project, base_node_id, dimensions, values, baseline)
         report = inputs.generate(case, base_node_id)
+        if source_inputs and report.get('source_plan'):
+            review = source_contracts.review_inputs(report['source_plan'], source_inputs, report)
+            report['warnings'].extend(review['warnings'] + review['differences'])
         for dimension in dimensions:
             if dimension['kind'] == 'incar' and dimension['tag'] not in parameter_catalog.KNOWN and dimension['tag'] not in parameter_catalog.DEFINITIONS:
                 report['warnings'].append(dimension['tag']+' 为自定义 INCAR tag，已按原文写入；目标 VASP 是否识别需自行确认')
@@ -281,10 +295,14 @@ def preview(project, scan_node_id, base_node_id, dimensions=None, mode='vasp', f
         from .scan_geometry import KEYS
         cases.append({'index':index, 'parameters':[{'kind':d['kind'],'key':KEYS[d.get('mode', 'volume_ratio')] if d['kind'] == 'poscar' else d.get('tag') or d.get('element') or 'grid','value':v} for d,v in zip(dimensions,values)], 'input_hashes':hashes, 'input_diff':differences, 'errors':errors, 'warnings':report['warnings'], 'dependencies':report['dependencies'], **({'geometry': geometry_scan} if geometry_scan else {})})
     definition = {'project':project,'scan_node_id':scan_node_id,'base_node_id':base_node_id,'dimensions':dimensions}
+    if origin:
+        definition['source_attempt_id'] = origin
     if baseline:
         definition['geometry_baseline'] = {k:v for k,v in baseline.items() if k != 'text'}
     result = {'project_id':project['id'], 'scan_node_id':scan_node_id, 'base_node_id':base_node_id, 'stage':calculation_kind(base, project), 'dimensions':dimensions, 'case_count':count, 'cases':cases, 'ready':all(not c['errors'] for c in cases), 'definition_hash':digest(definition)}
-    if _include_baseline: result['_geometry_baseline'] = baseline
+    if _include_baseline:
+        result['_geometry_baseline'] = baseline
+        result['_source_attempt_id'] = origin
     return result
 
 
@@ -401,6 +419,7 @@ def freeze(project, scan_node_id, base_node_id, dimensions, reason, expected_def
     report = preview(project,scan_node_id,base_node_id,dimensions,_include_baseline=True)
     dimensions = report['dimensions']
     baseline = report.pop('_geometry_baseline')
+    origin = report.pop('_source_attempt_id')
     if expected_definition_hash is not None and report['definition_hash']!=expected_definition_hash:
         raise ValueError('基础输入或扫描定义已变化，请重新预览')
     if not report['ready']: raise ValueError('存在输入错误的 case，不能冻结')
@@ -413,6 +432,8 @@ def freeze(project, scan_node_id, base_node_id, dimensions, reason, expected_def
         if not base['data'].get('sourceDraft'):
             from .source_contracts import draft
             base['data']['sourceDraft']=draft(case,base_node_id)[0]
+        if origin:
+            base['data']['sourceDraft']['attempt_id'] = origin
         frozen = inputs.freeze(case,base_node_id,reason,execution_scope=scan_node_id)
         cases.append({**item,'id':hashlib.sha256((batch_id+':'+str(item['index'])+':'+packed(item['parameters'])).encode()).hexdigest()[:24], 'bundle_id':frozen['id'], 'state':'PENDING', 'attempt_id':None, 'attempt_history':[], 'retry_count':0})
     batch = {'schema':'fpilot.vasp-scan.v2' if base_node_id == scan_node_id else SCHEMA,'id':batch_id,'project_id':project['id'],'scan_node_id':scan_node_id,'base_node_id':base_node_id,'stage':report['stage'],'definition_hash':report['definition_hash'],'dimensions':dimensions,'cases':cases,'state':'FROZEN','created_at':ex.now(),'reason':reason.strip()}

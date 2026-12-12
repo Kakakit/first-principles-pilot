@@ -70,9 +70,9 @@ class ChainRunTests(unittest.TestCase):
             _, files = ex.bundle(step['bundle_id'], allow_dependencies=True)
             incar = files['INCAR']
             if step['stage'] == 'relax':
-                self.assertEqual(ex._incar_value(incar, 'LWAVE'), '.TRUE.')
+                self.assertEqual(ex._incar_value(incar, 'LWAVE'), '.FALSE.')
             if step['stage'] == 'scf':
-                self.assertEqual(ex._incar_value(incar, 'LCHARG'), '.TRUE.')
+                self.assertEqual(ex._incar_value(incar, 'LCHARG'), '.FALSE.')
                 self.assertEqual(ex._incar_value(incar, 'LWAVE'), '.TRUE.')
             if step['stage'] in ('dos', 'bands'):
                 self.assertEqual(ex._incar_value(incar, 'LWAVE'), '.FALSE.')

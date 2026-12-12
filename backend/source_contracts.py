@@ -57,9 +57,9 @@ def draft(project, node_id):
     parent_stage = calculation_kind(nodes[parent], project) if parent else None
     value = {'mode': 'upstream' if parent_stage and parent_stage != 'structure' else 'new',
              'purpose': 'charge', 'files': 'charge', **(nodes[node_id]['data'].get('sourceDraft') or {})}
-    if value['mode'] not in MODES or value['purpose'] not in ('charge', 'continue') or value['files'] not in ('structure', 'charge', 'both'):
+    if value['mode'] not in MODES or value['purpose'] not in ('charge', 'continue') or value['files'] not in ('structure', 'charge', 'wave', 'both'):
         raise ValueError('计算来源配置无效')
-    if 'read_charge' in value and type(value['read_charge']) is not bool:
+    if any(key in value and type(value[key]) is not bool for key in ('read_charge','inherit_structure')):
         raise ValueError('电子初值选择无效')
     value.setdefault('read_charge', parent_stage == 'scf')
     return value, parent
@@ -75,23 +75,31 @@ def plan(project, node_id, values=None):
     if mode == 'upstream' and parent_stage in (None, 'structure'):
         raise ValueError('上游依赖需要连接 relax 或 SCF；结构节点使用新计算')
     if stage in FIXED and (mode != 'upstream' or parent_stage != 'scf'):
-        raise ValueError('本阶段必须读取已连接 SCF 的固定电荷与实际结构')
+        raise ValueError('本阶段需要连接 SCF 节点并选择上游来源')
     if upstream and parent_stage not in ('relax', 'scf'):
         raise ValueError('VASP 来源须为结构、relax 或 SCF')
     if value['purpose'] == 'continue' and stage != 'relax':
         raise ValueError('继续未完成优化仅适用于 relax')
     structure = ('CONTCAR' if parent_stage == 'relax' else 'POSCAR') if upstream else (
         'CONTCAR' if value['purpose'] == 'continue' else 'POSCAR' if mode == 'self' else None)
-    charge = stage in FIXED or mode in ('self', 'manual') and value['files']!='structure' or (
-        mode == 'upstream' and value['files']!='structure' and (value['read_charge'] or value['files'] == 'both'))
-    wave = mode != 'new' and value['files'] == 'both'
+    if not value.get('inherit_structure', structure is not None):
+        structure = None
+    elif not structure and mode == 'manual':
+        structure = 'POSCAR'
+    # Older drafts used read_charge in addition to files and always read
+    # CHGCAR on fixed-density stages. Checkbox drafts state each role explicitly.
+    charge = value['files'] in ('charge', 'both') and mode != 'new'
+    if 'inherit_structure' not in value:
+        charge = stage in FIXED or (charge and (not upstream or value['read_charge'] or value['files']=='both'))
+    wave = mode != 'new' and value['files'] in ('wave','both')
     required = ([structure] if structure else []) + (['CHGCAR'] if charge else []) + (['WAVECAR'] if wave else [])
     initial = {'ISTART': wave_start(stage, values or {}, value['purpose'] == 'continue') if wave else 0,
-               'ICHARG': 11 if stage in FIXED else 1 if charge else 2}
+               'ICHARG': 11 if stage in FIXED and charge else 1 if charge else 0 if wave else 2}
+    upstream = upstream and bool(required)
     return {'schema': 'fpilot.source-plan.v2', 'mode': mode, 'purpose': value['purpose'],
             'files': value['files'], 'stage': stage, 'parent_id': parent if upstream else None,
             'parent_stage': parent_stage if upstream else None, 'structure_file': structure,
-            'required_files': required, 'electronic_usage': 'fixed' if stage in FIXED else 'initial' if charge else 'none',
+            'required_files': required, 'electronic_usage': 'fixed' if charge and stage in FIXED else 'initial' if charge else 'none',
             'initialization': initial, 'draft': value}
 
 
@@ -173,14 +181,16 @@ def eligible(record, mode, purpose, source_plan=None):
         evidence = record.get('evidence') or {}
         if record.get('state') != 'COMPLETED' or not evidence.get('vasp_timing') or evidence.get('wrapper_exit') not in (None, 0) or not evidence.get('output_sanity', True):
             reasons.append('程序尚未正常完成')
-        needs_electronic = stage == 'relax' or not source_plan or source_plan['electronic_usage'] != 'none'
+        needs_electronic = stage == 'relax' or not source_plan or bool({'CHGCAR','WAVECAR'}.intersection(source_plan.get('required_files', ('CHGCAR',))))
         if needs_electronic and not electronic(evidence):
             reasons.append('缺少最终电子收敛证据')
         if stage == 'relax' and evidence.get('ionic_converged', evidence.get('ionic_accuracy')) is not True:
             reasons.append('缺少离子收敛证据')
     elif record.get('state') not in ('COMPLETED', 'FAILED'):
         reasons.append('请先确认本轮已终止，UNKNOWN 不能用作续算来源')
-    if source_plan and source_plan.get('draft',{}).get('acknowledge_unverified'):
+    choice = (source_plan or {}).get('draft') or {}
+    if (choice.get('acknowledge_unverified') and record.get('state') in ('COMPLETED','FAILED')
+            and choice.get('attempt_id', record.get('id')) == record.get('id')):
         reasons=[r for r in reasons if r not in SCIENTIFIC_REASONS]
     return reasons
 
@@ -193,52 +203,39 @@ def compatibility(source_plan, record, report):
 
 
 def same_wave_sampling(old, new):
-    """Compare explicit inputs, or native meshes derived from the two run lattices."""
-    def text(value):
-        return value.decode() if isinstance(value, bytes) else value
-    if old.get('KPOINTS') or new.get('KPOINTS'):
-        return text(old.get('KPOINTS')) == text(new.get('KPOINTS'))
-    from . import incar_text
-    from pymatgen.io.vasp.inputs import Poscar
-    def mesh(files):
-        spacing, gamma = incar_text.native_spacing(incar_text.parse(text(files['INCAR']))[0])
-        lattice = Poscar.from_str(text(files['POSCAR'])).structure.lattice
-        return gamma, tuple(max(1, math.ceil(n / spacing)) for n in lattice.reciprocal_lattice.abc)
-    try:
-        return mesh(old) == mesh(new)
-    except (KeyError, ValueError, TypeError, IndexError):
-        return False
+    from .restart_review import sampling
+    previous = sampling(old)[0]
+    return previous is not None and previous == sampling(new)[0]
 
 
 def review_inputs(source_plan, old, report):
-    if source_plan['electronic_usage'] == 'none' and 'WAVECAR' not in source_plan['required_files']:
-        return {'blockers': [], 'differences': [], 'warnings': []}
-    new = report['files']['INCAR'].encode()
-    blockers, differences, warnings = [], [], []
-    fixed = source_plan['electronic_usage'] == 'fixed'
-    if hashlib.sha256(old['POTCAR']).hexdigest() != report['potcar']['sha256']:
-        (blockers if fixed else differences).append('POTCAR 与来源不同')
-    for name in MODEL_TAGS:
-        a, b = tag(old['INCAR'], name), tag(new, name)
-        if a == b:
-            continue
-        message = f'{name}：来源 {a or "未设置"} → 本次 {b or "未设置"}'
-        (blockers if fixed and name in ('GGA', 'METAGGA', 'LHFCALC', 'AEXX', 'HFSCREEN', 'LDAU', 'LDAUTYPE', 'LDAUL', 'LDAUU', 'LDAUJ') else differences).append(message)
-    if 'WAVECAR' in source_plan['required_files']:
-        if not same_wave_sampling(old,report['files']):
-            blockers.append('WAVECAR 的 k 点与本次不同或实际晶格尚不能核对；请选择仅 CHGCAR 或新计算')
-        a, b = tag(old['INCAR'], 'NBANDS'), tag(new, 'NBANDS')
-        if a is not None and (b is None or int(a) != int(b)):
-            blockers.append('WAVECAR 的 NBANDS 设置不同；请选择仅 CHGCAR 或新计算')
-        old_ncl = any(enabled(tag(old['INCAR'], k)) for k in ('LSORBIT', 'LNONCOLLINEAR'))
-        new_ncl = any(enabled(tag(new, k)) for k in ('LSORBIT', 'LNONCOLLINEAR'))
-        if source_plan['initialization']['ISTART'] == 2 and any(tag(old['INCAR'], k) != tag(new, k) for k in ('ISIF', 'ENCUT', 'PREC')):
-            blockers.append('ISTART=2 仅用于同一次变胞优化的连续续算；ISIF / ENCUT / PREC 改变时请重新选择续算目的')
-        if old_ncl and not new_ncl:
-            blockers.append('不能将非共线 WAVECAR 直接作为共线波函数续算')
-    if any(tag(old['INCAR'], k) != tag(new, k) for k in ('ISPIN', 'LSORBIT', 'LNONCOLLINEAR', 'SAXIS', 'MAGMOM')):
-        warnings.append('读取已有磁化密度时 MAGMOM 不会重新设置各原子的磁矩；共线磁化沿 SAXIS 解释，改变 SAXIS 可整体旋转磁化')
-    return {'blockers': blockers, 'differences': differences, 'warnings': warnings}
+    from . import restart_review
+    if not set(source_plan['required_files']).intersection(('CHGCAR','WAVECAR')):
+        return {'blockers': [], 'differences': [], 'warnings': [], 'checks': []}
+    try:
+        review = restart_review.compare(source_plan, old, report)
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return {'blockers': [], 'differences': [], 'warnings': ['输入尚不完整，续算兼容性待核对'], 'checks': []}
+    expected = (report.get('potcar') or {}).get('sha256')
+    same = hashlib.sha256(old['POTCAR']).hexdigest() == expected if old.get('POTCAR') and expected else None
+    review['checks'].append(dict(field='POTCAR', before='来源赝势', after='本次赝势',
+                                 status='待核对' if same is None else '一致' if same else '有差异'))
+    if same is False:
+        review['differences'].append('POTCAR 与来源不同')
+    structure = source_plan.get('structure_file')
+    status = '冻结时核对' if structure else '使用当前结构'
+    if not structure and old.get('POSCAR') and report['files'].get('POSCAR'):
+        try:
+            original = structure_geometry(old['POSCAR'])
+            target = structure_geometry(report['files']['POSCAR'].encode())
+            status = '几何一致' if compare_geometry(original, target) else '几何有差异'
+            if status == '几何有差异':
+                review['differences'].append('配置的 POSCAR 与来源几何不同，请核对电子初值')
+        except (KeyError, TypeError, ValueError, IndexError):
+            status = '原子顺序待核对'
+    review['checks'].append(dict(field='结构', before=structure or '来源结构',
+                                 after=structure or '当前 POSCAR', status=status))
+    return review
 
 
 def resolve(project, node_id, execution_scope=None, *, report=None):
@@ -248,10 +245,10 @@ def resolve(project, node_id, execution_scope=None, *, report=None):
     value, parent = draft(project, node_id)
     binding = branch_bindings.inspect(project['id'], branch_bindings.scopes(project, execution_scope or node_id))
     candidates = []
+    labels = {node['id']: node['data'].get('label') for node in project['nodes']}
     upstream = policy['parent_id'] is not None
-    for rec in ex.history(None, limit=10000):
-        if not policy['required_files']:
-            break
+    history_project = None if value['mode']=='manual' else project['id']
+    for rec in (ex.history(history_project, limit=10000) if policy['required_files'] else ()):
         if upstream and (rec.get('project_id') != project['id'] or attempt_owner(rec) != parent):
             continue
         if value['mode'] == 'self' and (rec.get('project_id') != project['id'] or attempt_owner(rec) != node_id):
@@ -268,22 +265,40 @@ def resolve(project, node_id, execution_scope=None, *, report=None):
                 reasons.append('缺少 ' + '、'.join(sorted(missing)))
                 verification = 'MISSING'
         try:
-            review = compatibility(policy, rec, report) if not report['errors'] else {'blockers': [], 'differences': [], 'warnings': []}
-        except (ValueError, KeyError, OSError):
-            review = {'blockers': ['来源输入不可核对'], 'differences': [], 'warnings': []}
-        reasons += review['blockers']
+            path = ex.attempt_path(rec)['shell']
+        except (ValueError, KeyError):
+            path = rec.get('remote_path_absolute', '')
+        evidence = rec.get('evidence') or {}
+        scientific = [r for r in reasons if r in SCIENTIFIC_REASONS]
         candidates.append({'id': rec['id'], 'alias': rec.get('config', {}).get('alias'), 'node_id': rec.get('node_id'),
                            'state': rec['state'], 'job_id': rec.get('job_id'), 'created_at': rec.get('created_at', ''),
-                           'eligible': not reasons, 'blockers': reasons, 'scientific_warnings':scientific_warnings(rec,'upstream' if upstream else value['mode'],{**policy,'draft':{}}), 'can_acknowledge':bool(reasons) and all(r in SCIENTIFIC_REASONS for r in reasons), 'differences': review['differences'],
-                           'warnings': review['warnings'], 'structure_file': policy['structure_file'],
+                           'eligible': not reasons, 'blockers': reasons, 'scientific_warnings':scientific,
+                           'can_acknowledge': bool(reasons) and rec['state'] in ('COMPLETED','FAILED') and reasons==scientific,
+                           'differences': [], 'warnings': [], 'structure_file': policy['structure_file'],
+                           'node_label': labels.get(attempt_owner(rec)) if rec.get('project_id') == project['id'] else None,
+                           'remote_path': path, 'electronic_converged': electronic(evidence),
                            'required_files': policy['required_files'], 'verification_status': verification,
                            'verified_at': checked.get('refreshed_at') if checked else None,
-                           **case_info(rec), 'observed_files': [f for f in checked['files'] if f['path'] in policy['required_files']] if checked else []})
+                           **case_info(rec), 'observed_files': [f for f in checked['files'] if f['path'] in ('CONTCAR','POSCAR','CHGCAR','WAVECAR')] if checked else []})
     candidates.sort(key=lambda c: (c['created_at'], c['id']), reverse=True)
     scan_parent = policy['parent_id'] and parent and next(n for n in project['nodes'] if n['id'] == parent)['data']['kind'] == 'scan'
-    selected = value.get('attempt_id') or (None if scan_parent else next((c['id'] for c in candidates if c['eligible']), None))
+    selected = value.get('attempt_id') or (None if scan_parent or value['mode']=='manual' else next((c['id'] for c in candidates if c['eligible']), None))
+    if not policy['required_files']:
+        selected = None
     chosen = next((c for c in candidates if c['id'] == selected), None)
+    if chosen:
+        try:
+            record = ex.get(selected)
+            chosen.update({key: val for key, val in compatibility(policy, record, report).items() if key!='blockers'})
+            if value.get('acknowledge_unverified'):
+                chosen['scientific_warnings'] = scientific_warnings(record, 'upstream' if upstream else value['mode'], {**policy,'draft':{}})
+        except (KeyError, OSError, ValueError):
+            chosen['warnings'] = ['来源输入尚不能核对']
     blockers = ['没有可用来源：所选来源不属于当前节点或已经不可用，请重新选择'] if value.get('attempt_id') and not chosen else ['请选择具体迭代 case，不能自动选取最新结果'] if scan_parent and not selected else chosen['blockers'] if chosen else candidates[0]['blockers'] if candidates else ['没有可用来源，请完成相连上游或选择已终止的同节点运行'] if policy['required_files'] else []
+    if not policy['required_files']:
+        blockers = []
+    elif value['mode']=='manual' and not selected:
+        blockers = ['请指定一条历史计算记录']
     return {'draft': value, 'source_plan': policy, 'candidates': candidates, 'selected_attempt_id': selected,
             'blockers': blockers, 'binding': binding, 'parameter_source': report.get('parameter_source'), 'initialization': policy['initialization'], 'required_files': policy['required_files']}
 
@@ -320,12 +335,11 @@ def bind(policy, record, report, verification_mode):
     old_manifest, old_files = actual_inputs(record)
     if policy['parent_id'] and (attempt_owner(record) != policy['parent_id'] or old_manifest.get('stage') != policy['parent_stage']):
         raise ValueError('来源 attempt 与直接上游不符')
-    review = compatibility(policy, record, report)
+    review = review_inputs(policy, old_files, report)
     review['warnings']+=scientific_warnings(record,mode,{**policy,'draft':{}})
     if review['blockers']:
         raise ValueError('来源不兼容：'+'；'.join(review['blockers']))
-    if review['differences'] and not policy.get('acknowledge_differences', policy.get('draft', {}).get('acknowledge_differences')):
-        raise ValueError('来源输入存在差异，请审阅并确认：'+'；'.join(review['differences']))
+    review['warnings'].extend(review['differences'])
     path, alias = ex.attempt_path(record)['shell'], record['config']['alias']
     observed_files = source_files.snapshot(alias, path, policy['required_files'], ex.ssh, verification_mode)
     structure_name = policy['structure_file']
@@ -380,6 +394,21 @@ def bind(policy, record, report, verification_mode):
                                     **({'scaled_poscar_sha256': geometry_scan['poscar_sha256']} if geometry_scan else {})}
     else:
         geometry = structure_geometry(report['files']['POSCAR'].encode())
+        if 'WAVECAR' in observed_files or report['stage'] == 'bands':
+            raw = old_files.get('POSCAR')
+            # Planned upstream bundles can have a reference geometry only.
+            if not raw or hashlib.sha256(raw).hexdigest() != input_poscar_hash(record, old_manifest):
+                preview = artifacts.preview(record['id'], 'POSCAR', 'head', 262144, True)
+                original = preview.get('structure')
+                if preview.get('partial') or not original or original['source']['sha256'] != input_poscar_hash(record, old_manifest):
+                    raise ValueError('无法核实来源实际 POSCAR 的原子顺序')
+            else:
+                original = structure_geometry(raw)
+            if not compare_geometry(geometry, original):
+                assert_no_permutation(geometry, original)
+                if report['stage'] == 'bands' and report.get('band_path_source_attempt_id'):
+                    raise ValueError('当前结构与能带路径所依据的 SCF 结构不同，请重新核对路径')
+                review['warnings'].append('当前结构与来源 POSCAR 不同，请核对电子初值')
     if 'CHGCAR' in observed_files:
         header = source_files.structure_header(alias, path, 'CHGCAR', ex.ssh)
         charge_geometry = structure_geometry(header)
@@ -387,20 +416,26 @@ def bind(policy, record, report, verification_mode):
         if not same:
             assert_no_permutation(geometry, charge_geometry)
         if not same and policy['electronic_usage'] == 'fixed':
-            raise ValueError('固定电荷 CHGCAR 与本次实际几何不同')
-        if not same:
+            review['warnings'].append('固定电荷 CHGCAR 与本次实际几何不同，建议按目标结构重新自洽')
+        elif not same:
             review['warnings'].append('CHGCAR 与目标几何不同，将作为自洽初值外推')
-    if report['stage'] == 'bands' and (report.get('band_path_source_attempt_id') != record['id'] or report.get('band_path_source_sha256') != observed_files[structure_name]['sha256']):
+    if report['stage'] == 'bands' and (structure_name or report.get('band_path_source_attempt_id')) and (
+            report.get('band_path_source_attempt_id') != record['id'] or
+            report.get('band_path_source_sha256') != input_poscar_hash(record, old_manifest)):
         raise ValueError('能带路径必须依据所选 SCF 实际结构生成')
     wave = None
     if 'WAVECAR' in observed_files:
         wave = source_files.wave_header(alias, path, ex.ssh)
         requested_bands = tag(report['files']['INCAR'], 'NBANDS')
-        if requested_bands is not None and int(requested_bands) != wave['nbands']:
-            raise ValueError('WAVECAR 实际 NBANDS 与本次不同；请选择仅 CHGCAR 或新计算')
+        if requested_bands is not None:
+            try: mismatch=int(requested_bands)!=wave['nbands']
+            except ValueError: mismatch=True
+            if mismatch:
+                message='WAVECAR 实际 NBANDS 与本次不同；请核对完整输入'
+                review['warnings'].append(message)
         if int(tag(old_files['INCAR'], 'ISPIN') or 1) != wave['spin_channels'] and not any(enabled(tag(old_files['INCAR'], k)) for k in ('LSORBIT', 'LNONCOLLINEAR')):
             raise ValueError('WAVECAR 自旋通道与来源实际输入不同')
-        review['warnings'].append('WAVECAR 实际 k 点 '+str(wave['nkpoints'])+'、NBANDS '+str(wave['nbands'])+'；准备阶段继续核对 MPI 带并行，参数差异确认不能绕过不兼容')
+        review['warnings'].append('WAVECAR 实际 k 点 '+str(wave['nkpoints'])+'、NBANDS '+str(wave['nbands'])+'；准备阶段继续核对 MPI 带并行')
     roles = {}
     for name, info in observed_files.items():
         role = {'POSCAR': 'structure', 'CONTCAR': 'structure', 'CHGCAR': 'charge', 'WAVECAR': 'wavefunction'}[name]
@@ -414,7 +449,8 @@ def bind(policy, record, report, verification_mode):
     return {'schema': 'fpilot.source-contract.v2', 'mode': policy['mode'], 'purpose': policy['purpose'],
             'files': policy['files'], 'structure': 'source' if structure_name else 'configured',
             'verification_mode': verification_mode, 'roles': roles, 'source_plan': policy,
-            'initialization': policy['initialization'], 'warnings': review['warnings'], 'wavefunction_header': wave,
+            'initialization': policy['initialization'], 'warnings': list(dict.fromkeys(review['warnings'])),
+            'checks': review['checks'], 'wavefunction_header': wave,
             **({'node_poscar': True} if report.get('node_poscar') else {}),
             **({'selective_flags': report['selective_flags']} if report.get('selective_flags') else {}),
             **({'poscar_scan': report['poscar_scan']} if report.get('poscar_scan') else {})}

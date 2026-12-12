@@ -74,6 +74,21 @@ export function memberKey(id:string){
  return id.startsWith('system:')?id.slice(7):'custom:'+id;
 }
 
+export function copyStageLayout(lib:Library,source:string,targets:string[]):Library{
+ const layout=lib.stages[source]??defaultLayout;
+ const members={...layout.members};
+ // Custom modules without overrides inherit their tags from the shared library.
+ // Freeze that membership for the copies so later edits stay in their stage.
+ for(const module of lib.modules){
+  members[memberKey(module.id)]??=module.tags;
+ }
+ const stages={...lib.stages};
+ for(const target of targets){
+  if(target!==source)stages[target]=structuredClone({...layout,members});
+ }
+ return {...lib,stages};
+}
+
 export function stageModules(lib:Library,stage:string){
  const layout=lib.stages[stage]??defaultLayout;
  const builtins=[0,3,2,1,4,5].map(i=>({id:'system:'+i,name:systemGroups[i][0],tags:systemGroups[i][1]}));

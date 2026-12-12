@@ -13,9 +13,9 @@ import {useIssueField} from './useActionCheck';
 import IncarEditor from './IncarEditor';
 import {requestJson} from './apiClient';
 import {calculationKind} from './scanNodes';
-import type {ReactNode} from 'react';
+import SourcePanel,{type SourceDraft} from './SourcePanel';
 import {usePanelTransition} from './usePanelTransition';
-import {Fragment,useEffect,useId,useState} from 'react';
+import {Fragment,useEffect,useId,useRef,useState} from 'react';
 import type {Project} from './model';
 import {checkParameters,definitions,effectiveParameters,emptyLayer,parameterTables,upstreamStructure,knownTags,managedTags,catalogRevision,targetVaspVersion} from './parameters';
 import type {Definition,HubbardRow,ParameterLayer} from './parameters';
@@ -23,13 +23,14 @@ import InteractivePlot from './InteractivePlot';
 import PyW90PreDosPanel from './PyW90PreDosPanel';
 import {simpleProjectionCount} from './projectionCount';
 
-export default function ParameterPanel({project,initialNodeId,onLayer,onTemplates,onProjections,onNumWann,embedded=false,maintenance=false,continuous=false,sourcePanel,previewHost,onFileDraft}:{previewHost?:HTMLDivElement|null;onFileDraft?:(id:string,update:(draft:Draft)=>Draft)=>void;embedded?:boolean;maintenance?:boolean;continuous?:boolean;sourcePanel?:ReactNode;project:Project;initialNodeId?:string|null;onLayer:(nodeId:string|null,layer:ParameterLayer)=>void;onTemplates:(templates:NonNullable<NonNullable<Project['parameters']>['templates']>)=>void;onProjections:(nodeId:string,value:string)=>void;onNumWann:(nodeId:string,value:string)=>void}) {
+export default function ParameterPanel({project,initialNodeId,onLayer,onTemplates,onProjections,onNumWann,embedded=false,maintenance=false,continuous=false,onSource,layoutEditor,previewHost,onShowFiles,onFileDraft}:{layoutEditor?:{open:boolean;close:()=>void};onShowFiles?:()=>void;previewHost?:HTMLDivElement|null;onFileDraft?:(id:string,update:(draft:Draft)=>Draft)=>void;embedded?:boolean;maintenance?:boolean;continuous?:boolean;onSource?:(value:SourceDraft)=>void;project:Project;initialNodeId?:string|null;onLayer:(nodeId:string|null,layer:ParameterLayer)=>void;onTemplates:(templates:NonNullable<NonNullable<Project['parameters']>['templates']>)=>void;onProjections:(nodeId:string,value:string)=>void;onNumWann:(nodeId:string,value:string)=>void}) {
  const nodes=project.nodes.filter(n=>['relax','scf','bands','dos','vasp-wannier'].includes(calculationKind(n,project)||''));
  const [id,setId]=useState(nodes.some(n=>n.id===initialNodeId)?initialNodeId!:nodes[0]?.id||''),[scope,setScope]=useState<'node'|'shared'>('node'),[search,setSearch]=useState(''),[templateName,setTemplateName]=useState(''),[extraTag,setExtraTag]=useState('');
  const [detailTag,setDetailTag]=useState(''),[onlyOverrides,setOnlyOverrides]=useState(false);
  const [sharedBaseline,setSharedBaseline]=useState<ParameterLayer>(emptyLayer);
  const {library}=useModuleLibrary();
  const [editingLayout,setEditingLayout]=useState(false);
+ const openIncar=useRef<(()=>void)|null>(null);
  const detailId=useId();
  const [group,setGroup]=useState<string|number>('');
  const [plotOpen,setPlotOpen]=useState(false);
@@ -69,15 +70,14 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  }
  const set=(tag:string,value:string|null)=>{
   if(fileEditing){edit({...layer,completeIncarText:changeAssignment(layer.completeIncarText||'',tag,value)});return;}
-  const sourceChoice=tag==='ICHARG'&&scope==='node'?{explicitCharge:value!==null}:{};
   const manual=layer.manualIncarText;
   const key=tag==='XC_FUNCTIONAL'?'GGA':tag;
   if(onFileDraft&&manual&&Object.hasOwn(simpleIncar(manual)||{},key)){
-   edit({...layer,...sourceChoice,manualIncarText:changeAssignment(manual,tag,value),values:{...layer.values,[tag]:value}});return;
+   edit({...layer,manualIncarText:changeAssignment(manual,tag,value),values:{...layer.values,[tag]:value}});return;
   }
-  edit({...layer,...sourceChoice,values:{...layer.values,[tag]:value}});
+  edit({...layer,values:{...layer.values,[tag]:value}});
  };
- const clear=(tag:string)=>{const values={...layer.values};delete values[tag];edit({...layer,...(tag==='ICHARG'?{explicitCharge:undefined}:{}),values,confirmed_custom_tags:layer.confirmed_custom_tags?.filter(item=>item!==tag)});};
+ const clear=(tag:string)=>{const values={...layer.values};delete values[tag];edit({...layer,values,confirmed_custom_tags:layer.confirmed_custom_tags?.filter(item=>item!==tag)});};
  const applyMoments=()=>{if(!structure)return;const parts=bulkMoment.trim().split(/\s+/);const noncollinear=effective.LSORBIT?.value==='true'||effective.LNONCOLLINEAR?.value==='true';if(parts.length!==(noncollinear?3:1)||parts.some(part=>!Number.isFinite(Number(part))))return;const moments={...layer.moments};for(const atom of structure.atoms)if(bulkElement==='*'||atom.element===bulkElement)moments[atom.id]=parts.join(' ');edit({...layer,moments});};
  const hubbard=(symbol:string,field:keyof HubbardRow,value:string)=>{const row=layer.hubbard?.[symbol]||(scope==='node'?tables.hubbard[symbol]:undefined)||{l:'',u:'',j:''};edit({...layer,hubbard:{...layer.hubbard,[symbol]:{...row,[field]:value}}});};
  const projectionText=String((node.data.inputDraft as {projections?:string}|undefined)?.projections||'');
@@ -99,7 +99,7 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
     const explicit=Object.hasOwn(layer.values,d.tag);
     const rowKey=instance+'-'+d.tag;
     const open=detailTag===rowKey;
-    const localSource=scope==='node'&&resolved.source!=='共享设置'&&resolved.source!=='未设置'?resolved.source:'';
+    const localSource=scope==='node'&&resolved.source!=='未设置'?resolved.source:'';
     const showFinal=(fromText||scope==='shared')&&resolved.value!==value;
     return <Fragment key={d.tag}><tr className={open?'parameter-selected':undefined}>
      <th scope="row"><button type="button" className="parameter-detail-trigger" aria-expanded={open} aria-controls={open?detailId:undefined} onClick={()=>setDetailTag(open?'':rowKey)}><code>{d.tag}</code><span>{d.label}</span><span className="parameter-chevron" aria-hidden="true"/></button></th>
@@ -141,30 +141,41 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  const presets=<div> <details className="configuration-presets workbench-disclosure"><DisclosureLabel title="阶段预设与个人模板"/><div className="parameter-presets"><label>此节点的阶段预设<select value={node.data.parameters?.preset||'none'} onChange={e=>onLayer(node.id,{...(node.data.parameters||emptyLayer()),preset:e.target.value as 'none'|'basic'})}><option value="none">不启用预设</option><option value="basic">{calculationKind(node,project)==='relax'?'固定晶胞优化：IBRION=2、ISIF=2':'静态阶段：NSW=0、IBRION=−1'}</option></select></label><p>预设不填写 ENCUT、磁矩、U/J，也不设置 ICHARG 或选择电荷文件。</p></div>
  <details className="personal-templates"><summary>个人参数模板</summary><p>保存当前编辑范围的明确值；应用会替换该范围，可撤销。磁矩按原子 ID 保存，不按位置重用。</p><label>模板名称<input maxLength={80} value={templateName} onChange={e=>setTemplateName(e.target.value)}/></label><button className="button" disabled={!templateName.trim()||(project.parameters?.templates?.length||0)>=20} onClick={()=>{onTemplates([...(project.parameters?.templates||[]),{name:templateName.trim(),layer:structuredClone(layer)}]);setTemplateName('');}}>保存为模板</button>{project.parameters?.templates?.map((t,i)=><span key={i}><button className="button" onClick={()=>edit(structuredClone(t.layer))}>应用：{t.name}</button><button className="text-button" onClick={()=>onTemplates((project.parameters?.templates||[]).filter((_,j)=>j!==i))}>删除</button></span>)}</details>
  </details></div>;
+ const restartGroup=shown.find(m=>m.tags.includes('ISTART'))??shown.find(m=>m.id==='system:4');
+ const restoreRestart=()=>{
+  const values={...layer.values};
+  delete values.ISTART;
+  delete values.ICHARG;
+  edit({...layer,values});
+ };
+ const sourcePanel=onSource?<SourcePanel project={project} nodeId={node.id} values={effective} onChange={onSource}
+  onRestore={scope==='node'&&!fileEditing&&['ISTART','ICHARG'].some(tag=>Object.hasOwn(layer.values,tag))?restoreRestart:undefined}/>:null;
  if(maintenance)return presets;
- if(editingLayout)return <PersonalModuleSettings initialStage={stage} values={effective} structure={structure} poscar={caseReport?.files?.POSCAR??caseReport?.files?.['POSCAR.reference']} onClose={()=>setEditingLayout(false)}/>;
+ if(layoutEditor?.open||editingLayout)return <PersonalModuleSettings initialStage={stage} values={effective} structure={structure} poscar={caseReport?.files?.POSCAR??caseReport?.files?.['POSCAR.reference']} onClose={layoutEditor?.close??(()=>setEditingLayout(false))}/>;
  return <section className={`parameter-workspace ${embedded?'parameter-embedded':''}`}><div className="parameter-heading"><div><h2>{embedded?"物理参数与继承":"参数与继承 · "+project.name}</h2><details><summary>参数继承</summary><p>共享设置 → 所选 case → 阶段默认／预设 → 节点覆盖。“恢复继承”重新使用下层值。</p></details></div>{!embedded&&<label className="prominent-node-choice"><strong>当前参数节点：{node.data.label}</strong><select value={node.id} onChange={e=>setId(e.target.value)}>{nodes.map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select></label>}<label>编辑范围<select value={scope} onChange={e=>{if(e.target.value==='shared')setSharedBaseline(project.parameters?.shared??emptyLayer());setScope(e.target.value as typeof scope);}}><option value="node">仅此节点</option><option value="shared">项目共享设置</option></select></label></div>{scope==='shared'&&<SharedParameterImpact project={project} baseline={sharedBaseline}/>}
-{node.data.parameters?.incarMode==='complete'&&<p className="handoff-warning" role="status">当前使用节点 INCAR 原文。可在文件预览中切回表单生成。</p>}<div className="parameter-tools"><button className="button" data-edit-parameter-layout onClick={()=>setEditingLayout(true)}>编辑参数布局</button><label className="parameter-search"><input aria-label="搜索已支持参数" value={search} placeholder="搜索参数 · ENCUT、截断能…" onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(continuous&&e.key==='Enter'&&search.trim()&&searchTags.length)jumpToParameter(searchTags[0]);}}/></label><button type="button" className="text-button" onClick={()=>{if(continuous)jumpToParameter('incar');else setGroup(6);setSearch('');}}>INCAR 文本／导入</button></div>
-<details className="personal-active"><summary>已设置参数 · {active.length}</summary><dl>{active.map(([tag,entry])=><Fragment key={tag}><dt><code>{tag}</code></dt><dd>{entry.value} · {entry.source}</dd></Fragment>)}</dl></details>
+{node.data.parameters?.incarMode==='complete'&&<p className="handoff-warning" role="status">当前使用节点 INCAR 原文。可在文件预览中切回表单生成。</p>}<div className="parameter-tools">{!layoutEditor&&<button className="button" onClick={()=>setEditingLayout(true)}>编辑参数布局</button>}<label className="parameter-search"><input aria-label="搜索已支持参数" value={search} placeholder="搜索参数 · ENCUT、截断能…" onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(continuous&&e.key==='Enter'&&search.trim()&&searchTags.length)jumpToParameter(searchTags[0]);}}/></label><button type="button" className="text-button" onClick={()=>{if(scope==='node'&&onShowFiles&&openIncar.current){onShowFiles();openIncar.current();}else if(continuous)jumpToParameter('incar');else setGroup(6);setSearch('');}}>INCAR 文本／导入</button></div>
+<div className="parameter-shortcuts"><details className="personal-active"><summary>已设置参数 · {active.length}</summary><dl>{active.map(([tag,entry])=><Fragment key={tag}><dt><code>{tag}</code></dt><dd>{entry.value} · {entry.source}</dd></Fragment>)}</dl></details>{presets} {(typeof group==='string'||search)&&<div className="parameter-view-options"><span>{scope==='node'?'默认继承项目设置':'编辑项目共享设置'}</span>{scope==='node'&&<label><input type="checkbox" checked={onlyOverrides} onChange={e=>setOnlyOverrides(e.target.checked)}/>仅看节点覆盖</label>}</div>}</div>
 {continuous&&search.trim()&&<div className="parameter-search-matches">{searchTags.length?searchTags.map(tag=><button key={tag} className="text-button" onClick={()=>jumpToParameter(tag)}>{tag}</button>):<span>没有匹配的参数</span>}</div>}
-{onFileDraft&&scope==='node'&&layer.manualIncarText&&<details><summary>已有补充 INCAR 文本</summary><textarea aria-label="已有补充 INCAR 文本" value={layer.manualIncarText} onChange={e=>edit({...layer,manualIncarText:e.target.value})}/></details>}{presets}{hasCase&&!caseError&&<p role="status">{caseReport?.parameter_source?'参数继承自 case · '+caseReport.parameter_source.parameter_summary:'正在读取所选 case 的实际参数；最终以输入审查为准。'}</p>}{!continuous&&<nav className="parameter-group-nav" aria-label="参数分组">{navItems.map(item=><button key={item.id} aria-pressed={!search&&visibleGroup===item.id} className={!search&&visibleGroup===item.id?'active':''} onClick={()=>{setGroup(item.id);setSearch('');}}>{item.name}</button>)}</nav>}
+{onFileDraft&&scope==='node'&&layer.manualIncarText&&<details><summary>已有补充 INCAR 文本</summary><textarea aria-label="已有补充 INCAR 文本" value={layer.manualIncarText} onChange={e=>edit({...layer,manualIncarText:e.target.value})}/></details>}{hasCase&&!caseError&&<p role="status">{caseReport?.parameter_source?'参数继承自 case · '+caseReport.parameter_source.parameter_summary:'正在读取所选 case 的实际参数；最终以输入审查为准。'}</p>}{!continuous&&<nav className="parameter-group-nav" aria-label="参数分组">{navItems.map(item=><button key={item.id} aria-pressed={!search&&visibleGroup===item.id} className={!search&&visibleGroup===item.id?'active':''} onClick={()=>{setGroup(item.id);setSearch('');}}>{item.name}</button>)}</nav>}
 
  <div ref={groupBody}>
- {(typeof group==='string'||search)&&<div className="parameter-view-options"><span>{scope==='node'?'默认继承项目设置':'编辑项目共享设置'}</span>{scope==='node'&&<label><input type="checkbox" checked={onlyOverrides} onChange={e=>setOnlyOverrides(e.target.checked)}/>仅看节点覆盖</label>}</div>}
+ {!restartGroup&&sourcePanel}
  {groups.map(m=>{
   const index=m.id.startsWith('system:')?Number(m.id.slice(7)):-1;
   if(!search.trim()&&(!m.visible||!continuous&&m.id!==visibleGroup)){
-   return index===4&&continuous?<Fragment key={m.id}>{sourcePanel}</Fragment>:null;
+   return null;
   }
   const items=m.tags.map(moduleDefinition).filter((d):d is Definition=>!!d
     &&(!overrideFilter||overridden(d.tag))
     &&(continuous&&m.visible||(d.tag+d.label).toLowerCase().includes(search.toLowerCase())));
   if(search&&!items.length&&(!continuous||!m.visible))return null;
-  const fold=index===0&&!library.stages[stage]?.members?.['0']&&!search&&!overrideFilter;
+  const restartHere=!!onSource&&restartGroup?.id===m.id;
+  const fold=!restartHere&&index===0&&!library.stages[stage]?.members?.['0']&&!search&&!overrideFilter;
   const common=fold?items.slice(0,7):items;
   const advanced=fold?items.slice(7):[];
+  const split=restartHere?Math.max(0,common.findIndex(d=>d.tag==='ISTART')):0;
   return <section className="parameter-group" data-config-section={continuous?m.name:undefined} aria-label={m.name} key={m.id}>
-   {(continuous||search)&&<h3>{m.name}</h3>}{index===4&&sourcePanel}{renderRows(common,m.id)}
+   {(continuous||search)&&<h3>{m.name}</h3>}{split>0&&renderRows(common.slice(0,split),m.id)}{restartHere&&sourcePanel}{renderRows(common.slice(split),m.id)}
    {advanced.length>0&&<details className="workbench-disclosure"><DisclosureLabel title="高级电子参数"/>{renderRows(advanced,m.id)}</details>}
    {continuous&&index===2&&fileEditing&&rawValues&&['LDAUL','LDAUU','LDAUJ'].map(tag=><label key={tag} data-action-field={'parameter.'+tag}>{tag} · 按物种顺序<input value={rawValues[tag]??''} onChange={e=>set(tag,e.target.value||null)}/></label>)}{continuous&&index===2&&fileEditing&&!rawValues&&<p>在 INCAR 原文编辑 LDAUL、LDAUU 和 LDAUJ。</p>}{continuous&&index===2&&!fileEditing&&<details data-hubbard-table open={(scope==='shared'?layer.values.LDAU:effective.LDAU.value)==='true'}><DisclosureLabel title="元素轨道与 U/J"/>{hubbardTable()}</details>}
    {continuous&&index===3&&fileEditing&&rawValues&&<label data-action-field="parameter.MAGMOM">MAGMOM · 按原子顺序<input value={rawValues.MAGMOM??''} onChange={e=>set('MAGMOM',e.target.value||null)}/></label>}{continuous&&index===3&&fileEditing&&!rawValues&&<p>在 INCAR 原文编辑 MAGMOM。</p>}{continuous&&index===3&&!fileEditing&&<details data-magmom-table open={spinor||effective.ISPIN.value==='2'}><DisclosureLabel title="初始磁矩 · MAGMOM"/>{magneticTable()}</details>}
@@ -176,7 +187,7 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  {(!onFileDraft||scope==="shared")&&(continuous||group===6||Boolean(search))&&<section data-config-section="手动 INCAR" data-action-field="parameter.incar" className="parameter-checks"><h3>低频参数与手动 INCAR</h3><p>目录 {catalogRevision} · 目标 VASP {targetVaspVersion}。搜索用于查阅和插入模板；手动文本不做 tag 白名单、取值审核或逐项确认。</p><label>搜索 INCAR tag<input list="known-vasp-tags" value={extraTag} onChange={e=>setExtraTag(e.target.value.toUpperCase().trim())} placeholder="例如 ADDGRID、M_CONSTR"/></label><datalist id="known-vasp-tags">{[...knownTags].map(tag=><option key={tag} value={tag}/>)}</datalist>{extraTag&&<div className="catalog-matches">{[...knownTags].filter(tag=>tag.includes(extraTag)).slice(0,30).map(tag=><button className="text-button" key={tag} onClick={()=>setExtraTag(tag)}>{tag}</button>)}</div>}<button className="button" disabled={!/^[A-Z][A-Z0-9_/]*$/.test(extraTag)} onClick={()=>{edit({...layer,manualIncarText:(layer.manualIncarText||'').replace(/\n?$/,'\n')+extraTag+' = \n'});setExtraTag('');}}>插入文本模板</button><IncarEditor key={node.id+scope} layer={layer} shared={scope==='shared'} onChange={edit} duplicates={(caseReport?.manual_duplicates||[]).filter(row=>row.text_layer===(scope==='shared'?'共享设置':'节点覆盖'))} onClearForm={(tag,where)=>{const shared=where==='共享设置',source=shared?project.parameters?.shared:node.data.parameters;const values={...source?.values,[tag]:null};onLayer(shared?null:node.id,{...source,values});}}/>{hasManual&&!caseReport&&!caseError&&<p role="status">正在生成本机最终输入预览，不连接服务器…</p>}{caseReport?.parameters&&<details><summary>手动覆盖后的实际值</summary><dl>{Object.entries(caseReport.parameters).filter(([,v])=>v.source.includes('手动')).map(([tag,v])=><div key={tag}><dt>{tag} · {v.source}</dt><dd><pre>{v.value}</pre></dd></div>)}</dl></details>}{Object.entries(layer.values).filter(([tag])=>!definitions.some(d=>d.tag===tag)).map(([tag,value])=><div key={tag}><label>{tag} · 已有单项参数<input value={value??''} onChange={e=>set(tag,e.target.value||null)} placeholder="多行内容使用上方文本框"/></label><button className="text-button" onClick={()=>clear(tag)}>移除</button></div>)}</section>}
  {!continuous&&(group===7||/MAGMOM|LDAU|磁矩|U\/J/i.test(search))&&<div className="parameter-tables">{magneticTable()}{hubbardTable()}</div>}
  </div>
- {onFileDraft&&previewHost&&createPortal(<InputFilePreview key={node.id} layer={node.data.parameters||emptyLayer()} structure={structure} bands={calculationKind(node,project)==='bands'} draft={(node.data.inputDraft||{}) as Draft} onDraft={fn=>onFileDraft(node.id,fn)} report={caseReport} busy={fileBusy} error={caseError} onLayer={next=>onLayer(node.id,next)}/>,previewHost)}
+ {onFileDraft&&previewHost&&createPortal(<InputFilePreview openIncarRef={openIncar} key={node.id} layer={node.data.parameters||emptyLayer()} structure={structure} bands={calculationKind(node,project)==='bands'} draft={(node.data.inputDraft||{}) as Draft} onDraft={fn=>onFileDraft(node.id,fn)} report={caseReport} busy={fileBusy} error={caseError} onLayer={next=>onLayer(node.id,next)}/>,previewHost)}
  <section className="parameter-checks"><h3>当前节点配置检查</h3>{caseError&&<p role="alert">参数预览失败：{caseError}</p>}{issues.length?issues.map((i,n)=><p key={n} className={i.level==='error'?'danger':''}>{i.level==='error'?<button className="text-button" onClick={()=>openIssue(i.message)}>待修正：{i.message}</button>:'待确认：'+i.message}</p>):<p>{hasManual?"手动文本未做参数白名单与取值审核；请在最终输入中核对来源与接口一致性。":"已支持字段的类型和基础规则通过；尚未检查赝势、k 点、VASP 版本或输入文件兼容性。"}</p>}</section>
  </section>;
 }

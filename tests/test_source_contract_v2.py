@@ -210,25 +210,26 @@ class SourceContractV2Tests(unittest.TestCase):
         self.assertEqual(snapshot['initialization'], manual['initialization'])
         self.assertEqual(chain_runs.preview(self.project, ['c'], 'one')['sources'][0]['required_files'], ['CONTCAR'])
 
-    def test_wave_constraints_are_hard_blocks_but_charge_grid_changes_are_allowed(self):
-        self.project['nodes'][2]['data']['sourceDraft'] = {'mode': 'upstream', 'purpose': 'charge', 'files': 'both', 'acknowledge_differences': True}
+    def test_wave_sampling_is_advisory_and_charge_grid_changes_are_allowed(self):
+        self.project['nodes'][2]['data']['sourceDraft'] = {'mode': 'upstream', 'purpose': 'charge', 'files': 'both'}
         self.project['nodes'][2]['data']['inputDraft']['grid'] = '6 6 6'
-        with self.assertRaisesRegex(ValueError, 'k 点'): inputs.freeze(self.project, 'c', 'bad wave')
+        result = inputs.freeze(self.project, 'c', 'changed mesh')
+        self.assertIn('k 点采样不同', ' '.join(result['manifest']['source_contract']['warnings']))
         self.project['nodes'][2]['data']['sourceDraft']['files'] = 'charge'
         self.project['nodes'][2]['data']['sourceDraft']['read_charge'] = True
         frozen = inputs.freeze(self.project, 'c', 'CHGCAR new grid')
         self.assertEqual(frozen['manifest']['source_contract']['initialization']['ISTART'], 0)
 
-    def test_fixed_charge_rejects_unconverged_and_model_changes(self):
+    def test_fixed_charge_requires_convergence_and_advises_on_model_changes(self):
         scf = self.make_source('scf', 'c'); child = self.add_child(kind='dos')
         scf['evidence'].update(last_delta_e=0.1, ediff_reached=True); self.store(scf)
         with self.assertRaisesRegex(ValueError, '电子收敛'): inputs.freeze(self.project, 'next', 'bad fixed charge')
         scf['evidence']['last_delta_e'] = 1e-8; self.store(scf)
         child['data']['parameters']['values']['XC_FUNCTIONAL'] = 'PBEsol'
-        child['data']['sourceDraft']['acknowledge_differences'] = True
-        with self.assertRaisesRegex(ValueError, 'GGA'): inputs.freeze(self.project, 'next', 'bad Hamiltonian')
+        result = inputs.freeze(self.project, 'next', 'changed Hamiltonian')
+        self.assertIn('GGA', ' '.join(result['manifest']['source_contract']['warnings']))
 
-    def test_variable_cell_continue_uses_istart_two_and_stops_on_changed_basis(self):
+    def test_variable_cell_continue_uses_istart_two_and_warns_on_changed_basis(self):
         self.project['nodes'][1]['data']['parameters']['values']['ISIF'] = '3'
         variable = self.make_source('variable', 'r')
         manifest, _ = ex.bundle(variable['bundle_id'], allow_dependencies=True)
@@ -236,12 +237,59 @@ class SourceContractV2Tests(unittest.TestCase):
         self.assertEqual(snapshot['initialization'], {'ISTART': 2, 'ICHARG': 0})
         source = self.project['nodes'][1]['data']; source['sourceDraft'] = {'mode': 'self', 'purpose': 'continue', 'files': 'both', 'attempt_id': 'variable', 'acknowledge_differences': True}
         source['parameters']['values']['ENCUT'] = '500'
-        with self.assertRaisesRegex(ValueError, 'ISTART=2'): inputs.freeze(self.project, 'r', 'changed basis')
+        result = inputs.freeze(self.project, 'r', 'changed basis')
+        self.assertIn('ISTART=2', ' '.join(result['manifest']['source_contract']['warnings']))
+
+    def test_independent_restart_roles_and_overrides(self):
+        data = self.project['nodes'][2]['data']
+        data['sourceDraft'] = {'mode':'upstream','inherit_structure':False,'files':'wave'}
+        preview = sources.resolve(self.project, 'c')
+        self.assertEqual(preview['required_files'], ['WAVECAR'])
+        self.assertEqual(preview['initialization'], {'ISTART':1,'ICHARG':0})
+        frozen = inputs.freeze(self.project, 'c', 'wave only')
+        self.assertEqual(set(frozen['manifest']['source_contract']['roles']), {'wavefunction'})
+        self.assertIn('POSCAR', frozen['manifest']['files'])
+        data['parameters']['values']['ICHARG']='1'
+        self.assertIn('需要 CHGCAR', ' '.join(inputs.generate(self.project, 'c')['errors']))
+        data['sourceDraft']['files']='both'
+        self.assertFalse(inputs.generate(self.project, 'c')['errors'])
+        data['parameters']['values'].pop('ICHARG')
+        data['sourceDraft'].update(files='structure',attempt_id='relax')
+        cleared = sources.resolve(self.project,'c')
+        self.assertEqual(cleared['required_files'], [])
+        self.assertIsNone(cleared['selected_attempt_id'])
+        self.assertEqual(cleared['initialization'], {'ISTART':0,'ICHARG':2})
+
+    def test_chain_uses_actual_incar_for_manual_overrides(self):
+        data = self.project['nodes'][2]['data']
+        data['sourceDraft'] = {'mode':'upstream','inherit_structure':True,'files':'both'}
+        data['parameters']['values'].update(ISTART='0',ICHARG='1')
+        result = inputs.freeze(self.project,'c','explicit start',defer_sources=True)
+        manifest, files = ex.bundle(result['id'],allow_dependencies=True)
+        policy = ex._restart_policy(manifest, files)
+        self.assertEqual(policy['ISTART'], 0)
+        self.assertFalse(policy['uses_wavecar'])
+        snapshot = ex.chain_source_snapshot(result['id'],manifest,'relax','one','dependency')
+        self.assertEqual(snapshot['initialization'], {'ISTART':0,'ICHARG':1})
+        manifest['source_plan']['required_files'].remove('CHGCAR')
+        with self.assertRaisesRegex(ValueError,'CHGCAR'):
+            ex._restart_policy(manifest,files)
+
+    def test_sampling_compares_grid_and_order_instead_of_titles(self):
+        def equal(a, b):
+            return sources.same_wave_sampling({'KPOINTS':a}, {'KPOINTS':b})
+        grid = 'mesh\n0\nGamma\n6 6 6\n'
+        self.assertTrue(equal(grid,'custom\n0\ng\n6 6 6 ! mesh\n0 0 0'))
+        self.assertFalse(equal(grid,grid+'0.5 0 0'))
+        self.assertFalse(equal(grid,grid.replace('Gamma','Monkhorst-Pack')))
+        points = 'points\n2\nReciprocal\n'
+        self.assertFalse(equal(points+'0 0 0 1\n0 0 .5 1',points+'0 0 .5 1\n0 0 0 1'))
+        self.assertFalse(equal('bad','bad'))
 
     def test_pead_checks_effective_npar_and_retains_frozen_diff(self):
         source = self.project['nodes'][1]['data']['parameters']['values']
         source.update(LCALCPOL='true', NCORE='6')
-        self.assertTrue(any('PEAD' in e for e in inputs.generate(self.project, 'r')['errors']))
+        self.assertTrue(any('PEAD' in e for e in inputs.generate(self.project, 'r')['warnings']))
         with patch.object(sources, 'validate_pead'):
             old = inputs.freeze(self.project, 'r', 'historical PEAD fixture')
         raw_before = (self.fixture.root / 'inputs' / (old['id']+'.zip')).read_bytes()

@@ -1,3 +1,4 @@
+import {restartSettings} from './restart';
 import {readProjections} from './locproj';
 import {calculationKind} from './scanNodes';
 import type {Project,Step} from './model';
@@ -5,7 +6,7 @@ import type {StructureDocument} from './structure';
 import catalog from '../resources/vasp-parameter-catalog.json';
 export type ParameterValue=string|null;
 export type HubbardRow={l:string;u:string;j:string};
-export type ParameterLayer={values:Record<string,ParameterValue>;preset?:'none'|'basic';moments?:Record<string,ParameterValue>;hubbard?:Record<string,HubbardRow>;confirmed_custom_tags?:string[];manualIncarText?:string;explicitCharge?:boolean;incarMode?:'overlay'|'complete';completeIncarText?:string;completeIncarFilename?:string};
+export type ParameterLayer={values:Record<string,ParameterValue>;preset?:'none'|'basic';moments?:Record<string,ParameterValue>;hubbard?:Record<string,HubbardRow>;confirmed_custom_tags?:string[];manualIncarText?:string;incarMode?:'overlay'|'complete';completeIncarText?:string;completeIncarFilename?:string};
 export type ParameterProject={version:1;shared:ParameterLayer;templates?:{name:string;layer:ParameterLayer}[]};
 export type Definition={tag:string;label:string;unit?:string;type:'number'|'integer'|'enum'|'ediffg'|'vector3'|'locproj';choices?:[string,string][];allow_positive_integer?:boolean;positive?:boolean;min?:number;help:string;url:string;applies_to?:string[]};
 export const definitions:Definition[]=catalog.definitions as Definition[];
@@ -32,7 +33,7 @@ export function validateLayer(value:unknown):asserts value is ParameterLayer {
  if(p.moments&&(!Object.values(p.moments).every(text)||Object.keys(p.moments).length>1500))throw new Error('磁矩草稿格式无效。');
  if(p.hubbard&&(!Object.entries(p.hubbard).every(([k,v])=>/^[A-Z][a-z]?$/.test(k)&&v&&['l','u','j'].every(x=>typeof v[x as keyof HubbardRow]==='string'&&v[x as keyof HubbardRow].length<=200))))throw new Error('DFT+U 草稿格式无效。');
 }
-export type Effective={value:ParameterValue;source:'共享设置'|'阶段预设'|'节点覆盖'|'节点执行合同'|'未设置'};
+export type Effective={value:ParameterValue;source:'共享设置'|'阶段预设'|'节点覆盖'|'自动推荐'|'未设置'};
 export function effectiveParameters(project:Project,node:Step):Record<string,Effective> {
  const out:Record<string,Effective>={};const shared=project.parameters?.shared.values||{},local=node.data.parameters?.values||{};
  for(const d of definitions)out[d.tag]={value:null,source:'未设置'};
@@ -42,16 +43,11 @@ export function effectiveParameters(project:Project,node:Step):Record<string,Eff
    for(const [tag,value] of Object.entries(preset))out[tag]={value,source:'阶段预设'};
  }
  for(const [tag,value] of Object.entries(local))out[tag]={value,source:'节点覆盖'};
- const explicitCharge=node.data.parameters?.explicitCharge===true&&local.ICHARG!=null;
- const source=node.data.sourceDraft as {mode?:string;files?:string}|undefined;
- if(source){
-   out.ISTART={value:source.mode!=='new'&&source.files==='both'&&!['bands','dos','vasp-wannier'].includes(calculationKind(node,project))?'1':'0',source:'节点执行合同'};
-   if(!explicitCharge)out.ICHARG={value:source.mode==='new'?'2':'1',source:'节点执行合同'};
- }
- if(!explicitCharge&&['bands','dos','vasp-wannier'].includes(calculationKind(node,project)))out.ICHARG={value:'11',source:'节点执行合同'};
- if(['bands','dos','vasp-wannier'].includes(calculationKind(node,project))&&!Object.hasOwn(shared,'LORBIT')&&!Object.hasOwn(local,'LORBIT'))out.LORBIT={value:'11',source:'节点执行合同'};
- if(calculationKind(node,project)==='vasp-wannier'){
-  for(const [tag,value] of Object.entries({NCORE:'1',KPAR:'1',ISYM:'-1',LWANNIER90:'true',LWANNIER90_RUN:'false',LWRITE_MMN_AMN:'true'}))out[tag]={value,source:'节点执行合同'};
+ if(node.data.sourceDraft){
+  const {recommended}=restartSettings(project,node,out.ISIF?.value);
+  for(const [tag,value] of Object.entries(recommended)){
+   if(!out[tag]||out[tag].source==='未设置')out[tag]={value,source:'自动推荐'};
+  }
  }
  return out;
 }
@@ -68,7 +64,7 @@ const numeric=(value:unknown)=>typeof value==='string'&&value.trim()!==''&&Numbe
 function validEnum(d:Definition,value:string) {
  return d.choices!.some(([key])=>key===value)||Boolean(d.allow_positive_integer&&/^[1-9][0-9]*$/.test(value));
 }
-export function checkParameters(project:Project,node:Step):ParameterIssue[] {
+function parameterAdvice(project:Project,node:Step):ParameterIssue[] {
  const effective=effectiveParameters(project,node),issues:ParameterIssue[]=[];const value=(tag:string)=>effective[tag]?.value;
  for(const [tag,e] of Object.entries(effective)){
   if(e.value===null)continue;const d=definitions.find(d=>d.tag===tag);
@@ -85,7 +81,7 @@ export function checkParameters(project:Project,node:Step):ParameterIssue[] {
   if(d.type==='enum'?!validEnum(d,e.value):d.type==='vector3'?(()=>{const parts=e.value.trim().split(/\s+/);return parts.length!==3||parts.some(x=>!numeric(x))||parts.every(x=>Number(x)===0);})():(!numeric(e.value)||(d.type==='integer'&&!Number.isInteger(Number(e.value)))||(d.positive&&Number(e.value)<=0)||(d.min!==undefined&&Number(e.value)<d.min)))issues.push({level:'error',message:`${tag} 的类型或取值不符合当前支持范围。`});
  }
  for(const tag of ['XC_FUNCTIONAL','ENCUT','EDIFF','ISPIN'])if(value(tag)===null)issues.push({level:'warning',message:`${tag} 尚未明确，工作台不会补成物理默认值。`});
- if(!node.data.sourceDraft&&value('ISTART')!==null&&value('ISTART')!=='0')issues.push({level:'error',message:'当前 ISTART 锁定为 0；非零值需要 WAVECAR 重启合同。'});
+ if(!node.data.sourceDraft&&value('ISTART')!==null&&value('ISTART')!=='0')issues.push({level:'warning',message:'当前来源建议 ISTART=0；非零值需要核对 WAVECAR 及重启条件。'});
  const expectedCharge=['bands','dos','vasp-wannier'].includes(calculationKind(node,project))?'11':'2';
  if(!node.data.sourceDraft){
  if(value('ICHARG')==='1'&&['relax','scf'].includes(calculationKind(node,project)))issues.push({level:'warning',message:'ICHARG=1 需要在计算配置中选择 CHGCAR 来源并重新冻结。'});
@@ -131,3 +127,5 @@ export function checkParameters(project:Project,node:Step):ParameterIssue[] {
  }
  return issues;
 }
+
+export function checkParameters(project:Project,node:Step):ParameterIssue[]{return parameterAdvice(project,node).map(issue=>({...issue,level:'warning'}));}

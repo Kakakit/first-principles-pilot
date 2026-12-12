@@ -4,6 +4,8 @@
 
 ## 最短开发路径
 
+新增或调整参数时，参照[统一参数表单](./PARAMETER_FORMS.md)和[可复制的清单片段](./parameter-form.example.json)。
+
 1. 复制 `tests/fixtures/report-templates/structure-statistics`，修改清单中的 ID、名称、版本和说明。
 2. 修改 `scripts/cli.py` 中的 `check`、`analyze`，在 `options_schema` 声明参数；不要编辑主体。
 3. 用已有 Python 执行 `python scripts/cli.py doctor` 和 `python tests/test_standalone.py`。模板仅用标准库，测试生成请求并检查体积、CSV 和原文件不变。
@@ -139,7 +141,7 @@ TB2J 独立包见 [使用指南](../../resources/extensions/tb2j/README.md)，�
 
 可选 `presentation.location` 为 `source`（缺省）或 `local`。`local` 必须声明 `presentation.inputs`：最多 64 项 `{path, required?}`，required 缺省 true。路径相对原分析 outputs，只接受安全的普通文件；宿主仅从已回传本机文件独立复制，每个不超过 10 MiB，绝不因缺失自动连接服务器。整理使用当前本地扩展 Python，展示快照单独冻结实际位置、解释器、包版本和输入副本；原分析的 Python、服务器、参数和产物不变。新分析按清单指定位置生成展示。迁移至 source 的扩展可保留本机 inputs 清单，声明新版 renderer 仍能读取历史 local 快照。已按 local 生成的展示或冻结为 local 的历史分析继续从本机准备输入。
 
-通用表单支持包自定义 `ui:groups`（title/fields/collapsed），按声明顺序展示常用区和折叠区；`ui:visibility` 按同表单字段值条件显示，source_spinors 仅在 auto 模式兼容冻结来源的 spinors。`ui:preview` 指定预览需突出显示的参数；预览 API 返回对应冻结 `options`。这些只改变展示，不跳过原 schema 校验；未声明的扩展保持旧表单。数组操作使用可辨认文字，固定长度数组可在原 ui:options 禁用添加/删除/排序。
+通用表单支持包自定义 `ui:groups`（title/fields/collapsed），按声明顺序展示常用区和折叠区；`ui:visibility` 按同表单字段值条件显示，source_spinors 仅在 auto 模式兼容冻结来源的 spinors。`ui:preview` 指定预览需突出显示的参数；预览 API 返回对应冻结 `options`。这些只改变展示，不跳过原 schema 校验；未声明分组的普通参数对象自动归入常用参数。数组操作使用可辨认文字，固定长度数组可在原 ui:options 禁用添加/删除/排序。
 
 HTML 内联脚本、样式和绘图库，以无同源权的 iframe sandbox 隔离，禁止外部连接；普通运行不依赖网络或主体组件。页面与宿主使用 `fpilot.extension-view.v1` postMessage：read-file 只读清单内 JSON，read-state/save-state 保存最大 64 KiB 有限 JSON，resize 调整高度，failed 回退基础结果，download 交付本机生成的 CSV/JSON/文本/PNG（有限内容、简单文件名，最多 64 MiB）。新增 refresh-view RPC 仅供原分析可更新展示：保存状态后调用既有展示生成接口并刷新记录，不重新运行分析或读取来源；归档/数据集只读展示拒绝更新。每条 RPC 带字符串 id，宿主验证消息来源为当前 iframe，返回 kind=response、同 id 和 value/error。扩展不调用工作台 API，也不读取宿主 DOM；原生单位、映射与计算规则不进入宿主。
 

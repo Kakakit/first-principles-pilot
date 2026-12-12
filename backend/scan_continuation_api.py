@@ -20,7 +20,7 @@ class ContinuationPreview(BaseModel):
     incar: str = Field(default='', max_length=20000)
     grid: str = Field(default='', max_length=80)
     center: Literal['Gamma', 'Monkhorst-Pack'] = 'Gamma'
-    files: Literal['structure', 'charge', 'both'] = 'structure'
+    files: Literal['structure', 'charge', 'wave', 'both'] = 'structure'
     acknowledge_differences: bool = False
 
 

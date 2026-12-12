@@ -1,0 +1,38 @@
+.green-workbench .history-row>.frozen-input-trigger {
+ display:inline-flex;align-items:baseline;gap:12px;max-width:calc(100% - 48px);white-space:normal;
+}
+.frozen-input-trigger span {min-width:0;overflow-wrap:anywhere;font-weight:600;color:var(--color-text)}
+.frozen-input-trigger {flex-shrink:0}
+.frozen-next .frozen-input-trigger {margin-inline:12px}
+.frozen-input-dialog {
+ box-sizing:border-box;width:min(940px,94vw);max-width:94vw;height:min(810px,88dvh);max-height:88dvh;
+ border:1px solid var(--color-border,#d5dfda);border-radius:14px;padding:22px;
+ background:var(--color-surface,#fff);color:var(--color-text,#1f352d);
+ box-shadow:0 20px 62px #102c2533;overflow:auto;text-align:left;
+}
+.frozen-input-dialog[open] {display:flex;flex-direction:column;gap:12px}
+.frozen-input-dialog::backdrop {background:#0a211d66}
+.frozen-input-heading,.frozen-input-footer,.frozen-input-tabs,.frozen-input-meta {
+ display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;
+}
+.frozen-input-heading {justify-content:space-between;align-items:flex-start;flex-wrap:nowrap}
+.frozen-input-heading>div {min-width:0;max-height:13vh;overflow:auto}
+.frozen-input-dialog .frozen-input-heading h2 {font-size:18px;margin:0 0 4px}
+.frozen-input-heading small {font-size:12px;font-weight:500;margin-left:12px;color:var(--color-muted-text)}
+.frozen-input-dialog p,.frozen-input-dialog li {margin:0;overflow-wrap:anywhere}
+.frozen-input-meta,.frozen-input-footer,.frozen-input-heading p {color:var(--color-muted-text);font-size:13px}
+.frozen-input-meta:empty {display:none}
+.frozen-input-meta details[open] {width:100%;max-height:16vh;overflow:auto}
+.frozen-input-tabs {gap:4px;border-bottom:1px solid var(--color-border,#d5dfda)}
+.frozen-input-tabs button {
+ border:0;border-bottom:2px solid transparent;background:transparent;color:inherit;
+ font:inherit;font-size:14px;cursor:pointer;padding:8px 10px;
+}
+.frozen-input-tabs button[aria-pressed=true] {color:var(--color-accent,#15745a);border-color:currentColor;font-weight:650}
+.frozen-input-dialog pre {
+ flex:1 1 auto;min-height:150px;margin:0;overflow:auto;white-space:pre;overflow-wrap:normal;user-select:text;
+ border:1px solid var(--color-border,#d5dfda);border-radius:8px;padding:16px;
+ font:13px/1.65 ui-monospace,Menlo,monospace;background:var(--color-surface-raised,#f5f8f6);color:inherit;
+}
+.frozen-input-footer span:first-child {margin-right:auto}
+@media(max-width:620px){.frozen-input-dialog{padding:14px}.frozen-input-tabs button{padding:7px 5px}}

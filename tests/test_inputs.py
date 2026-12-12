@@ -29,6 +29,26 @@ class InputTests(unittest.TestCase):
         for sequence, node in enumerate(self.project['nodes'], 1):
             node['data'].update(executionMode='vasp', stageSequence=sequence, stageSlug=node['data']['kind'])
 
+    def test_preview_reads_saved_text_even_after_draft_and_library_change(self):
+        result = inputs.freeze(self.project, 'c', '原始设置')
+        self.project['parameters']['shared']['values']['ENCUT'] = '525'
+        draft = self.project['nodes'][1]['data']['inputDraft']
+        (inputs.ROOT / 'potcars' / draft['potcar_id']).unlink()
+        saved = inputs.frozen_preview(result['id'], 'p', 'c')
+        self.assertEqual(set(saved['files']), {'INCAR', 'POSCAR', 'KPOINTS', 'POTCAR'})
+        self.assertIn('ENCUT = 400', saved['files']['INCAR'])
+        self.assertEqual(saved['files']['POTCAR'], self.potcar.decode())
+        self.assertEqual(saved['reason'], '原始设置')
+        self.assertEqual(inputs.history('p','another'), [])
+        with self.assertRaises(ValueError):
+            inputs.frozen_preview(result['id'], 'another', 'c')
+        with self.assertRaises(ValueError):
+            inputs.frozen_preview(result['id'], 'p', 'another')
+        archive = inputs.ROOT / 'inputs' / (result['id'] + '.zip')
+        archive.write_bytes(archive.read_bytes() + b'changed')
+        with self.assertRaisesRegex(ValueError, '校验失败'):
+            inputs.frozen_preview(result['id'], 'p', 'c')
+
     def test_node_constraints_and_shift_survive_freeze_without_editing_source(self):
         before = copy.deepcopy(self.project['nodes'][0]['data']['structure'])
         count = len(before['atoms'])
@@ -47,20 +67,6 @@ class InputTests(unittest.TestCase):
         self.assertTrue(any('结构已变化' in err for err in inputs.generate(self.project,'c')['errors']))
         draft['kpoints_edit'] = ''
         self.assertTrue(any('尚未应用' in err for err in inputs.generate(self.project,'c')['errors']))
-
-    def test_complete_incar_preview_and_freeze_preserve_exact_text(self):
-        from backend.app import InputRequest, live_input_files
-        node = self.project['nodes'][1]
-        text = '# preserved comment\nENCUT = 520\n'
-        node['data']['parameters'].update(incarMode='complete', completeIncarText=text)
-        preview = live_input_files(InputRequest(project=self.project, node_id='c'))
-        self.assertEqual(preview['files']['INCAR'], text)
-        frozen = inputs.freeze(self.project, 'c', 'complete INCAR')
-        with zipfile.ZipFile(inputs.ROOT/'inputs'/(frozen['id']+'.zip')) as archive:
-            files = {'INCAR': archive.read('INCAR')}
-        manifest = frozen['manifest']
-        self.assertEqual(files['INCAR'], text.encode())
-        self.assertEqual(execution._restart_policy(manifest, files)['ICHARG'], 2)
 
     def tearDown(self):
         inputs.ROOT = self.old
@@ -108,9 +114,9 @@ class InputTests(unittest.TestCase):
             frozen=inputs.freeze(self.project,'c','合成输入')
             _,files=execution.bundle(frozen['id'])
             self.assertNotIn('KPOINTS',files)
-            config={'alias':'jutai-5','vasp_executable':'/opt/vasp_std','remote_workspace_root':'$HOME/project-fixture'}
+            config={'alias':'jutai-5','vasp_executable':'/opt/vasp_std','remote_workspace_root':'$HOME/230269265lht'}
             rendered={'resource_ready':True,'profile':{'node':'node02','ppn':4},'script':'#!/bin/bash\ntrue\n'}
-            root={'exit_code':0,'stdout':'FPILOT_ROOT_ABS=/home/user/project-fixture\nFPILOT_ROOT_SNAPSHOT=1:2:3:4\n','stderr':''}
+            root={'exit_code':0,'stdout':'FPILOT_ROOT_ABS=/home/user/230269265lht\nFPILOT_ROOT_SNAPSHOT=1:2:3:4\n','stderr':''}
             with patch.object(execution.servers,'preview',return_value=rendered),patch.object(execution,'ssh',return_value=root):
                 prepared=execution.prepare.__wrapped__(frozen['id'],config,'probe','node02',cores=4)
             self.assertTrue(prepared['input_audit']['checks']['required_inputs_nonempty'])
@@ -131,13 +137,62 @@ class InputTests(unittest.TestCase):
 
     def test_sampling_precedence_and_invalid_native_spacing(self):
         data=self.project['nodes'][1]['data']
-        data['parameters']['manualIncarText']='KSPACING=0.2\n'
+        data['parameters'].update(incarMode='complete',completeIncarText='KSPACING=0.2\n')
         self.assertIn('KPOINTS 优先',inputs.generate(self.project,'c')['sampling_note'])
         data['inputDraft'].update(sampling='spacing',kspacing='0.5')
-        self.assertEqual(inputs.incar_text.parse(inputs.generate(self.project,'c')['files']['INCAR'])[0]['KSPACING'],'0.2')
-        for text in ('KSPACING=0','KSPACING=nan','KSPACING=0.2\nKGAMMA=maybe'):
-            data['parameters']['manualIncarText']=text
+        self.assertEqual(inputs.generate(self.project,'c')['files']['INCAR'],'KSPACING=0.2\n')
+        for text in ('KSPACING=0','KSPACING=nan','ENCUT=400','KSPACING=0.2\nKGAMMA=maybe'):
+            data['parameters']['completeIncarText']=text
             self.assertFalse(inputs.generate(self.project,'c')['ready'])
+
+    def test_complete_incar_is_the_exact_frozen_document_and_keeps_overlay_draft(self):
+        layer=self.project['nodes'][1]['data']['parameters']
+        text='# hand written\nCUSTOM_TAG = any value\nNSW = 7\nNCORE = 6\nLCALCPOL=.TRUE.\n'
+        layer.update(incarMode='complete',completeIncarText=text,completeIncarFilename='my-input.txt',manualIncarText='ENCUT=900\n')
+        report=inputs.generate(self.project,'c')
+        self.assertEqual(report['errors'],[])
+        self.assertEqual(report['files']['INCAR'],text)
+        with patch('backend.branch_bindings.check',return_value=None):
+            result=inputs.freeze(self.project,'c','manual input')
+        with zipfile.ZipFile(inputs.ROOT/'inputs'/(result['id']+'.zip')) as bundle:
+            self.assertEqual(bundle.read('INCAR'),text.encode())
+            manifest=json.loads(bundle.read('manifest.json'))
+        self.assertEqual(manifest['incar_mode'],'complete')
+        self.assertEqual(manifest['parameter_review'],'advisory-v1')
+        layer['incarMode']='overlay'
+        self.assertIn('ENCUT=900',inputs.generate(self.project,'c')['files']['INCAR'])
+        self.assertEqual(layer['completeIncarText'],text)
+
+    def test_duplicate_advice_preserves_both_drafts_and_outputs_one_assignment(self):
+        layer=self.project['nodes'][1]['data']['parameters']
+        layer['values']['ENCUT']='450';layer['manualIncarText']='# additional\nENCUT=520\n'
+        report=inputs.generate(self.project,'c')
+        self.assertEqual(report['errors'],[])
+        self.assertEqual(report['manual_duplicates'][0]['form_value'],'450')
+        self.assertEqual(report['files']['INCAR'].count('ENCUT'),1)
+        self.assertEqual(layer['values']['ENCUT'],'450')
+        self.assertEqual(layer['manualIncarText'],'# additional\nENCUT=520\n')
+
+    def test_complete_incar_scan_changes_only_the_derived_case(self):
+        from backend.scans import case_project
+        layer=self.project['nodes'][1]['data']['parameters']
+        text='# baseline\nENCUT=410\nCUSTOM = untouched\n'
+        layer.update(incarMode='complete',completeIncarText=text)
+        derived=case_project(self.project,'c',[{'kind':'incar','tag':'ENCUT'}],['520'])
+        self.assertEqual(layer['completeIncarText'],text)
+        generated=inputs.generate(derived,'c')
+        self.assertEqual(generated['errors'],[])
+        self.assertEqual(inputs.incar_text.parse(generated['files']['INCAR'])[0]['ENCUT'],'520')
+        self.assertIn('CUSTOM = untouched',generated['files']['INCAR'])
+
+    def test_complete_incar_parse_diagnostics_do_not_rewrite_or_block_text(self):
+        layer=self.project['nodes'][1]['data']['parameters']
+        text='USER_TAG = "unfinished\n'
+        layer.update(incarMode='complete',completeIncarText=text)
+        generated=inputs.generate(self.project,'c')
+        self.assertEqual(generated['errors'],[])
+        self.assertEqual(generated['files']['INCAR'],text)
+        self.assertTrue(any('未解析' in w for w in generated['warnings']))
 
     def test_manual_incar_override_delete_and_exact_frozen_text(self):
         from backend import incar_text
@@ -169,9 +224,7 @@ class InputTests(unittest.TestCase):
         self.assertEqual(report['incar_tags']['LDAUU']['value'],'3')
         self.assertIn('MAGMOM=1 \\\n -1',report['files']['INCAR'])
         local['manualIncarText']='ICHARG=11\n'
-        report=inputs.generate(self.project,'c')
-        self.assertIn('ICHARG=11\n', report['files']['INCAR'])
-        self.assertTrue(any('ICHARG=11 需要 CHGCAR' in s for s in report['errors']))
+        self.assertTrue(any('来源建议' in s for s in inputs.generate(self.project,'c')['warnings']))
         from backend import source_contracts
         local['manualIncarText']='LSORBIT=1\nISPIN=1\nMAGMOM=0 0 1 0 0 -1\n'
         frozen=inputs.freeze(self.project,'c','manual SOC runtime')
@@ -228,10 +281,6 @@ class InputTests(unittest.TestCase):
                 self.assertIn(f'{tag} = {value}\n', report['files']['INCAR'])
         self.assertIn('LDAUU = -0.2\n', report['files']['INCAR'])
         self.assertIn('LDAUJ = 0.1\n', report['files']['INCAR'])
-        frozen = inputs.freeze(self.project, 'c', 'test alternate charge')['manifest']
-        self.assertEqual(frozen['source_contract']['initialization']['ICHARG'], 12)
-        self.assertEqual(execution._restart_policy(
-            frozen, {'INCAR': report['files']['INCAR'].encode()})['ICHARG'], 12)
 
     def test_catalog_typed_passthrough_custom_and_restart_contract(self):
         layer=self.project['nodes'][1]['data']['parameters']
@@ -248,7 +297,7 @@ class InputTests(unittest.TestCase):
         self.assertEqual(report['incar_tags']['GGA']['source'],'XC_FUNCTIONAL')
         self.assertEqual(len(report['parameter_catalog']['revision']),64)
         layer['values'].update(NEDOS='501',EMIN='-5',EMAX='5')
-        self.assertTrue(inputs.generate(self.project,'c')['errors'])
+        self.assertTrue(inputs.generate(self.project,'c')['warnings'])
         for tag in ('NEDOS','EMIN','EMAX'): del layer['values'][tag]
         layer['values']['MYTAG']='7'
         self.assertEqual(inputs.generate(self.project,'c')['errors'], [])
@@ -256,27 +305,28 @@ class InputTests(unittest.TestCase):
         self.assertEqual(inputs.generate(self.project,'c')['parameters']['MYTAG']['validation'],'unverified-custom')
         for key,value in [('MYTAG','1; LCHARG=.FALSE.'),('ISTART','1'),('ICHARG','11')]:
             layer['values'][key]=value
-            self.assertTrue(inputs.generate(self.project,'c')['errors'],key)
+            self.assertTrue(inputs.generate(self.project,'c')['warnings'],key)
             layer['values'][key]='0' if key=='ISTART' else '2' if key=='ICHARG' else '7'
         layer['values']['EMAX']='-6'
-        self.assertTrue(inputs.generate(self.project,'c')['errors'])
+        self.assertTrue(inputs.generate(self.project,'c')['warnings'])
 
     def test_conditional_files_follow_final_incar(self):
         data = self.project['nodes'][1]['data']
         layer = data['parameters']
+        layer.update(incarMode='complete')
         for text, expected in [('ICHARG=12', []), ('ICHARG=11', ['CHGCAR']),
                                ('ISTART=3; ICHARG=2', ['WAVECAR', 'TMPCAR']),
                                ('ICHARG=14', ['POT'])]:
             with self.subTest(text=text):
-                layer['manualIncarText'] = text
+                layer['completeIncarText'] = text
                 report = inputs.generate(self.project, 'c')
                 self.assertEqual([row['file'] for row in report['file_requirements']], expected)
-                self.assertEqual(any(issue['code']=='input.required-file' for issue in report['issues']), bool(expected), report['issues'])
-        layer['manualIncarText'] = 'ICHARG=1'
+                self.assertEqual(bool(report['errors']), bool(expected), report['errors'])
+        layer['completeIncarText'] = 'ICHARG=1'
         report = inputs.generate(self.project, 'c')
         self.assertEqual(report['errors'], [])
         self.assertEqual(report['file_requirements'][0]['status'], '待选择')
-        layer['manualIncarText'] = 'ICHARG=5'
+        layer['completeIncarText'] = 'ICHARG=5'
         self.assertTrue(any('vasp.lock' in msg for msg in inputs.generate(self.project, 'c')['errors']))
 
     def test_parallel_parameters_match_selected_mpi_ranks(self):
@@ -286,19 +336,21 @@ class InputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'正整数'):
             execution.validate_parallel('KPAR = 0\n',16)
 
-    def test_reject_missing_invalid_and_masked_parameters(self):
-        for key, value in [('ENCUT', None), ('ENCUT', '-1'), ('ENCUT', 'NaN'), ('NSW', '3')]:
-            p = copy.deepcopy(self.project)
-            p['nodes'][1]['data']['parameters']['values'][key] = value
-            self.assertTrue(inputs.generate(p, 'c')['errors'], (key, value))
-            with self.assertRaises(ValueError):
-                inputs.freeze(p, 'c', 'test reason')
+    def test_parameter_advice_does_not_block_freeze(self):
+        for key,value in [('ENCUT',None),('ENCUT','-1'),('ENCUT','NaN'),('NSW','3')]:
+            p=copy.deepcopy(self.project);p['nodes'][1]['data']['parameters']['values'][key]=value
+            report=inputs.generate(p,'c')
+            self.assertEqual(report['errors'],[],(key,value))
+            self.assertTrue(report['warnings'])
+            self.assertEqual(inputs.freeze(p,'c','explicit parameter choice')['manifest']['parameter_review'],'advisory-v1')
+
 
     def test_potcar_order_xc_and_corruption(self):
         for raw in [self.potcar.replace(b'PBE Si', b'PBE Fe'), self.potcar.replace(b'PE\n', b'CA\n')]:
             key = inputs.upload_potcar(base64.b64encode(raw).decode())['id']
             self.project['nodes'][1]['data']['inputDraft']['potcar_id'] = key
-            self.assertTrue(inputs.generate(self.project, 'c')['errors'])
+            report=inputs.generate(self.project,'c')
+            self.assertTrue(report['errors'] if b'PBE Fe' in raw else report['warnings'])
         (inputs.ROOT / 'potcars' / key).write_bytes(b'broken')
         self.assertTrue(inputs.generate(self.project, 'c')['errors'])
 
@@ -313,7 +365,7 @@ class InputTests(unittest.TestCase):
         self.assertIn('MAGMOM = 1.0 -1.0\n', report['files']['INCAR'])
         self.assertIn('LDAUU = 2.0\n', report['files']['INCAR'])
         del shared['moments'][atoms[0]['id']]
-        self.assertTrue(inputs.generate(self.project, 'c')['errors'])
+        self.assertTrue(inputs.generate(self.project, 'c')['warnings'])
 
     def test_relax_and_pending_downstream(self):
         relax = self.project['nodes'][1]
@@ -328,6 +380,11 @@ class InputTests(unittest.TestCase):
         self.assertFalse(report['ready'])
         self.assertNotIn('POSCAR', report['files'])
         self.assertEqual(report['dependencies'][0]['file'], 'CONTCAR')
+        key = inputs.freeze(self.project, 'd', 'pending')['id']
+        saved = inputs.frozen_preview(key, 'p', 'd')
+        self.assertIn('POSCAR.reference', saved['files'])
+        self.assertNotIn('POSCAR', saved['files'])
+        self.assertEqual(saved['sources'], ['CONTCAR'])
 
     def test_bands_charge_dependency_and_bad_kpoints(self):
         bands = copy.deepcopy(self.project['nodes'][1]); bands['id'] = 'b'; bands['data']['kind'] = 'bands'
@@ -380,10 +437,9 @@ class InputTests(unittest.TestCase):
         report=inputs.generate(self.project,'d')
         self.assertEqual(report['errors'],[])
         self.assertEqual(report['potcar_source'],'项目共享')
-        self.assertIn('ICHARG = 11\n',report['files']['INCAR'])
-        self.assertEqual(report['incar_tags']['ICHARG']['source'],'计算来源合同')
-        self.assertIn('LORBIT = 11\n',report['files']['INCAR'])
-        self.assertEqual(report['incar_tags']['LORBIT']['source'],'节点执行合同')
+        self.assertIn('ICHARG = 2\n',report['files']['INCAR'])
+        self.assertEqual(report['incar_tags']['ICHARG']['source'],'共享设置')
+        self.assertNotIn('LORBIT',report['incar_tags'])
         dos['data']['parameters']['values']['LORBIT']='10'
         self.assertIn('LORBIT = 10\n',inputs.generate(self.project,'d')['files']['INCAR'])
 
@@ -405,19 +461,19 @@ class InputTests(unittest.TestCase):
             self.assertEqual(execution.servers.pbs.audit_inputs(directory,profile='static',executable='vasp_ncl')['status'],'PASS')
             self.assertEqual(execution.servers.pbs.audit_inputs(directory,profile='static',executable='vasp_std')['status'],'FAIL')
         shared['values']['ISPIN']='2'
-        self.assertTrue(any('ISPIN=1' in error for error in inputs.generate(self.project,'c')['errors']))
+        self.assertTrue(any('ISPIN=1' in error for error in inputs.generate(self.project,'c')['warnings']))
         shared['values']['ISPIN']='1'
         shared['moments'][atoms[1]['id']]='-4'
-        self.assertTrue(any('三个初始 MAGMOM' in error for error in inputs.generate(self.project,'c')['errors']))
+        self.assertTrue(any('三个初始 MAGMOM' in error for error in inputs.generate(self.project,'c')['warnings']))
         shared['moments'][atoms[1]['id']]='0 0 -4'
         shared['values']['SAXIS']='0 0 0'
-        self.assertTrue(any('SAXIS' in error for error in inputs.generate(self.project,'c')['errors']))
+        self.assertTrue(any('SAXIS' in error for error in inputs.generate(self.project,'c')['warnings']))
 
     def test_wannier_projection_count_is_per_channel(self):
         wannier=copy.deepcopy(self.project['nodes'][1]);wannier['id']='w';wannier['data']['kind']='vasp-wannier'
         wannier['data']['stageSlug']='vasp-wannier';wannier['data']['inputDraft'].update(projections='Si:s\nSi:p',num_wann='8')
         self.project['nodes'].append(wannier);self.project['edges'].append({'source':'c','target':'w'})
-        self.assertIn('LORBIT = 11\n',inputs.generate(self.project,'w')['files']['INCAR'])
+        self.assertNotIn('LORBIT',inputs.generate(self.project,'w')['incar_tags'])
         wannier['data']['parameters']['values']['LORBIT']='10'
         self.assertIn('LORBIT = 10\n',inputs.generate(self.project,'w')['files']['INCAR'])
         for spin in ('1','2'):
@@ -447,7 +503,7 @@ class InputTests(unittest.TestCase):
         self.assertIn('LNONCOLLINEAR = .TRUE.\n',report['files']['INCAR'])
         self.assertEqual(report['incar_tags']['NUM_WANN']['value'],'16')
         wannier['data']['inputDraft']['num_wann']=''
-        self.assertTrue(any('NUM_WANN' in error for error in inputs.generate(self.project,'w')['errors']))
+        self.assertTrue(any('NUM_WANN' in error for error in inputs.generate(self.project,'w')['warnings']))
 
     def test_freeze_is_deterministic_independent_and_verified(self):
         first = inputs.freeze(self.project, 'c', 'synthetic test only')
