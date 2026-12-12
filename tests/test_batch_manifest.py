@@ -1,3 +1,4 @@
+from contextlib import closing
 import asyncio
 import csv
 import io
@@ -52,7 +53,7 @@ class BatchManifestTests(unittest.TestCase):
                   'remote_path_absolute': '/data/项目/flows/main/stages/01-relax/attempts/' + key,
                   'scan_batch_id': self.batch_id, 'scan_case_id': case_id,
                   'evidence': {'vasp_timing': state == 'COMPLETED', 'ediff_reached': state == 'COMPLETED'}}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?)', (key, state, json.dumps(record)))
         return record
 
@@ -176,7 +177,7 @@ class BatchManifestTests(unittest.TestCase):
     def test_source_case_is_resolved_from_its_exact_attempt_and_removed_files_stay_absent(self):
         record = {**self.current, 'source_contract': {'roles': {'structure': {
             'attempt_id': self.failed['id'], 'file': 'CONTCAR'}}}}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('UPDATE attempts SET body=? WHERE id=?', (json.dumps(record), record['id']))
         data = batch_manifest.manifest(self.batch_id, 'project')
         source = data['cases'][0]['attempts'][-1]['sources'][0]
@@ -189,7 +190,7 @@ class BatchManifestTests(unittest.TestCase):
     def test_wannier_reused_case_keeps_original_producer_and_its_convergence(self):
         record = {**self.current, 'kind': 'wannier90', 'bundle_id': '0' * 64,
                   'evidence': {'wannier_all_done': True, 'disentanglement_converged': False}}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('UPDATE attempts SET body=? WHERE id=?', (json.dumps(record), record['id']))
         identity = scans.digest({'attempt': record['id'], 'bundle': record['bundle_id'],
                                  'updated': record.get('updated_at'), 'evidence': record['evidence']})
@@ -213,7 +214,7 @@ class BatchManifestTests(unittest.TestCase):
                       'evidence': {'wannier_all_done': True}}
             if original['id'] == self.previous['id']:
                 record['scan_batch_id'] = '6' * 32
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 db.execute('UPDATE attempts SET body=? WHERE id=?', (json.dumps(record), record['id']))
         settings = {'bundle_id': '0' * 64, 'relative_windows': relative, 'absolute_windows': absolute,
                     'parameters': [{'kind': 'window', 'key': 'dis_win_min', 'value': '-8'}]}

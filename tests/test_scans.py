@@ -1,3 +1,4 @@
+from contextlib import closing
 import base64
 import hashlib
 import json
@@ -191,7 +192,7 @@ class ScanTests(unittest.TestCase):
         batch['state']='ACTIVE';scans.save(batch)
         def prepare(*args,**kwargs):
             record={'id':kwargs['attempt_id'],'state':'PREPARED','config':{'alias':'jutai-1'}}
-            with ex.db() as connection:connection.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
+            with closing(ex.db()) as connection, connection:connection.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
             return record
         def send(key):
             record=ex.get(key);record['state']='UNKNOWN';return ex.save(record)
@@ -219,7 +220,7 @@ class ScanTests(unittest.TestCase):
         batch['authorization']={'config':{'alias':'jutai-1'},'node':'node01','cores':None,'reason':'测试','template_id':None,'dependency_attempt_id':None,'dependency_reason':'','preview_profile':{},'approved_script_sha256':'x'}
         batch['state']='ACTIVE';batch['cases'][0].update(state='PREPARED',attempt_id='prepared')
         scans.save(batch)
-        with ex.db() as connection:
+        with closing(ex.db()) as connection, connection:
             connection.execute('INSERT INTO attempts VALUES(?,?,?)',('prepared','PREPARED',json.dumps({'id':'prepared','state':'PREPARED','config':{'alias':'jutai-1'}})))
         with patch.object(ex,'prepare') as prepare,patch.object(ex,'submit',return_value={'state':'SUBMITTED'}) as submit:
             scans.tick()

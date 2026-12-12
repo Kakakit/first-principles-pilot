@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import patch
 from backend import analysis_datasets as datasets, recycle, storage
@@ -30,7 +30,7 @@ class AnalysisDatasetTests(unittest.TestCase):
         store = storage.WorkspaceStore(self.root)
         store.save({'activeId': self.project['id'], 'projects': [self.project]}, 0)
         self.attempt = {'id': 'b' * 32, 'project_id': self.project['id'], 'node_id': 'node-test', 'state': 'COMPLETED'}
-        with sqlite3.connect(self.root / 'execution.sqlite3') as connection:
+        with closing(sqlite3.connect(self.root / 'execution.sqlite3')) as connection, connection:
             connection.executescript('CREATE TABLE attempts(id TEXT PRIMARY KEY, body TEXT); CREATE TABLE execution_events(attempt_id TEXT);')
             connection.execute('INSERT INTO attempts VALUES (?,?)', (self.attempt['id'], json.dumps(self.attempt)))
         self.record = {'id': 'a' * 32, 'schema': 'fpilot.analysis.v2', 'project_id': self.project['id'],
@@ -72,7 +72,7 @@ class AnalysisDatasetTests(unittest.TestCase):
             self.assertEqual(result['source_names'],['极化 noSOC'])
             self.assertEqual(result['analysis']['overview']['metrics']['energy_eV'],-4.0)
             self.assertTrue(datasets.register('attempt',key)['duplicate'])
-            with sqlite3.connect(self.root/'execution.sqlite3') as db:
+            with closing(sqlite3.connect(self.root/'execution.sqlite3')) as db, db:
                 db.execute('DELETE FROM attempts WHERE id=?',(key,))
             self.assertTrue(datasets.get(result['id'])['source_deleted'])
             path,media=datasets.output(result['id'],'calculation.json')
@@ -90,7 +90,7 @@ class AnalysisDatasetTests(unittest.TestCase):
         raw=json.dumps(bundle).encode();key=hashlib.sha256(raw).hexdigest()
         (self.root/'wannier-bundles').mkdir();(self.root/'wannier-bundles'/(key+'.json')).write_bytes(raw)
         self.attempt['bundle_id']=key
-        with sqlite3.connect(self.root/'execution.sqlite3') as db:db.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(self.attempt),self.attempt['id']))
+        with closing(sqlite3.connect(self.root/'execution.sqlite3')) as db, db:db.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(self.attempt),self.attempt['id']))
         saved=datasets.register('comparison',record['id'],'named overlay','note')
         self.assertEqual(saved['analysis'],record);self.assertEqual(saved['title'],'named overlay')
         self.assertEqual(len(saved['files']),4);self.assertEqual(saved['source_attempt_ids'],[self.attempt['id']])

@@ -1,3 +1,4 @@
+from contextlib import closing
 import hashlib
 import io
 import json
@@ -70,7 +71,7 @@ class RemotePathTests(unittest.TestCase):
                 'path_schema':'fpilot.remote-attempt-path','remote_workspace_root':str(root),'remote_workspace_root_abs':str(root),'remote_relative_path':relative,'remote_path_absolute':str(destination),
                 'remote_project_path_absolute':str(root/'material-projects/p'),'project_id':'p','project_slug':'p',
                 'script':'#!/bin/bash\ntrue\n','script_sha256':'test','input_audit':{}}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('a','PREPARED',json.dumps(record)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('a','PREPARED',json.dumps(record)))
         def ssh(alias,command,data=None,**kwargs):
             r=subprocess.run(['bash','-c',command],input=data,capture_output=True)
             return {'exit_code':r.returncode,'stdout':r.stdout.decode(),'stderr':r.stderr.decode()}
@@ -93,7 +94,7 @@ class RemotePathTests(unittest.TestCase):
                 'path_schema':'fpilot.remote-attempt-path','remote_workspace_root':str(root),'remote_workspace_root_abs':str(root),
                 'remote_relative_path':relative,'remote_path_absolute':str(destination),'remote_project_path_absolute':str(project),
                 'project_id':'new','project_slug':'p','script':'#!/bin/bash\ntrue\n','script_sha256':'test','input_audit':{}}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('a','PREPARED',json.dumps(record)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('a','PREPARED',json.dumps(record)))
         def ssh(alias,command,data=None,**kwargs):
             result=subprocess.run(['bash','-c',command],input=data,capture_output=True,
                                   env={**os.environ,'PATH':str(programs)+os.pathsep+os.environ['PATH']})

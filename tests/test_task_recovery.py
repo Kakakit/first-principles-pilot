@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import json
 import unittest
@@ -21,7 +22,7 @@ class TaskRecoveryTests(unittest.TestCase):
         c=b['cases'][index];key=('%032x'%(index+1))
         r={'id':key,'state':state,'bundle_id':c['bundle_id'],'project_id':'p','node_id':'c','scan_batch_id':b['id'],'scan_case_id':c['id'],
            'execution_scope':'scan','config':b['authorization']['config'],'node':'node01','cores':48,'profile':{'ppn':48},'job_id':None,'created_at':ex.now()}
-        with ex.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(key,state,json.dumps(r)))
+        with closing(ex.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(key,state,json.dumps(r)))
         c.update(attempt_id=key,state=state);scans.save(b)
         return r
 
@@ -33,7 +34,7 @@ class TaskRecoveryTests(unittest.TestCase):
         def prepare(bundle,config,probe,node,cores,reason,template,**kw):
             r={'id':kw['attempt_id'],'state':'PREPARED','bundle_id':bundle,'project_id':'p','node_id':'c','config':config,
                'node':node,'cores':cores,'profile':{'ppn':48},'created_at':ex.now(),'execution_scope':'scan'}
-            with ex.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(r['id'],r['state'],json.dumps(r)))
+            with closing(ex.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(r['id'],r['state'],json.dumps(r)))
             return r
         def send(key):
             r=ex.get(key);r.update(state='SUBMITTED',job_id='123.node01');return ex.save(r)
@@ -142,7 +143,7 @@ class TaskRecoveryTests(unittest.TestCase):
         self.assertEqual(control.validate_settings({'max_inflight_total':None,'max_inflight_per_host':1,'max_cores_per_host':None})['max_inflight_per_host'],1)
         b=self.batch();old=self.record(b,0,'UNKNOWN');recovery.release_quota('p',old['id'])
         control.save_settings({'max_inflight_total':1,'max_inflight_per_host':1,'max_cores_per_host':48})
-        with ex.db() as db:control.enforce_limits(db,{'config':{'alias':'jutai-1'},'profile':{'ppn':48}})
+        with closing(ex.db()) as db, db:control.enforce_limits(db,{'config':{'alias':'jutai-1'},'profile':{'ppn':48}})
 
     def test_scheduler_queue_selection_ignores_busy_and_load_but_bounds_request(self):
         facts={'CPUS_TOTAL':'48','CPUS_FREE':'0','STATUS':'DOWN','GPU_ACTIVE_PROCESSES':'4','GPUS_TOTAL':'2'}

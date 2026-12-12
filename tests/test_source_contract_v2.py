@@ -5,6 +5,7 @@ import hashlib
 import json
 import subprocess
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 
 import test_chain_runs
@@ -74,7 +75,7 @@ class SourceContractV2Tests(unittest.TestCase):
         return record
 
     def store(self, record):
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?)', (record['id'], record['state'], json.dumps(record)))
 
     def add_child(self, parent='c', kind='scf'):

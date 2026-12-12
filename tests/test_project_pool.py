@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
@@ -33,7 +34,7 @@ class PoolTests(unittest.TestCase):
     def prepare(self,bundle,config,probe,node,cores,reason,template,**kwargs):
         record={'id':kwargs['attempt_id'],'bundle_id':bundle,'project_id':'p','state':'PREPARED','config':config,
                 'execution_scope':'scan','node':node,'cores':cores,'reason':reason,'profile':{'node':node,'ppn':cores}}
-        with ex.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],'PREPARED',json.dumps(record)))
+        with closing(ex.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],'PREPARED',json.dumps(record)))
         return record
 
     def submit(self,key):
@@ -102,7 +103,7 @@ class PoolTests(unittest.TestCase):
             self.assertEqual(self.run_tick(limits),(1,1),kind)
             self.assertEqual(scans.get(batch['id'])['state'],'ACTIVE')
             # Isolate each authorization in the same disposable fixture.
-            with ex.db() as db:db.execute('DELETE FROM attempts');db.execute('DELETE FROM scan_batches')
+            with closing(ex.db()) as db, db:db.execute('DELETE FROM attempts');db.execute('DELETE FROM scan_batches')
 
     def test_all_busy_waits_but_runtime_or_script_changes_block(self):
         self.busy_nodes={'node01','node02'};batch=self.approved()
@@ -216,7 +217,7 @@ class ProjectDeletionTests(unittest.TestCase):
     def tearDown(self):self.patch.stop();self.temp.cleanup()
     def record(self,table,state,**extra):
         item={'id':'b'*32,'project_id':self.project['id'],'state':state,**extra}
-        with sqlite3.connect(self.root/'execution.sqlite3') as db:
+        with closing(sqlite3.connect(self.root/'execution.sqlite3')) as db, db:
             if table=='attempts':
                 db.execute('CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,state TEXT,body TEXT)')
                 db.execute('INSERT INTO attempts VALUES(?,?,?)',(item['id'],state,json.dumps(item)))
@@ -231,7 +232,7 @@ class ProjectDeletionTests(unittest.TestCase):
             self.assertEqual(ex.history(),[])
             recycle.restore('projects',self.project['id'])
             self.assertEqual(ex.get('b'*32)['state'],'UNKNOWN')
-        with sqlite3.connect(self.root/'execution.sqlite3') as db:
+        with closing(sqlite3.connect(self.root/'execution.sqlite3')) as db, db:
             self.assertEqual(db.execute('SELECT state FROM scan_batches').fetchone()[0],'PAUSED')
     def test_unused_preparations_and_terminal_data_survive_project_roundtrip(self):
         self.record('attempts','PREPARED');self.record('scan_batches','FROZEN')

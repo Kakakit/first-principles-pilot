@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import subprocess
 import sys
@@ -26,7 +27,7 @@ class ArtifactTests(unittest.TestCase):
                 'path_schema':'fpilot.remote-attempt-path','remote_workspace_root':str(self.workspace),
                 'remote_relative_path':str(self.attempt.relative_to(self.workspace)),'remote_path_absolute':str(self.attempt),
                 'evidence':{'vasp_timing':True,'scientific_validation':'NOT_PERFORMED'}}
-        with execution.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',('a','COMPLETED',json.dumps(record)))
+        with closing(execution.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',('a','COMPLETED',json.dumps(record)))
     def tearDown(self):execution.ROOT=self.old;postprocessing.ROOT=self.old_analysis;extension_sdk.ROOT=self.old_sdk;artifacts.ROOT=self.old_artifacts;self.temp.cleanup()
     def local_ssh(self,alias,command,**kwargs):
         result=subprocess.run(['bash','-c',command],capture_output=True)
@@ -45,7 +46,7 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaises(ValueError):artifacts.preview('a','../large')
             with self.assertRaisesRegex(ValueError,'10 MiB'):artifacts.preview('a','large')
         old=execution.get('a');old['id']='old';old['path_schema']='fpilot.remote-attempt-path.v1'
-        with execution.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',('old','COMPLETED',json.dumps(old)))
+        with closing(execution.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',('old','COMPLETED',json.dumps(old)))
         with self.assertRaisesRegex(ValueError,'目录结构'):artifacts.refresh('old')
     def test_extension_catalog_explains_readiness(self):
         (self.attempt/'POSCAR').write_text('small')

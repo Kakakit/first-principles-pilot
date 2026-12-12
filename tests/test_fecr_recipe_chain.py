@@ -1,4 +1,5 @@
 """Exercise the shipped FeCr2O4 JSON through import, freeze, and a fake worker."""
+from contextlib import closing
 import hashlib
 import base64
 import json
@@ -86,7 +87,7 @@ class FeCrRecipeChainTests(unittest.TestCase):
                              'chain_source_snapshot': {'kind': kwargs['chain_source_kind'],
                                                        'source_attempt_id': kwargs['chain_source_id']}}
                     seen.append((entry['id'], kwargs['chain_source_id'], config['vasp_executable']))
-                    with ex.db() as db:
+                    with closing(ex.db()) as db, db:
                         db.execute('INSERT INTO attempts VALUES(?,?,?)',
                                    (entry['id'], entry['state'], json.dumps(entry)))
                     return entry
@@ -148,7 +149,7 @@ class FeCrRecipeChainTests(unittest.TestCase):
                 structure_hash = hashlib.sha256(actual_poscar).hexdigest()
                 parent['effective_input'] = {'files': {'POSCAR': {'sha256': structure_hash}}}
                 parent['evidence'] = {'vasp_timing': True, 'wrapper_exit': 0, 'ediff_reached': True}
-                with ex.db() as db:
+                with closing(ex.db()) as db, db:
                     db.execute('UPDATE attempts SET body=? WHERE id=?', (json.dumps(parent), parent['id']))
                 source_receipt = {'exit_code': 0, 'stderr': '', 'stdout':
                                   'FPILOT_FILE=CHGCAR|-|42|stamp\n'

@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import json
 import sqlite3
@@ -48,7 +49,7 @@ class DiskStoreTests(unittest.TestCase):
   self.assertEqual(len(reopened.history()),1)  # An autosaved draft is not a recovery checkpoint.
   reopened.checkpoint(second['revision'],'edited')
   self.assertEqual(len(reopened.history()),2)
-  with sqlite3.connect(str(Path(self.temp.name)/'index.sqlite3')) as db:self.assertEqual(db.execute('SELECT name,revision FROM projects').fetchone(),('edited',second['revision']))
+  with closing(sqlite3.connect(str(Path(self.temp.name)/'index.sqlite3'))) as db, db:self.assertEqual(db.execute('SELECT name,revision FROM projects').fetchone(),('edited',second['revision']))
  def test_conflict_invalid_original_and_failed_write_keep_prior(self):
   w=workspace();self.store.save(w,0);changed=copy.deepcopy(w);changed['projects'][0]['name']='next'
   with self.assertRaises(ConflictError):self.store.save(changed,0)

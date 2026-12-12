@@ -1,3 +1,4 @@
+from contextlib import closing
 import unittest
 from unittest.mock import patch
 from backend import structure_batch_results as table, result_overview, execution as ex
@@ -17,7 +18,7 @@ class BatchResultsTests(unittest.TestCase):
         record=dict(id='1'*32,project_id='p',node_id=step['node_id'],chain_run_id=run['id'],
                     chain_step_id=step['node_id'],chain_plan_hash=run['plan_hash'],state='COMPLETED',
                     evidence=dict(vasp_timing=True,ediff_reached=True,ediff_source='OUTCAR_MARKER',ionic_accuracy=False))
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             import json
             db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
         step.update(attempt_id=record['id'],state='BLOCKED')
@@ -33,7 +34,7 @@ class BatchResultsTests(unittest.TestCase):
         self.assertFalse(cell['ionic'])
         self.assertEqual(cell['energy']['value'],0)
         self.assertIsNone(cell['energy_per_atom'])
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps({**record,'chain_plan_hash':'wrong'}),record['id']))
         invalid=table.read('p','B',run['id'])['members'][0]['steps'][0]
         self.assertIsNone(invalid['attempt_id'])

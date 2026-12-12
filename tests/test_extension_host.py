@@ -249,8 +249,12 @@ class ExtensionHostTests(unittest.TestCase):
     def runtime(self,scheduler='pbs'):
         value={'alias':'jutai-1','python':sys.executable,'node':'node01','cores':2,'reason':'fixture','config':{'alias':'jutai-1','scheduler':scheduler,'queue':'batch','walltime':'00:10:00','remote_workspace_root':str(self.root/'230269265lht')}}
         p.atomic_json(self.root/'extensions-v2/runtimes.json',{'jutai-1':value});return value
-    def remote_payload(self,mode='ssh'):
-        self.runtime();self.install();payload=self.payload(location=mode,alias='jutai-1');self.stack.enter_context(patch.object(remote,'resource_preview',return_value={'ready':True,'selection':{'requested_cores':2},'probe':'fixture'}));payload['preview_id']=runs.preview(payload)['preview_id'];return payload
+    def remote_payload(self,mode='ssh', *, workspace=None):
+        runtime = self.runtime()
+        if workspace is not None:
+            runtime['config']['remote_workspace_root'] = workspace
+            p.atomic_json(self.root/'extensions-v2/runtimes.json', {'jutai-1': runtime})
+        self.install();payload=self.payload(location=mode,alias='jutai-1');self.stack.enter_context(patch.object(remote,'resource_preview',return_value={'ready':True,'selection':{'requested_cores':2},'probe':'fixture'}));payload['preview_id']=runs.preview(payload)['preview_id'];return payload
     def test_remote_preview_binding_rejects_later_changes(self):
         payload=self.remote_payload();payload['options']={'include_elements':False}
         with self.assertRaisesRegex(ValueError,'重新预览'):runs.start(payload)
@@ -446,7 +450,7 @@ class ExtensionHostTests(unittest.TestCase):
         text=ssh.call_args.args[1];self.assertIn('dest=/workspace/project/analyses/'+record['id'],text);self.assertIn('stat -c',text);self.assertIn('cp --',text);self.assertNotIn('sha256',text);self.assertNotIn('ln ',text)
 
     def test_large_input_staging_and_progress_are_read_only(self):
-        payload=self.remote_payload('ssh')
+        payload=self.remote_payload('ssh', workspace='/workspace')
         receipt=runs.start(payload);record=runs.get(receipt['analysis_id'])
         dest=runs.directory(record['id'])
         (dest/'launch.sh').write_text('fixture')

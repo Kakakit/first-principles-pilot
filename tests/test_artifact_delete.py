@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import os
 import subprocess
@@ -48,7 +49,7 @@ class ArtifactDeleteTests(unittest.TestCase):
         self.temp.cleanup()
 
     def save(self, record):
-        with execution.db() as connection:
+        with closing(execution.db()) as connection, connection:
             connection.execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?)', (record['id'], record['state'], json.dumps(record)))
 
     def ssh(self, alias, command, **kwargs):

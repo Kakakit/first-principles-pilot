@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 import test_chain_runs as fixture_module
 from backend import execution as ex, inputs, source_contracts as sources, branch_bindings as branches
@@ -62,7 +63,7 @@ class SubmissionContracts(unittest.TestCase):
                      'remote_path':'$HOME/230269265lht/material-projects/chain/flows/main/stages/02-relax/attempts/run',
                      'remote_path_absolute':'/home/user/230269265lht/material-projects/chain/flows/main/stages/02-relax/attempts/run',
                      'evidence':{'vasp_timing':True,'ediff_reached':True,'ionic_converged':True,'wrapper_exit':0}}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('old','COMPLETED',json.dumps(self.record)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('old','COMPLETED',json.dumps(self.record)))
         _, source_files = ex.bundle(self.source_bundle, allow_dependencies=True)
         self.actual_poscar = parse_structure('POSCAR', 'poscar', base64.b64encode(source_files['POSCAR']).decode())
         self.snapshot=patch.object(sources.source_files,'snapshot',side_effect=lambda alias,path,names,ssh,mode='lightweight':{n:{'size_bytes':42,'mtime':'time','verification_mode':'metadata' if n in ('CHGCAR','WAVECAR') else 'content',**({'sha256':(self.actual_poscar if n=='POSCAR' else self.project['nodes'][0]['data']['structure'])['source']['sha256']} if n in ('POSCAR','CONTCAR') else {})} for n in names});self.snapshot.start();self.addCleanup(self.snapshot.stop)
@@ -99,7 +100,7 @@ class SubmissionContracts(unittest.TestCase):
         self.actual_poscar=parse_structure('POSCAR','poscar',base64.b64encode(actual['poscar'].encode()).decode())
         self.record.update(node_id='c',bundle_id=old_bundle,
                            source_file_plan={'CONTCAR':{'target':'POSCAR','sha256':self.actual_poscar['source']['sha256']}})
-        with ex.db() as c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(self.record),'old'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(self.record),'old'))
         self.set_source('c','self',files='both')
         report=inputs.generate(self.project,'c');unchanged=copy.deepcopy(report)
         self.assertIn('POSCAR.reference', report['files'])
@@ -125,7 +126,7 @@ class SubmissionContracts(unittest.TestCase):
         with patch('backend.artifacts.preview',return_value={'structure':altered,'partial':False}):
             with self.assertRaisesRegex(ValueError,'POSCAR.*变化'):inputs.freeze(self.project,'r','modified input')
         self.record['source_file_plan']={'CONTCAR':{'target':'POSCAR','sha256':'b'*64}}
-        with ex.db() as c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(self.record),'old'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(self.record),'old'))
         with self.assertRaisesRegex(ValueError,'POSCAR.*身份不符'):inputs.freeze(self.project,'r','unexpected input')
 
     def test_old_configured_contract_is_materialized_without_reinterpretation(self):
@@ -150,13 +151,13 @@ class SubmissionContracts(unittest.TestCase):
     def test_latest_eligible_is_local_only_and_freeze_never_reselects(self):
         self.set_source('c','upstream');self.project['nodes'][2]['data']['sourceDraft']['read_charge']=True;node=self.project['nodes'][2];node['data']['sourceDraft'].pop('attempt_id')
         newer={**self.record,'id':'new','created_at':'2026-10-02'}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('new','COMPLETED',json.dumps(newer)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('new','COMPLETED',json.dumps(newer)))
         with patch.object(ex,'ssh',side_effect=AssertionError('candidate listing must not use SSH')):
             self.assertEqual(sources.resolve(self.project,'c')['selected_attempt_id'],'new')
         frozen=inputs.freeze(self.project,'c','upstream');contract=frozen['manifest']['source_contract']
         self.assertEqual(contract['roles']['charge']['attempt_id'],'new')
         newer['id']='later';newer['created_at']='2026-10-03'
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('later','COMPLETED',json.dumps(newer)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('later','COMPLETED',json.dumps(newer)))
         self.assertEqual(sources.materialize(contract,'one')['source_attempt_id'],'new')
         with self.assertRaisesRegex(ValueError,'服务器不同'):sources.materialize(contract,'two')
 
@@ -182,13 +183,13 @@ class SubmissionContracts(unittest.TestCase):
     def test_reservation_and_permanent_binding_survive_failed_job_and_repeat(self):
         rec={**self.record,'id':'prepared','state':'PREPARED','job_id':None,'branch_scopes':['x'],'execution_scope':'x'}
         self.assertEqual(branches.inspect('p',['x'])['state'],'UNBOUND')
-        with ex.db() as c:
+        with closing(ex.db()) as c, c:
             c.execute('BEGIN IMMEDIATE');branches.reserve(c,rec);c.commit()
         self.assertEqual(branches.inspect('p',['x'])['state'],'RESERVED')
-        with ex.db() as c:
+        with closing(ex.db()) as c, c:
             with self.assertRaisesRegex(ValueError,'其他服务器'):branches.reserve(c,{**rec,'config':{'alias':'two'}})
         rec.update(state='FAILED',job_id='12.node01')
-        with ex.db() as c:branches.commit(c,rec);c.commit()
+        with closing(ex.db()) as c, c:branches.commit(c,rec);c.commit()
         self.assertEqual(branches.inspect('p',['x'])['state'],'BOUND')
 
     def test_new_calculation_keeps_geometry_source_without_requiring_charge(self):
@@ -201,7 +202,7 @@ class SubmissionContracts(unittest.TestCase):
     def test_graph_edit_blocks_dispatch_but_does_not_break_existing_monitoring(self):
         a={**self.record,'id':'a','state':'SUBMITTED','node_id':'a','execution_scope':'a','branch_scopes':['a']}
         b={**self.record,'id':'b','node_id':'b','execution_scope':'b','branch_scopes':['b'],'config':{'alias':'two'}}
-        with ex.db() as c:
+        with closing(ex.db()) as c, c:
             for rec in (a,b):c.execute('INSERT INTO attempts VALUES(?,?,?)',(rec['id'],rec['state'],json.dumps(rec)));branches.commit(c,rec)
             c.commit()
         changed={'id':'p','nodes':[{'id':'a','data':{'kind':'scf'}},{'id':'b','data':{'kind':'dos'}}],'edges':[{'source':'a','target':'b'}]}
@@ -215,21 +216,21 @@ class SubmissionContracts(unittest.TestCase):
 
     def test_legacy_conflict_assignment_preserves_original_records_and_rejects_unknown(self):
         other={**self.record,'id':'other','config':{'alias':'two'}}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('other','COMPLETED',json.dumps(other)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('other','COMPLETED',json.dumps(other)))
         before=ex.get('other')
         self.assertEqual(branches.inspect('p',['r','c'])['state'],'CONFLICT')
         result=branches.resolve_legacy(self.project,'r','one')
         self.assertEqual(result['alias'],'one');self.assertEqual(ex.get('other'),before)
         other.update(id='unknown',state='UNKNOWN',job_id=None)
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('unknown','UNKNOWN',json.dumps(other)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('unknown','UNKNOWN',json.dumps(other)))
         with self.assertRaisesRegex(ValueError,'尚未结束'):branches.resolve_legacy(self.project,'r','one')
 
     def test_prepare_materializes_frozen_charge_contract_and_rejects_mutable_source(self):
         self.set_source('r','self');frozen=inputs.freeze(self.project,'r','restart')
         # Align the historical path identity with this test node.
-        with ex.db() as c:c.execute('DELETE FROM attempts')
+        with closing(ex.db()) as c, c:c.execute('DELETE FROM attempts')
         self.record.update(project_slug='chain',stage_sequence=2,stage_slug='relax')
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('old','COMPLETED',json.dumps(self.record)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('old','COMPLETED',json.dumps(self.record)))
         resource={'resource_ready':True,'script':'#!/bin/bash\ntrue\n','profile':{'node':'node01','ppn':4}}
         root={'exit_code':0,'stdout':'FPILOT_ROOT_ABS=/home/user/230269265lht\nFPILOT_ROOT_SNAPSHOT=1:2:3:4\n','stderr':''}
         config={'alias':'one','scheduler':'pbs','vasp_executable':'/bin/vasp_std','remote_workspace_root':'$HOME/230269265lht'}
@@ -270,7 +271,7 @@ class SubmissionContracts(unittest.TestCase):
         self.set_source('c','new');self.project['nodes'][2]['data']['sourceDraft'].pop('attempt_id')
         bundle=inputs.freeze(self.project,'c','source SCF')['id']
         rec={**self.record,'id':'self-c','node_id':'c','bundle_id':bundle}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',(rec['id'],rec['state'],json.dumps(rec)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',(rec['id'],rec['state'],json.dumps(rec)))
         self.set_source('c','self');self.project['nodes'][2]['data']['sourceDraft']['attempt_id']='self-c'
         report=chain_runs.preview(self.project,['c'],'one')
         self.assertTrue(report['ready'],report);self.assertEqual(report['sources'],[])

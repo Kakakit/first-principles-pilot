@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import json
 import subprocess
@@ -34,7 +35,7 @@ class InitialScanDispatchTests(unittest.TestCase):
         record = dict(id=kwargs['attempt_id'], state='PREPARED', bundle_id=args[0], project_id='p',
                       config=args[1], node=args[3], cores=args[4], reason=args[5],
                       profile=self.rendered()['profile'], execution_scope=kwargs['execution_scope'])
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT INTO attempts VALUES(?,?,?)', (record['id'], record['state'], json.dumps(record)))
         return record
 

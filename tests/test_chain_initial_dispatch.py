@@ -4,7 +4,7 @@ import subprocess
 import sys
 import threading
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from unittest.mock import patch
 
 from backend import chain_runs as chains, execution as ex
@@ -44,7 +44,7 @@ class InitialDispatchTests(unittest.TestCase):
         return record
 
     def insert_attempt(self, record):
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT INTO attempts VALUES(?,?,?)',
                        (record['id'], record['state'], json.dumps(record)))
 

@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import json
 import sqlite3
@@ -25,7 +26,7 @@ class NodeEditabilityTests(unittest.TestCase):
         with zipfile.ZipFile(self.root/'inputs/a.zip','w') as z:
             z.writestr('project.json',json.dumps(owner or self.p));z.writestr('manifest.json',json.dumps(manifest))
     def record(self,table,body):
-        with sqlite3.connect(self.root/'execution.sqlite3') as d:
+        with closing(sqlite3.connect(self.root/'execution.sqlite3')) as d, d:
             d.execute('CREATE TABLE IF NOT EXISTS '+table+'(body TEXT)');d.execute('INSERT INTO '+table+' VALUES(?)',(json.dumps(body),))
     def test_empty_checks_are_read_only_and_legacy_policy_round_trips(self):
         before=set(self.root.iterdir());r=status(self.root,self.p);self.assertEqual(set(self.root.iterdir()),before)

@@ -1,4 +1,5 @@
 """Exercise the actual remote cleanup script only inside synthetic local directories."""
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -36,7 +37,7 @@ class LifecycleTests(unittest.TestCase):
                 'remote_workspace_root':str(self.remote),'remote_workspace_root_abs':str(self.remote),
                 'remote_relative_path':relative,'remote_path_absolute':str(path),
                 'attempt_segment':key,'config':{'alias':alias,'scheduler':'custom'},**extra}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT INTO attempts VALUES(?,?,?)',(key,state,json.dumps(record)))
         return record,path
 

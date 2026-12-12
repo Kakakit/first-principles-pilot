@@ -1,4 +1,5 @@
 """Persistent-session, cache, transfer, and dispatch boundary regression tests."""
+from contextlib import closing
 import importlib.util,json,os,subprocess,sys,tempfile,time,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -147,7 +148,7 @@ class DispatchGuardTests(unittest.TestCase):
 
     def test_project_conflict_is_terminal_before_submission_but_capacity_wait_is_not(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(execution,'ROOT',Path(tmp)),patch.object(execution,'save') as save:
-            with execution.db() as db:
+            with closing(execution.db()) as db, db:
                 db.execute('CREATE TABLE IF NOT EXISTS branch_hosts(project_id,scope,alias,state,attempt_id)')
                 db.execute("INSERT INTO branch_hosts VALUES('p','n','test','RESERVED','attempt')")
             for conflict,state in ((False,'PREPARED'),(True,'FAILED')):
@@ -158,7 +159,7 @@ class DispatchGuardTests(unittest.TestCase):
                     self.assertEqual(record['state'],state)
                     self.assertTrue(record['not_dispatched']);self.assertIsNone(record['job_id'])
                     self.assertIn(receipt['stderr'],record['note'])
-            with execution.db() as db:
+            with closing(execution.db()) as db, db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM branch_hosts WHERE state='RESERVED'").fetchone()[0],0)
             self.assertEqual(save.call_count,2)
 
@@ -185,7 +186,7 @@ class DispatchGuardTests(unittest.TestCase):
 
     def test_connection_wait_requires_positive_not_sent_receipt(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(execution,'ROOT',Path(tmp)),patch.object(execution,'save'):
-            with execution.db() as db:
+            with closing(execution.db()) as db, db:
                 db.execute('CREATE TABLE IF NOT EXISTS branch_hosts(project_id,scope,alias,state,attempt_id)')
             for transport_state,known in (('NOT_SENT',True),('UNCERTAIN',False),(None,False)):
                 record={'id':'a'}
@@ -214,7 +215,7 @@ class SingleDispatchTests(unittest.TestCase):
                 'remote_workspace_root_abs':'/home/u/230269265lht','remote_path_absolute':path,
                 'remote_relative_path':'material-projects/p/flows/main/stages/01-scf/attempts/new-a',
                 'remote_project_path_absolute':'/home/u/230269265lht/material-projects/p','input_audit':{}}
-            with execution.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(key,'PREPARED',json.dumps(record)))
+            with closing(execution.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(key,'PREPARED',json.dumps(record)))
             files={n:b'test\n' for n in ('INCAR','POSCAR','KPOINTS','POTCAR')}
             waiting={'exit_code':75,'stdout':'FPILOT_CAPACITY_WAIT=1\nFPILOT_NOT_DISPATCHED=0\n','stderr':'busy'}
             offline={'exit_code':None,'stdout':'','stderr':'offline','transport_state':'NOT_SENT'}

@@ -3,6 +3,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -129,7 +130,7 @@ class ChainRunTests(unittest.TestCase):
             record = {'id': kwargs['attempt_id'], 'state': 'PREPARED',
                       'bundle_id': args[0], 'project_id': 'p', 'config': args[1],
                       'node': args[3], 'cores': args[4], 'reason': args[5]}
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
             return record
         with patch.object(chains, '_quota_available', return_value=True), \
@@ -198,7 +199,7 @@ class ChainRunTests(unittest.TestCase):
         def prepare(*args, **kwargs):
             record = dict(prepared)
             record['id'] = kwargs['attempt_id']
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 db.execute('INSERT INTO attempts VALUES(?,?,?)',
                            (record['id'], record['state'], json.dumps(record)))
             return record
@@ -239,13 +240,13 @@ class ChainRunTests(unittest.TestCase):
         run['state'] = 'ACTIVE'
         run = chains.save(run)
         record = {'id': second, 'state': 'COMPLETED', 'config': {'alias': 'jutai-1', 'vasp_executable': '/bin/vasp_std'}}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT INTO attempts VALUES(?,?,?)',
                        (second, record['state'], json.dumps(record)))
         def prepare(*args, **kwargs):
             prepared = {'id': kwargs['attempt_id'], 'state': 'PREPARED',
                         'config': {'alias': 'jutai-1', 'vasp_executable': '/bin/vasp_std'}}
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 db.execute('INSERT INTO attempts VALUES(?,?,?)',
                            (prepared['id'], 'PREPARED', json.dumps(prepared)))
             return prepared
@@ -344,7 +345,7 @@ class ChainRunTests(unittest.TestCase):
         def prepare(*args, **kwargs):
             record = {'id': kwargs['attempt_id'], 'state': 'PREPARED',
                       'config': {'alias': 'jutai-1', 'vasp_executable': '/bin/vasp_std'}}
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 db.execute('INSERT INTO attempts VALUES(?,?,?)',
                            (record['id'], 'PREPARED', json.dumps(record)))
             return record
@@ -373,7 +374,7 @@ class ChainRunTests(unittest.TestCase):
         run = chains.save(run)
         record = {'id': 'already-prepared', 'state': 'PREPARED',
                   'config': {'alias': 'jutai-1', 'vasp_executable': '/bin/vasp_std'}}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT INTO attempts VALUES(?,?,?)',
                        (record['id'], record['state'], json.dumps(record)))
         with patch.object(chains, '_quota_available', return_value=False), \
@@ -472,7 +473,7 @@ class ChainRunTests(unittest.TestCase):
         orphan = {'id': key, 'state': 'PREPARED', 'bundle_id': step['bundle_id'],
                   'project_id': 'p', 'config': config, 'node': 'node01',
                   'cores': None, 'reason': ''}
-        with ex.db() as db:
+        with closing(ex.db()) as db, db:
             db.execute('INSERT INTO attempts VALUES(?,?,?)',
                        (key, 'PREPARED', json.dumps(orphan)))
         with patch.object(chains, '_quota_available', return_value=True), \

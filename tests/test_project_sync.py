@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import json
 import sqlite3
@@ -18,7 +19,7 @@ def project(pid='project-a'):
 def initialize(root, pid='project-a', rich=True):
     p = project(pid)
     WorkspaceStore(root).save({'projects': [p, project('other-project')], 'activeId': pid}, 0)
-    with sqlite3.connect(root / 'execution.sqlite3') as db:
+    with closing(sqlite3.connect(root / 'execution.sqlite3')) as db, db:
         for table, definition in snap.TABLES.items():
             db.execute('CREATE TABLE ' + table + '(' + definition + ')')
         for key, owner, state in [('a' * 32, pid, 'UNKNOWN'), ('b' * 32, 'other-project', 'RUNNING')]:
@@ -276,7 +277,7 @@ class ProjectSyncTests(unittest.TestCase):
         root = self.a / 'empty';root.mkdir()
         WorkspaceStore(root).save({'projects':[project()],'activeId':'project-a'}, 0)
         before = snap.fingerprint(snap.capture(root, 'project-a')[0])
-        with sqlite3.connect(root / 'execution.sqlite3') as db:
+        with closing(sqlite3.connect(root / 'execution.sqlite3')) as db, db:
             for table, definition in snap.TABLES.items():db.execute('CREATE TABLE '+table+'('+definition+')')
         self.assertEqual(before, snap.fingerprint(snap.capture(root, 'project-a')[0]))
 

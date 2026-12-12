@@ -1,3 +1,4 @@
+from contextlib import closing
 import io
 import json
 import runpy
@@ -107,10 +108,10 @@ class ExecutionTests(unittest.TestCase):
                     ('COMPLETED',{'job_id':'123.node01'},False),
                     ('PREPARED',{'job_id':'123.node01','not_dispatched':True},False)):
                 with self.subTest(state=state,extra=extra):
-                    with ex.db() as db:db.execute('DELETE FROM attempts')
+                    with closing(ex.db()) as db, db:db.execute('DELETE FROM attempts')
                     prior={'id':'prior','state':state,'path_schema':'fpilot.remote-attempt-path',
                            'project_id':'project','node_id':'node','project_slug':'old-name','config':config,**extra}
-                    with ex.db() as db:
+                    with closing(ex.db()) as db, db:
                         db.execute('INSERT INTO attempts(id,state,body) VALUES(?,?,?)',('prior',state,json.dumps(prior)))
                     with patch.object(ex.servers,'preview',return_value=rendered), \
                          patch.object(ex,'bundle',return_value=(manifest,files)), \
@@ -178,7 +179,7 @@ class ExecutionTests(unittest.TestCase):
         r=self.record()
         for state in ('COMPLETED','FAILED'):
             r.update(state=state,evidence={'wrapper_exit':0 if state=='COMPLETED' else 1})
-            with ex.db() as c:c.execute('UPDATE attempts SET state=?,body=? WHERE id=?',(state,json.dumps(r),'a'))
+            with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET state=?,body=? WHERE id=?',(state,json.dumps(r),'a'))
             with patch.object(ex,'ssh') as ssh:
                 self.assertEqual(ex.refresh('a')['state'],state)
                 ssh.assert_not_called()
@@ -201,7 +202,7 @@ class ExecutionTests(unittest.TestCase):
            'remote_path_absolute':'/home/user/230269265lht/material-projects/test/flows/main/stages/03-scf/attempts/20260921-120000-aaaa',
            'remote_project_path_absolute':'/home/user/230269265lht/material-projects/test','project_id':'project-1','project_slug':'test',
            'script':'#!/bin/bash\ntrue\n','script_sha256':'x','input_audit':{'status':'PASS'},'job_id':None}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('a','PREPARED',json.dumps(r)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('a','PREPARED',json.dumps(r)))
         return r
     def test_duplicate_dispatch_calls_qsub_only_once(self):
         self.record()
@@ -226,7 +227,7 @@ class ExecutionTests(unittest.TestCase):
             result=ex.refresh('a');self.assertEqual(result['state'],'COMPLETED');self.assertTrue(result['evidence']['ediff_reached'])
     def test_pbs_program_exit_waits_for_scheduler_terminal(self):
         record=self.record();record.update(state='RUNNING',job_id='123.node01')
-        with ex.db() as c:c.execute('UPDATE attempts SET state=?,body=? WHERE id=?',('RUNNING',json.dumps(record),'a'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET state=?,body=? WHERE id=?',('RUNNING',json.dumps(record),'a'))
         output='FPILOT_EXIT=0\nFPILOT_TIMING=1\nFPILOT_MPI_SINGLETON=0\njob_state = R\n'
         with patch.object(ex,'ssh',return_value={'exit_code':0,'stdout':output,'stderr':''}):
             self.assertEqual(ex.refresh('a')['state'],'EXITING')
@@ -235,7 +236,7 @@ class ExecutionTests(unittest.TestCase):
         record['profile']={'node':'cn1','ntasks':56};record['scheduler']='slurm'
         record['script']='#!/bin/bash\nset -euo pipefail\ntrue\n'
         record['script_sha256']=ex.hashlib.sha256(record['script'].encode()).hexdigest()
-        with ex.db() as c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(record),'a'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(record),'a'))
         receipts=[{'exit_code':0,'stdout':'FPILOT_JOB_ID=12345;east\n','stderr':''},
                   {'exit_code':0,'stdout':'FPILOT_JOB_ID=12345\nFPILOT_SLURM_LIVE=RUNNING\n','stderr':''}]
         with patch.object(ex.servers,'probe',return_value={'id':'fresh'}), \
@@ -261,7 +262,7 @@ class ExecutionTests(unittest.TestCase):
 
     def test_slurm_program_exit_waits_for_accounting_terminal(self):
         record=self.record();record.update(state='RUNNING',job_id='12345',scheduler='slurm',config={'alias':'gengzi-187','scheduler':'slurm'})
-        with ex.db() as c:c.execute('UPDATE attempts SET state=?,body=? WHERE id=?',('RUNNING',json.dumps(record),'a'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET state=?,body=? WHERE id=?',('RUNNING',json.dumps(record),'a'))
         output='FPILOT_EXIT=0\nFPILOT_TIMING=1\nFPILOT_MPI_SINGLETON=0\nFPILOT_SLURM_LIVE=COMPLETING\nFPILOT_SLURM_ACCOUNT=RUNNING|0:0\n'
         with patch.object(ex,'ssh',return_value={'exit_code':0,'stdout':output,'stderr':''}):
             result=ex.refresh('a')
@@ -281,7 +282,7 @@ class ExecutionTests(unittest.TestCase):
     def test_failed_upstream_never_probes_dependency_files(self):
         parent={'id':'parent','state':'FAILED','config':{'alias':'jutai-1'},'node_id':'relax-1',
                 'path_schema':'fpilot.remote-attempt-path'}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('parent','FAILED',json.dumps(parent)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('parent','FAILED',json.dumps(parent)))
         manifest={'stage':'scf','node_id':'scf-1','dependencies':[{'node_id':'relax-1','file':'CONTCAR'}]}
         with patch.object(ex,'ssh') as ssh:
             with self.assertRaisesRegex(ValueError,'不推进'):
@@ -291,7 +292,7 @@ class ExecutionTests(unittest.TestCase):
     def test_v1_attempt_cannot_be_reused_or_retried(self):
         parent={'id':'old','state':'FAILED','config':{'alias':'jutai-1'},'node_id':'relax-1',
                 'path_schema':'fpilot.remote-attempt-path.v1','bundle_id':'b'}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('old','FAILED',json.dumps(parent)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('old','FAILED',json.dumps(parent)))
         manifest={'stage':'scf','node_id':'scf-1','dependencies':[{'node_id':'relax-1','file':'CONTCAR'}]}
         with patch.object(ex,'ssh') as ssh:
             with self.assertRaisesRegex(ValueError,'目录结构'):
@@ -308,7 +309,7 @@ class ExecutionTests(unittest.TestCase):
                 'remote_path_absolute':'/home/user/230269265lht/material-projects/project-1/flows/main/stages/02-relax/attempts/20260921-120000-abcd',
                 'evidence':{'wrapper_exit':0,'vasp_timing':True,
                 'scientific_validation':'NOT_PERFORMED'}}
-        with ex.db() as c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('parent','COMPLETED',json.dumps(parent)))
+        with closing(ex.db()) as c, c:c.execute('INSERT INTO attempts VALUES(?,?,?)',('parent','COMPLETED',json.dumps(parent)))
         manifest={'stage':'scf','node_id':'scf-1','dependencies':[{'node_id':'relax-1','file':'CONTCAR'}]}
         digest='a'*64
         with patch.object(ex,'frozen_project',return_value={'id':'project-1','nodes':[{'id':'scf-1'}]}), \
@@ -389,7 +390,7 @@ class ExecutionTests(unittest.TestCase):
         record['dependency_snapshot']={'upstream_attempt_id':'parent','upstream_job_id':'1.node01',
             'source_path':'$HOME/source','source_node_id':'relax-1','source_state':'COMPLETED',
             'files':{'CONTCAR':{'sha256':'a'*64,'size_bytes':42}},'reason':'reuse'}
-        with ex.db() as c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(record),'a'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(record),'a'))
         changed={**record['dependency_snapshot'],'files':{'CONTCAR':{'sha256':'b'*64,'size_bytes':42}}}
         with patch.object(ex.servers,'probe',return_value={'id':'fresh'}), \
              patch.object(ex.servers,'preview',return_value={'resource_ready':True,'profile':self.profile}), \
@@ -432,7 +433,7 @@ class ExecutionTests(unittest.TestCase):
         dependent_files={'INCAR':b'ISTART=0\nICHARG=2\n','POSCAR.reference':b'reference\n',
                          'KPOINTS':b'test\n','POTCAR':b'test\n'}
         record['source_file_plan']=ex.source_file_plan(snapshot,dependent_files['INCAR'])
-        with ex.db() as c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(record),'a'))
+        with closing(ex.db()) as c, c:c.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(record),'a'))
         receipts=[{'exit_code':0,'stdout':'FPILOT_JOB_ID=2.node01\n','stderr':''},
                   {'exit_code':0,'stdout':'FPILOT_JOB_ID=2.node01\njob_state = R\n','stderr':''}]
         with patch.object(ex.servers,'probe',return_value={'id':'fresh'}), \

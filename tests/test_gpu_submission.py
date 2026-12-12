@@ -1,4 +1,5 @@
 """GPU reservations and MPI launches are different contracts; no remote calls."""
+from contextlib import closing
 import copy
 import hashlib
 import json
@@ -207,7 +208,7 @@ class GpuSubmissionTests(unittest.TestCase):
         def prepare(*args,**kwargs):
             record={'id':kwargs['attempt_id'],'state':'PREPARED','config':args[1],'bundle_id':args[0],
                     'project_id':'p','profile':idle['profile'],'node':'node01','cores':10,'reason':'','execution_scope':'scan'}
-            with execution.db() as db: db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
+            with closing(execution.db()) as db, db: db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
             return record
         def submit(key):return execution.save({**execution.get(key),'state':'SUBMITTED','job_id':'SIMULATED.GPU'})
         with patch.object(servers,'capacity_probe',return_value=self.probe(active=2)),patch.object(execution,'prepare',side_effect=prepare) as prep,patch.object(execution,'submit',side_effect=submit) as dispatch:
@@ -232,7 +233,7 @@ class GpuSubmissionTests(unittest.TestCase):
         def prepare(*args,**kwargs):
             record={'id':kwargs['attempt_id'],'state':'PREPARED','config':args[1],'bundle_id':args[0],
                 'project_id':'p','profile':idle['profile'],'node':'node01','cores':10,'reason':''}
-            with execution.db() as db: db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
+            with closing(execution.db()) as db, db: db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
             return record
         def submit(key):return execution.save({**execution.get(key),'state':'SUBMITTED','job_id':'SIMULATED.CHAIN_GPU'})
         with patch.object(chains,'_quota_available',return_value=True),patch.object(servers,'capacity_probe',return_value=self.probe(active=2)),patch.object(execution,'prepare',side_effect=prepare) as prep,patch.object(execution,'submit',side_effect=submit) as dispatch:

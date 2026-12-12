@@ -1,4 +1,5 @@
 """Permanent remote deletion requires an exact, terminal, previewed attempt."""
+from contextlib import closing
 import json
 import tempfile
 import unittest
@@ -25,7 +26,7 @@ class RemoteCleanupTest(unittest.TestCase):
         removed = {'exit_code': 0, 'stdout': f'FPILOT_DELETE_DONE={marker}|4096\n', 'stderr': ''}
         with tempfile.TemporaryDirectory() as temporary:
             with patch.object(ex, 'ROOT', Path(temporary)), patch.object(remote_cleanup, 'ROOT', Path(temporary)):
-                with ex.db() as connection:
+                with closing(ex.db()) as connection, connection:
                     connection.execute('INSERT INTO attempts VALUES(?,?,?)', (key, 'FAILED', json.dumps(record)))
                 with patch.object(ex, 'ssh', side_effect=[previews, removed]) as ssh:
                     preview = remote_cleanup.preview('project', key)
@@ -63,7 +64,7 @@ class RemoteCleanupTest(unittest.TestCase):
                   'attempt_segment': '20260927-120000-dddd', 'config': {'alias': 'jutai-1', 'scheduler': 'pbs'}}
         with tempfile.TemporaryDirectory() as temporary:
             with patch.object(ex, 'ROOT', Path(temporary)), patch.object(remote_cleanup, 'ROOT', Path(temporary)):
-                with ex.db() as connection:
+                with closing(ex.db()) as connection, connection:
                     connection.execute('INSERT INTO attempts VALUES(?,?,?)', (key, 'PREPARED', json.dumps(record)))
                 preview = {'exit_code': 0, 'stdout': 'FPILOT_DELETE_PREVIEW=' + '0' * 64 + '|0\n', 'stderr': ''}
                 done = {'exit_code': 0, 'stdout': 'FPILOT_DELETE_DONE=' + '0' * 64 + '|0\n', 'stderr': ''}

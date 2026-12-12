@@ -1,5 +1,5 @@
 import json,sqlite3,tempfile,unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import patch
 from backend import site_registration as sites,servers,execution,attempt_operations
@@ -14,7 +14,7 @@ class SiteRemovalTests(unittest.TestCase):
         self.stack=ExitStack();self.addCleanup(self.stack.close)
         for module in (sites,servers,execution):self.stack.enter_context(patch.object(module,'ROOT',self.root))
         self.stack.enter_context(patch.object(servers,'REGISTRY_PATH',self.builtin))
-        with execution.db() as db:
+        with closing(execution.db()) as db, db:
             self.record={'id':'one','state':'RUNNING','config':{'alias':'mine'},'job_id':'123.node01'}
             db.execute('INSERT INTO attempts VALUES(?,?,?)',('one','RUNNING',json.dumps(self.record)));db.commit()
 
@@ -46,7 +46,7 @@ class SiteRemovalTests(unittest.TestCase):
         with sites.host_operation('mine'):
             from contextvars import Context
             with self.assertRaisesRegex(ValueError,'正在派发'):Context().run(sites.remove,'mine',sites.removal_preview('mine')['revision'])
-        with execution.db() as db:
+        with closing(execution.db()) as db, db:
             body={**self.record,'state':'DISPATCHING'};db.execute('UPDATE attempts SET state=?,body=?',('DISPATCHING',json.dumps(body)));db.commit()
         with self.assertRaisesRegex(ValueError,'提交回执'):sites.remove('mine',sites.removal_preview('mine')['revision'])
 
@@ -54,6 +54,6 @@ class SiteRemovalTests(unittest.TestCase):
         sites.remove('mine',sites.removal_preview('mine')['revision'])
         function=attempt_operations.serialized_submit(lambda key:'read-only history')
         self.assertEqual(function('one'),'read-only history')
-        with execution.db() as db:
+        with closing(execution.db()) as db, db:
             body={**self.record,'state':'PREPARED'};db.execute('UPDATE attempts SET state=?,body=?',('PREPARED',json.dumps(body)));db.commit()
         with self.assertRaisesRegex(ValueError,'登记已移除'):function('one')

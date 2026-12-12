@@ -1,3 +1,4 @@
+from contextlib import closing
 import base64
 import copy
 import json
@@ -21,7 +22,7 @@ class StructureSnapshotTests(unittest.TestCase):
             'config':{'alias':'offline'},'job_id':'9.mock','path_schema':'fpilot.remote-attempt-path',
             'remote_workspace_root':'/scratch/test','remote_relative_path':'project/attempt','remote_path_absolute':'/scratch/test/project/attempt',
             'evidence':{'vasp_timing':False,'ediff_reached':False}}
-        with ex.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(self.key,self.record['state'],json.dumps(self.record)))
+        with closing(ex.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(self.key,self.record['state'],json.dumps(self.record)))
         self.read=patch.object(artifacts,'_small_bytes',return_value=(self.raw,len(self.raw))).start()
         patch.object(ex,'ssh',side_effect=AssertionError('No real SSH')).start()
 
@@ -41,7 +42,7 @@ class StructureSnapshotTests(unittest.TestCase):
             with self.subTest(path=path,project=project),self.assertRaises(ValueError):snapshots.snapshot(project,key,path)
         self.read.assert_not_called()
         for state in ['RUNNING','UNKNOWN','DISPATCHING','PREPARED']:
-            with ex.db() as db:db.execute('UPDATE attempts SET state=?,body=? WHERE id=?',(state,json.dumps({**self.record,'state':state}),self.key))
+            with closing(ex.db()) as db, db:db.execute('UPDATE attempts SET state=?,body=? WHERE id=?',(state,json.dumps({**self.record,'state':state}),self.key))
             result=snapshots.snapshot('p',self.key,'POSCAR')
             self.assertEqual(result['origin']['state'],state)
             self.assertIn('当前文件副本',result['warnings'][0])

@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import unittest
 from unittest.mock import patch
@@ -103,8 +104,8 @@ class StructureBatchTests(unittest.TestCase):
             first=chains.authorize_and_dispatch(run['id'],**self.payload(run))
         original=ex.get(first['steps'][0]['attempt_id'])
         ex.save({**original,'state':'UNKNOWN'})
-        with ex.db() as db, self.assertRaisesRegex(ValueError,'在途任务数'):
+        with closing(ex.db()) as db, db, self.assertRaisesRegex(ValueError,'在途任务数'):
             check_dispatch(db,original,chains.control.ACTIVE)
         chains.pause(run['id'],'p')
-        with ex.db() as db, self.assertRaisesRegex(ValueError,'暂停'):
+        with closing(ex.db()) as db, db, self.assertRaisesRegex(ValueError,'暂停'):
             check_dispatch(db,original,chains.control.ACTIVE)

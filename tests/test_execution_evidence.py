@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import tempfile
 import unittest
@@ -82,7 +83,7 @@ class LegacyEvidenceApiTests(unittest.TestCase):
                 job_id='25438.node01', config={'alias':'demo'}, created_at='2026-10-21T00:00:00Z',
                 evidence={'ediff_value':1e-8, 'last_delta_e':-250.46, 'last_delta_eps':float('-inf'), 'ediff_reached':False},
                 status_receipt={'stdout':'raw -Infinity retained'}))
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 db.execute('INSERT INTO attempts VALUES(?,?,?)', ('legacy', 'RUNNING', raw))
             projections = [lambda: api.execution_history('p'),
                            lambda: api.execution_history('p', view='summary', node_id='soc'),
@@ -95,7 +96,7 @@ class LegacyEvidenceApiTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 json.dumps(json.loads(response.body), allow_nan=False)
                 self.assertIn(b'25438.node01', response.body)
-            with ex.db() as db:
+            with closing(ex.db()) as db, db:
                 self.assertEqual(db.execute('SELECT body FROM attempts WHERE id=?', ('legacy',)).fetchone()[0], raw)
 
 

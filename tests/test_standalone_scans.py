@@ -1,6 +1,7 @@
 import copy
 import json
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 from backend import scans, inputs, execution as ex, source_contracts as sources, artifacts, calculation_nodes as nodes, node_editability
 import test_scans
@@ -29,7 +30,7 @@ class StandaloneScanTests(unittest.TestCase):
                 'bundle_id':case['bundle_id'],'scan_batch_id':batch['id'],'scan_case_id':case['id'],
                 'path_schema':'fpilot.remote-attempt-path','created_at':ex.now(),
                 'evidence':{'vasp_timing':True,'ediff_reached':True,'ionic_converged':True}}
-        with ex.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
+        with closing(ex.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(record['id'],record['state'],json.dumps(record)))
         case.update(attempt_id=record['id'],state='COMPLETED');scans.save(batch)
         return record
 

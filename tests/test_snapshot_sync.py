@@ -1,4 +1,5 @@
 """Snapshot transport contracts; fixtures never represent scientific acceptance."""
+from contextlib import closing
 import copy,json,sqlite3,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -94,7 +95,7 @@ class SnapshotSyncTests(unittest.TestCase):
   from backend.attempt_operations import AttemptBusy
   self.upload()
   with self.assertRaises(AttemptBusy),sync.dispatch_guard({'project_id':'project-a','chain_run_id':'chain_runs'}):self.fail('stale worker passed')
-  with sqlite3.connect(self.a/'execution.sqlite3') as db:
+  with closing(sqlite3.connect(self.a/'execution.sqlite3')) as db, db:
    r=json.loads(db.execute('SELECT body FROM chain_runs').fetchone()[0]);r['state']='ACTIVE';db.execute('UPDATE chain_runs SET state=?,body=?',('ACTIVE',json.dumps(r)))
   with sync.dispatch_guard({'project_id':'project-a','chain_run_id':'chain_runs'}):pass
  def test_partial_restore_recovery_only_allows_download(self):
@@ -105,7 +106,7 @@ class SnapshotSyncTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'只允许'):self.preview('upload')
   p=self.preview('download');sync.transfer('project-a',p['preview_id']);self.assertTrue(sync.locally_executable('project-a'))
  def test_imported_connection_binding_survives_another_upload(self):
-  with sqlite3.connect(self.a/'execution.sqlite3') as db:
+  with closing(sqlite3.connect(self.a/'execution.sqlite3')) as db, db:
    r=json.loads(db.execute('SELECT body FROM attempts WHERE id=?',('a'*32,)).fetchone()[0]);r['settings_snapshot']={'connection':{'hostname':'server','identityfile':'mac-key'}};db.execute('UPDATE attempts SET body=? WHERE id=?',(json.dumps(r),'a'*32))
   self.upload();self.home();p=self.preview('download');sync.transfer('project-a',p['preview_id']);self.upload()
   self.assertTrue(sync.continuation_connection({'hostname':'server','identityfile':'mac-key'},{'hostname':'server','identityfile':'windows-key'},'school'))

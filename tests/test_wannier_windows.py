@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import hashlib
 import importlib.util
@@ -85,7 +86,7 @@ class WindowTests(unittest.TestCase):
             attempt=hashlib.sha256(case['id'].encode()).hexdigest()[:32]
             rec={'id':attempt,'kind':'wannier90','state':'COMPLETED','project_id':'project','node_id':'w','execution_scope':'scan',
                  'bundle_id':case['bundle_id'],'config':{'alias':'jutai-1'},'evidence':{'wannier_all_done':True}}
-            with ex.db() as db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(attempt,'COMPLETED',json.dumps(rec)))
+            with closing(ex.db()) as db, db:db.execute('INSERT INTO attempts VALUES(?,?,?)',(attempt,'COMPLETED',json.dumps(rec)))
             case.update(attempt_id=attempt,state='COMPLETED')
         batch['state']='COMPLETE';return scans.save(batch)
 

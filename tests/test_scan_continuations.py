@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import hashlib
 import json
@@ -57,7 +58,7 @@ class ScanContinuationTests(unittest.TestCase):
                       'config': {'alias': 'test-server', 'scheduler': 'pbs'}, 'job_id': str(index + 100) + '.node01',
                       'created_at': '2026-11-12T00:00:00Z',
                       'evidence': {'vasp_timing': True, 'ediff_reached': True, 'ionic_converged': True, 'wrapper_exit': 0}}
-            with ex.db() as database:
+            with closing(ex.db()) as database, database:
                 database.execute('INSERT INTO attempts VALUES(?,?,?)', (key, record['state'], json.dumps(record)))
             case.update(attempt_id=key, state='COMPLETED')
             self.records.append(record)
@@ -143,7 +144,7 @@ class ScanContinuationTests(unittest.TestCase):
 
     def test_unconverged_and_missing_files_are_reported_per_case(self):
         record = {**self.records[1], 'evidence': {**self.records[1]['evidence'], 'ionic_converged': False}}
-        with ex.db() as database:
+        with closing(ex.db()) as database, database:
             database.execute('UPDATE attempts SET body=? WHERE id=?', (json.dumps(record), record['id']))
         (self.root / 'remote' / self.records[2]['id'] / 'CONTCAR').unlink()
         choices = continuation.choices(self.batch['id'], self.project['id'])
