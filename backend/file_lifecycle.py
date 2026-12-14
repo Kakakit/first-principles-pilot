@@ -181,9 +181,9 @@ def _check(asset,record,recycling_analyses=()):
         analysis=record or asset.get('target') or {}
         if analysis.get('state') not in ANALYSIS_END:
             return '等待分析结束并确认终态'
+        if analysis.get('adopted_completed_analysis') is True and analysis.get('original_analysis_remote_path'):
+            return '这是补登记的分析，记录引用外部结果。原始分析目录不属于此回收操作。'
         if not re.fullmatch(r'[a-f0-9]{32}',key) or not asset['path'].endswith('/'+key):
-            if analysis.get('adopted_completed_analysis') is True and analysis.get('original_analysis_remote_path'):
-                return '这是补登记的分析，记录引用外部结果。原始分析目录不属于此回收操作。'
             return '不是已登记的独立分析目录'
         try:
             if remote_paths.validate_root(asset['path'])!=asset['path']:return '目录路径无法核对'
@@ -211,10 +211,18 @@ def _public(asset):
             'recovery_required':asset['state']=='blocked' and bool(asset.get('verify_only'))}
 
 
-def preview(kind,key,project_id=None):
+def preview(kind,key,project_id=None,project=None):
+    from .analysis_datasets import canvas_projects
+    projects=canvas_projects(recycle.ROOT)
+    card=False
     if kind=='nodes':
         if not project_id:raise ValueError('缺少所属项目')
-        candidates=list(recycle.node_objects(project_id,key))
+        if project is not None:
+            if not isinstance(project,dict) or project.get('id')!=project_id:raise ValueError('缺少所属项目')
+            projects[project_id]=project
+        current=projects.get(project_id)
+        card=any(n['id']==key and n['data'].get('kind')=='analysis' for n in (current or {}).get('nodes',[]))
+        candidates=list(recycle.node_objects(project_id,key,current))
     elif kind=='projects':
         recycle.marker(kind,key)
         candidates=list(recycle._project_objects(key))
@@ -237,6 +245,10 @@ def preview(kind,key,project_id=None):
         elif kind=='analyses' and record.get('location')=='local':
             remote_note='这次分析在本机运行，结果只保存在本机。'
     plan={'kind':kind,'key':key,'records':[{'kind':k,'key':v} for k,v in candidates],'assets':assets}
+    if card:
+        plan['analysis_card']=True
+        plan['shared_runs']=sum(key in ids and len(ids)>1 for ids in recycle.analysis_card_owners(current).values())
+        if not assets:remote_note='此卡片没有可清理的独立远端分析目录。'
     targets=set(candidates)
     handoffs=[]
     for row in _analysis_rows():
@@ -251,13 +263,12 @@ def preview(kind,key,project_id=None):
         for source in row.get('sources',[]):
             if ('attempts',source.get('attempt_id')) in targets:
                 handoffs.append(dict(consumer=consumer,date=row.get('created_at'),detail='重新从该次计算分析时，仍需相应来源文件'))
-    from .analysis_datasets import canvas_projects
-    for project in canvas_projects(recycle.ROOT).values():
+    for project in projects.values():
         if project_id and project['id']!=project_id:continue
         for node in project['nodes']:
             data=node['data']
             binding=data.get('analysisBinding') or {}
-            if ('nodes',node['id']) in targets or ('projects',project['id']) in targets:continue
+            if (kind=='nodes' and node['id']==key) or ('projects',project['id']) in targets:continue
             pins=list((binding.get('reports') or {}).values())
             if binding.get('report'):pins.append(binding['report'])
             for pin in pins:
@@ -307,10 +318,14 @@ def queue(asset_ids,allowed=None,check_operation=None):
 
 def execute(kind,key,project=None,project_id=None,asset_ids=None):
     selected=[] if asset_ids is None else asset_ids
-    plan=preview(kind,key,project_id)
+    plan=preview(kind,key,project_id,project)
     allowed={a['id'] for a in plan['assets']}
     if not isinstance(selected,list) or any(not isinstance(value,str) or value not in allowed for value in selected):
         raise ValueError('远端位置已变化，请重新打开删除预览')
+    if plan.get('analysis_card') and any(
+            a['id'] in selected and (a.get('blocked') or a.get('recovery_required')
+                                     or a['state'] not in {'retained','failed','blocked'}) for a in plan['assets']):
+        raise ValueError('分析目录当前不可清理，请重新打开删除预览')
     result=recycle.move(kind,key,project,project_id=project_id)
     queued=queue(selected,allowed)
     return {**result,**queued}

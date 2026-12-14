@@ -28,6 +28,15 @@ export function cardRunIds(current?:{resultId?:string;runIds?:string[]},next?:st
   return [...new Set([...(current?.runIds||[]),current?.resultId,next].filter((id):id is string=>Boolean(id)))];
 }
 
+export type CompletedAnalysis={id:string;created:string;sources:(string|null)[];summary:string;name:string};
+export function comparisonRuns(node:Step,completed:Map<string,CompletedAnalysis>){
+  const binding=node.data.analysisBinding;
+  const runs=cardRunIds(binding).flatMap(id=>completed.get(id)??[])
+    .sort((a,b)=>Date.parse(b.created)-Date.parse(a.created));
+  const current=binding?.resultId;
+  return {runs,current,preferred:current&&completed.has(current)?current:runs[0]?.id};
+}
+
 export function analysisPosition(nodes:Step[],parent?:Step){
  const x=parent?.position.x??80;
  let y=(parent?.position.y??0)+(parent?.measured?.height||160)+24;

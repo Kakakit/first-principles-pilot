@@ -4,7 +4,7 @@ import type {Project} from './model';
 
 export type CleanupTarget={kind:string;key:string;project_id?:string;project?:Project};
 export type RemoteAsset={id:string;kind:string;key:string;label:string;project_id?:string;alias:string;path:string;state:string;owner_state?:string;blocked?:string;error?:string;requested_at?:string;retained_at?:string;recovery_required?:boolean;operation?:string};
-export type CleanupPlan={handoffs?:{consumer:string;date?:string;detail:string}[];records:{kind:string;key:string}[];assets:RemoteAsset[];remote_note?:string};
+export type CleanupPlan={analysis_card?:boolean;shared_runs?:number;handoffs?:{consumer:string;date?:string;detail:string}[];records:{kind:string;key:string}[];assets:RemoteAsset[];remote_note?:string};
 function cleanupError(cause:unknown){
  const message=errorMessage(cause);
  return /^not found$/i.test(message.trim())
@@ -38,7 +38,9 @@ export default function LifecycleDialog({target,label,plan:initial,onClose,onDon
   {!plan&&!error&&<p role="status">正在读取关联记录和已登记目录…</p>}
   {error&&<p className="structure-error" role="alert">{error} {!plan&&<button className="text-button" onClick={reload}>重试读取</button>}</p>}
   {plan&&<>
-   <p>{Object.entries(counts||{}).filter(([kind])=>labels[kind]).map(([kind,count])=>count+' 条'+labels[kind]).join(' · ')||'所选记录将移入回收站。'}</p>
+   {plan.analysis_card?<p>卡片和 {counts?.analyses||0} 条独有分析记录将移入回收站。上游计算文件和引用的报告会保留。
+    {!!plan.shared_runs&&<>另有 {plan.shared_runs} 条运行由其他卡片共用，记录和目录都会保留。</>}</p>
+    :<p>{Object.entries(counts||{}).filter(([kind])=>labels[kind]).map(([kind,count])=>count+' 条'+labels[kind]).join(' · ')||'所选记录将移入回收站。'}</p>}
    {Boolean(plan.handoffs?.length)&&<details open><summary>下游文件使用情况</summary>{plan.handoffs!.map((row,i)=><p key={i}>{row.consumer} · {row.date&&new Date(row.date).toLocaleString()} · {row.detail}</p>)}</details>}
    <fieldset disabled={busy} className="lifecycle-options">
     <legend>远端文件</legend>

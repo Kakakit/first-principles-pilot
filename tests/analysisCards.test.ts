@@ -1,9 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {analysisConsumers,matchingSourceIds} from '../src/analysisCards';
+import {analysisConsumers,matchingSourceIds,comparisonRuns} from '../src/analysisCards';
 import type {Analysis,ExtensionManifest} from '../src/extensionModel';
 import {makeStep,newProject,parseWorkspace,canConnect} from '../src/model';
 import {copyDraftNode} from '../src/nodeTypes';
+test('card comparison respects the chosen version, falls back to the newest completed run and excludes inputs',()=>{
+ const node=makeStep('analysis');
+ node.data.analysisBinding={resultId:'a',runIds:['a','b','b','missing'],report:{analysisId:'c',nodeId:'parent',path:'wf.json'}};
+ const results=new Map(['a','b','c'].map((id,i)=>[id,{id,created:'2026-12-0'+(i+1),summary:id,sources:[],name:id}]));
+ assert.deepEqual(comparisonRuns(node,results).runs.map(r=>r.id),['b','a']);
+ assert.equal(comparisonRuns(node,results).preferred,'a');
+ results.delete('a');
+ assert.equal(comparisonRuns(node,results).preferred,'b');
+ results.delete('b');
+ assert.equal(comparisonRuns(node,results).preferred,undefined);
+});
 test('analysis cards keep version references on reopen and drop them when copied',()=>{
  const p=newProject('analysis'),a=makeStep('analysis'),b=makeStep('analysis'),scf=makeStep('scf');
  p.nodes.push(a,b,scf);

@@ -61,6 +61,79 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('快照',plan['handoffs'][0]['detail'])
         self.assertIn('重新选择',plan['handoffs'][1]['detail'])
 
+    def analysis_project(self, binding, sibling=None):
+        def card(key, bindings):
+            return {'id':key,'data':{'kind':'analysis','label':key,'executionMode':'analysis',
+                                     'stageSequence':9,'stageSlug':'analysis','analysisBinding':bindings}}
+        return {'id':'project','name':'project','remoteSlug':'project','edges':[],
+                'nodes':[card('card',binding),card('other',sibling or {})]}
+
+    def test_analysis_card_owns_only_its_runs_and_restores_together(self):
+        attempt,source=self.attempt()
+        row,current=self.analysis(owner_node_id='a',sources=[{'kind':'attempt','attempt_id':attempt['id']}])
+        older,history=self.analysis('c'*32)
+        report,upstream=self.analysis('d'*32)
+        shared,common=self.analysis('e'*32)
+        project=self.analysis_project({'resultId':row['id'],'attemptId':attempt['id'],
+            'runIds':[row['id'],older['id'],shared['id'],'f'*32],
+            'reports':{'wf':{'nodeId':'other','analysisId':report['id'],'path':'wf.json'}}},
+            {'resultId':shared['id'],'runIds':[report['id']]})
+        plan=file_lifecycle.preview('nodes','card','project',project)
+        self.assertTrue(plan['analysis_card'])
+        self.assertEqual(plan['shared_runs'],1)
+        self.assertEqual({a['path'] for a in plan['assets']},{str(current),str(history)})
+        self.assertNotIn(row['id'],[r['key'] for r in file_lifecycle.preview('nodes','a','project',project)['records']])
+        selected=next(a['id'] for a in plan['assets'] if a['key']==older['id'])
+        receipt=file_lifecycle.execute('nodes','card',project,'project',[selected])
+        with patch.object(ex,'ssh',side_effect=self.shell):file_lifecycle.tick()
+        self.assertFalse(history.exists())
+        self.assertTrue(all(p.exists() for p in (source,upstream,common,current)))
+        self.assertFalse(recycle.is_recycled('analyses',shared['id']))
+        self.assertTrue(recycle.is_recycled('analyses',row['id']))
+        restored=recycle.restore('nodes',receipt['key'])
+        self.assertTrue(restored['remote_cleaned'])
+        self.assertFalse(recycle.is_recycled('analyses',row['id']))
+        self.assertFalse(recycle.is_recycled('analyses',older['id']))
+
+    def test_analysis_card_keep_default_and_recheck_ownership(self):
+        row,folder=self.analysis()
+        project=self.analysis_project({'resultId':row['id']})
+        asset=file_lifecycle.preview('nodes','card','project',project)['assets'][0]
+        project['nodes'][1]['data']['analysisBinding']={'runIds':[row['id']]}
+        with self.assertRaisesRegex(ValueError,'重新打开'):
+            file_lifecycle.execute('nodes','card',project,'project',[asset['id']])
+        project['nodes'][1]['data']['analysisBinding']={}
+        receipt=file_lifecycle.execute('nodes','card',project,'project')
+        self.assertFalse(receipt['assets'])
+        self.assertTrue(folder.exists())
+        self.assertTrue(recycle.is_recycled('analyses',row['id']))
+
+    def test_analysis_card_never_deletes_an_adopted_external_directory_even_if_suffix_matches(self):
+        row,folder=self.analysis(adopted_completed_analysis=True,original_analysis_remote_path='/external')
+        project=self.analysis_project({'resultId':row['id']})
+        with patch('backend.analysis_datasets.canvas_projects',return_value={'project':project}):
+            plan=file_lifecycle.preview('nodes','card','project')
+        asset=plan['assets'][0]
+        self.assertIn('补登记',asset['blocked'])
+        with self.assertRaisesRegex(ValueError,'不可清理'):
+            file_lifecycle.execute('nodes','card',project,'project',[asset['id']])
+        self.assertTrue(folder.exists())
+
+    def test_analysis_card_excludes_foreign_and_recycled_runs_and_blocks_active(self):
+        foreign,_=self.analysis(project_id='foreign')
+        local,_=self.analysis('c'*32,location='local')
+        active,_=self.analysis('d'*32,state='RUNNING')
+        recycled,_=self.analysis('e'*32)
+        recycle.move('analyses',recycled['id'])
+        project=self.analysis_project({'runIds':[x['id'] for x in (foreign,local,active,recycled)]})
+        plan=file_lifecycle.preview('nodes','card','project',project)
+        self.assertEqual({r['key'] for r in plan['records']},{local['id'],active['id']})
+        self.assertEqual(len(plan['assets']),1)
+        self.assertIn('等待分析',plan['assets'][0]['blocked'])
+        with self.assertRaisesRegex(ValueError,'不可清理'):
+            file_lifecycle.execute('nodes','card',project,'project',[plan['assets'][0]['id']])
+        self.assertFalse(recycle.is_recycled('analyses',active['id']))
+
     @staticmethod
     def shell(alias, script, **kwargs):
         result=subprocess.run(['/bin/sh','-c',script],capture_output=True,text=True,timeout=10)

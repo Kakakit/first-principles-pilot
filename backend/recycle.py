@@ -205,9 +205,36 @@ def is_recycled(kind, key):
     return marker(kind, key).exists()
 
 
-def node_objects(project_id,node_id):
+def analysis_card_owners(project):
+    """Only the card's own runs count. Upstream attempts and report pins are inputs."""
+    owners={}
+    for node in (project or {}).get('nodes',[]):
+        data=node['data']
+        if data.get('kind')!='analysis':continue
+        binding=data.get('analysisBinding') or {}
+        history=binding.get('runIds') or []
+        for run_id in [*(history if isinstance(history,list) else []),binding.get('resultId')]:
+            if isinstance(run_id,str) and re.fullmatch(r'[a-f0-9]{32}',run_id):
+                owners.setdefault(run_id,set()).add(node['id'])
+    return owners
+
+
+def node_objects(project_id,node_id,project=None):
     from .calculation_nodes import owner
     from .file_lifecycle import _analysis_owner
+    if project is None:
+        from .analysis_datasets import canvas_projects
+        project=canvas_projects(ROOT).get(project_id)
+    if project and project.get('id')!=project_id:raise ValueError('项目与节点不匹配')
+    owners=analysis_card_owners(project)
+    if any(n['id']==node_id and n['data'].get('kind')=='analysis' for n in (project or {}).get('nodes',[])):
+        for key,cards in owners.items():
+            if cards!={node_id}:continue
+            try:row=_record('analyses',key)
+            except FileNotFoundError:continue
+            if row.get('project_id')==project_id and row.get('id')==key and not inactive('analyses',key,row):
+                yield 'analyses',key
+        return
     for row in _rows('attempts'):
         if row.get('project_id')==project_id and owner(row)==node_id:
             yield 'attempts',row['id']
@@ -216,7 +243,8 @@ def node_objects(project_id,node_id):
             yield 'scans',row['id']
     for path in (ROOT/'analyses-v2').glob('*/analysis.json'):
         row=json.loads(path.read_text())
-        if row.get('project_id')==project_id and _analysis_owner(row)==node_id:
+        if (row.get('project_id')==project_id and row['id'] not in owners
+                and not inactive('analyses',row['id'],row) and _analysis_owner(row)==node_id):
             yield 'analyses',row['id']
     for path in (ROOT/'inputs').glob('*.zip'):
         try:
@@ -262,7 +290,7 @@ def move(kind, key, project=None, project_id=None, cascade=None):
         if not path.exists():
             from .extension_protocol import atomic_json
             children=[]
-            for child_kind,child_key in node_objects(project_id,key):
+            for child_kind,child_key in node_objects(project_id,key,project):
                 child_path=marker(child_kind,child_key)
                 if not child_path.exists():move(child_kind,child_key,cascade=node_key)
                 if json.loads(child_path.read_text()).get('cascaded_by')==node_key:

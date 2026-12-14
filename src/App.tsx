@@ -77,6 +77,7 @@ const StructurePanel=lazy(()=>import('./StructurePanel'));
 const ProblemNotebook=lazy(()=>import('./ProblemNotebook'));
 const ResultDatasets=lazy(()=>import('./ResultDatasets'));
 const AnalysisCardWorkspace=lazy(()=>import('./AnalysisCardWorkspace'));
+const AnalysisCardComparison=lazy(()=>import('./AnalysisCardComparison'));
 const NodeResults=lazy(()=>import('./NodeResults'));
 const ChainPanel=lazy(()=>import('./ChainPanel'));
 const FlowCanvas=lazy(()=>import('./FlowCanvas'));
@@ -241,6 +242,9 @@ export default function App() {
     openResults:n.data.kind==='analysis'&&n.data.analysisBinding?.resultId?()=>openWorkspace('results',n.id,n.data.analysisBinding?.resultId):projectAttemptStates[n.id]?()=>{setSelected(n.id);if(n.data.kind==='scan')openRun('node',n.id);else {const row=attemptRows.find(r=>r.node_id===n.id&&!r.scan_batch_id&&(!r.execution_scope||r.execution_scope===n.id));if(row?.state==='UNKNOWN'){navigate({page:'results',nodeId:n.id,attemptId:row.id,subpage:'evidence'});return;}openWorkspace(row&&!['UNKNOWN','FAILED','COMPLETED','CANCELLED'].includes(row.state)?'run':'results',n.id,row?.id);};}:undefined,
   }}));
   const node=project.nodes.find(n=>n.id===selected);
+  const comparisonIds=tab==='results'&&navigation.subpage==='compare'
+    ?[...new Set(navigation.comparisonNodes?.split(',').filter(Boolean))].slice(0,64):[];
+  const comparingAnalyses=comparisonIds.some(id=>project.nodes.some(n=>n.id===id&&n.data.kind==='analysis'));
   useEffect(()=>{nodeSelections.current.set(project.id,project.nodes.some(n=>n.id===selected)?selected:null);setNodeEditOpen(false);setNodeAdvancedOpen(false);setSnapshotOpen(false);},[project.id,selected]);
   const configurable=configurationNodes(project);
   const editLayout=useRef<(()=>void)|null>(null);
@@ -317,9 +321,10 @@ export default function App() {
     const projectId=project.id,nodeId=node.id;
     deleteProbe.current=true;
     try{
-      const plan=await previewCleanup({kind:'nodes',key:nodeId,project_id:projectId});
+      const plan=await previewCleanup({kind:'nodes',key:nodeId,project_id:projectId,project});
       if(nav.current().projectId!==projectId||nav.current().nodeId!==nodeId)return;
-      if(plan.records.length)setDeletingNode({projectId,nodeId,label:node.data.label,plan});
+      if(node.data.kind==='analysis'&&!plan.analysis_card)throw new Error('请在控制中心重启工作台，加载分析卡片删除预览。');
+      if(plan.analysis_card||plan.records.length)setDeletingNode({projectId,nodeId,label:node.data.label,plan});
       else removeNodeDraft(projectId,nodeId,false);
     }catch(e){toast(errorMessage(e));}finally{deleteProbe.current=false;}
   };
@@ -438,6 +443,9 @@ export default function App() {
   }}/>}
  {menu&&<CanvasMenu target={menu} projectId={project.id} node={project.nodes.find(n=>n.id===menu.id)} count={canvasSelectedIds.length} kinds={[...kinds]} rows={attemptProjectId===project.id?attemptRows:[]} editable={disk.ready&&!disk.error&&!syncReadOnly} close={()=>setMenu(null)} add={kind=>add(kind,menu.position)} copy={copyNode} remove={remove} compare={compareSelected} dos={row=>createRelated(menu.id!,'DOS · '+(row.job_id||'所选 SCF'),row.id)}/>}
  <FlowCanvas onMenu={openMenu} initialViewport={nav.view?.viewport||canvasViews.current.get(project.id)} onViewportChange={viewport=>{if(nav.isCurrent(nav.entry.id)){canvasViews.current.set(project.id,viewport);nav.remember({viewport});}}} focusNode={focusNode} project={project} nodes={canvasNodes} edgeId={edgeId} onSelectionChange={setCanvasSelectedIds} onChange={nodes=>setWorkspace(w=>({...w,projects:w.projects.map(p=>p.id===w.activeId?{...p,nodes}:p)}))} onDragStart={snapshot} onNodeOpen={id=>{const target=project.nodes.find(n=>n.id===id);if(target)openWorkspace(target.data.kind==='structure'?'structure':'config',id);}} onNodeClick={id=>{setSelected(id);setEdgeId(null);setSideOpen(true);}} onEdgeClick={id=>{setEdgeId(id);setSelected(null);setCanvasSelectedIds([]);}} onPaneClick={()=>{setSelected(null);setCanvasSelectedIds([]);setEdgeId(null);setAddOpen(false);}} onConnect={connect}/>{attemptStatus==='error'&&<div className="canvas-note" role="alert">执行记录暂不可读；<button className="text-button" onClick={()=>setAttemptRetry(n=>n+1)}>重试读取状态</button></div>}</div>
+          :comparingAnalyses?<AnalysisCardComparison key={JSON.stringify([project.id,comparisonIds])}
+            project={project} ids={comparisonIds} open={(id,run)=>openWorkspace('results',id,run)}
+            back={()=>navigate({page:'flow',projectId:project.id,nodeId:comparisonIds[0]})}/>
           :(['config','run','results'].includes(tab)&&node?.data.kind==='analysis')?<div className="workflow-page"><div className="workflow-context"><label>流程节点<select aria-label="当前流程节点" value={node.id} onChange={e=>openWorkspace(tab,e.target.value)}>{project.nodes.filter(n=>n.data.kind!=='structure').map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select></label></div><AnalysisCardWorkspace rename={renameSelected} key={project.id+node.id} project={project} node={node} editable={cardEditable} page={tab as 'config'|'run'|'results'} viewedId={resultAttemptId} go={(page,id)=>openWorkspace(page,node.id,id)}
             update={(analysisBinding,extensionId)=>changeProject(p=>({...p,nodes:p.nodes.map(n=>n.id===node.id?{...n,data:{...n.data,analysisBinding:{...analysisBinding,runIds:cardRunIds(n.data.analysisBinding,analysisBinding.resultId)},extensionId}}:n)}))}
             next={(record,extension,rule)=>openAnalysisCard(record,{extension,rule})}/></div>

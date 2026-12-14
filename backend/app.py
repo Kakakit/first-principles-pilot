@@ -1058,7 +1058,7 @@ def recycle_all():
 @app.post('/api/cleanup/preview')
 def cleanup_preview(payload: dict):
     from . import file_lifecycle
-    try:return file_lifecycle.preview(payload.get('kind'),payload.get('key'),payload.get('project_id'))
+    try:return file_lifecycle.preview(payload.get('kind'),payload.get('key'),payload.get('project_id'),payload.get('project'))
     except (ValueError,OSError,KeyError,TypeError) as exc:raise HTTPException(422,str(exc)) from exc
 
 

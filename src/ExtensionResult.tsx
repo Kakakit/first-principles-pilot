@@ -20,7 +20,7 @@ function Curve({data}:{data:NonNullable<Analysis['result']>['curves'][number]}){
  return <div ref={host} className="extension-curve" role="img" aria-label={data.title}/>;
 }
 const cell=(value:unknown)=>value===null||value===undefined?'—':typeof value==='number'?String(Number(value.toPrecision(8))):typeof value==='object'?JSON.stringify(value):String(value);
-function ResultContents({record,dataBase,onChanged}:{record:Analysis;dataBase?:string;onChanged?:()=>Promise<void>}){
+export function ResultContents({record,dataBase,onChanged}:{record:Analysis;dataBase?:string;onChanged?:()=>Promise<void>}){
  const [showOriginal,setShowOriginal]=useState(false);
  if(!record.result)return <p>本机尚无结果摘要。</p>;
  const hasView=record.presentation?.status==='READY';

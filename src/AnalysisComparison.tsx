@@ -1,3 +1,4 @@
+import AnalysisComparisonPanes from "./AnalysisComparisonPanes";
 import {useContext,useEffect,useState} from 'react';
 import type {ReactNode} from 'react';
 import {AnalysisTitles} from './analysisCards';
@@ -30,14 +31,15 @@ export default function AnalysisComparison({primary,render,close}:Props){
   }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
  };
  return <section className="analysis-comparison"><div className="action-row">
-  <strong>同页对照</strong><button type="button" className="text-button" onClick={close}>返回单份结果</button></div>
+  <strong>同页对照</strong>
+  <button type="button" className="text-button" onClick={close}>返回单份结果</button></div>
   <label className="field">同项目已完成的分析<select value={selected} onChange={e=>setSelected(e.target.value)}>
-  <option value="">选择要并排查看的运行</option>{choices.filter(c=>!rows.some(r=>r.id===c.id)).map(c=><option key={c.id} value={c.id}>
+  <option value="">选择要对照的运行</option>{choices.filter(c=>!rows.some(r=>r.id===c.id)).map(c=><option key={c.id} value={c.id}>
    {titles[c.id]||c.name} · {c.sources.map(s=>readableSource(s||'')).join(' / ')} · {c.summary} · {new Date(c.created).toLocaleString()}
   </option>)}</select></label><button className="button" type="button" onClick={()=>void add()} disabled={!selected||busy}>{busy?'正在读取…':'加入对照'}</button>
   {error&&<p role="alert">{error}</p>}
-  <div className="analysis-comparison-panes">{rows.map(r=><article key={r.id} className="analysis-comparison-pane">
+  <AnalysisComparisonPanes count={rows.length}>{rows.map(r=><article key={r.id} className="analysis-comparison-pane">
   <header><strong>{titles[r.id]||r.manifest.name}</strong>{r.id!==primary.id&&<button type="button" className="text-button" onClick={()=>setPeers(prev=>prev.filter(p=>p.id!==r.id))}>移出对照</button>}
   <small>{r.sources.map(s=>readableSource(s.name)).join(' / ')} · {new Date(r.created_at).toLocaleString()}</small></header>
-  {render(r)}</article>)}</div></section>;
+  {render(r)}</article>)}</AnalysisComparisonPanes></section>;
 }
