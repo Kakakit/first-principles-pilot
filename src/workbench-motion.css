@@ -95,3 +95,15 @@
 @keyframes inspector-enter {from {opacity:.65;translate:7px 0} to {opacity:1;translate:0 0}}
 @keyframes dialog-enter {from {opacity:.55;translate:0 5px} to {opacity:1;translate:0 0}}
 @keyframes backdrop-enter {from {opacity:0} to {opacity:1}}
+
+/* Move the entire sidebar so its contents keep their width while the canvas expands. */
+@media (prefers-reduced-motion:no-preference) {
+ .green-workbench .sidebar {
+  transition:margin-inline-start var(--motion-panel) var(--motion-ease),transform var(--motion-panel) var(--motion-ease),visibility 0s;
+ }
+ .green-workbench .nav-backdrop {
+  transition:opacity var(--motion-panel) ease,visibility 0s;
+ }
+ .green-workbench .sidebar[aria-hidden=true] {transition-delay:0s,0s,var(--motion-panel)}
+ .green-workbench .nav-backdrop[aria-hidden=true] {transition-delay:0s,var(--motion-panel)}
+}

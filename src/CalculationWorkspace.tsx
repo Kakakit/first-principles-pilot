@@ -7,7 +7,7 @@ import {useEffect} from 'react';
 import ConfigurationPage from './ConfigurationPage';
 import type {Project} from './model';
 import type {ParameterLayer} from './parameters';
-import ParameterPanel from './ParameterPanel';
+import CalculationFields from './CalculationFields';
 import InputPanel from './InputPanel';
 import ExecutionPanel from './ExecutionPanel';
 import WannierPanel from './WannierPanel';
@@ -38,14 +38,16 @@ export default function CalculationWorkspace(props:Props) {
   const node=project.nodes.find(item=>item.id===nodeId)!;
   useEffect(()=>{if(node.data.executionMode==='vasp'&&!['structure','scan','wannier90'].includes(node.data.kind)&&!node.data.sourceDraft){const parent=project.nodes.find(n=>n.id===project.edges.find(e=>e.target===nodeId)?.source);props.onSource(nodeId,{mode:parent&&parent.data.kind!=='structure'?'upstream':'new',purpose:'charge',files:'charge'});}},[nodeId]);
   if(node.data.kind==='program')return <ProgramPanel key={node.id} project={project} node={node} view={view} initialId={props.initialAttemptId||props.bundleId} onSelect={id=>props.onAttemptChange?.(id,'user')} onResults={id=>props.onResults(nodeId,id)} onChange={props.onProgramDraft} onPrepared={props.onReview}/>;
-  if(node.data.continuationBatchId)return <ScanPanel project={project} scanNode={node} view={view} onDraft={props.onScanDraft} onReview={()=>onReview()} onConfigure={onConfigure} onContinuationCreated={props.onContinuationCreated}/>;
+  if(node.data.continuationBatchId){
+    const scan=<ScanPanel project={project} scanNode={node} view={view} onDraft={props.onScanDraft} onReview={()=>onReview()} onConfigure={onConfigure} onContinuationCreated={props.onContinuationCreated}/>;
+    return view==='config'?<ConfigurationPage hasFiles={false} onHistory={()=>onReview()}>{()=>scan}</ConfigurationPage>:scan;
+  }
   if(node.data.kind==='wannier90')return <WannierPanel project={project} initialNodeId={nodeId} embedded onDraft={props.onWannierDraft} view={view} onReview={()=>onReview()} onConfigure={onConfigure}/>;
-  if(node.data.kind==='scan')return <IndependentScanWorkspace {...props}/>;
+  if(node.data.kind==='scan')return <IndependentScanWorkspace key={nodeId} {...props}/>;
   return <div className="calculation-workspace">
-    {view==='config'&&<ConfigurationPage layoutRef={props.layoutRef} part={props.configPart} onHistory={()=>onReview()}>{(footer,preview,showPreview,editor)=><>
-      <ParameterPanel key={nodeId} layoutEditor={editor} previewHost={preview} onShowFiles={showPreview} onFileDraft={props.onDraft} continuous onSource={value=>props.onSource(nodeId,value)} project={project} initialNodeId={nodeId} embedded onLayer={props.onLayer} onTemplates={props.onTemplates} onNumWann={props.onNumWann} onProjections={props.onProjections}/>
-      <InputPanel reviewFooter={footer} project={project} initialNodeId={nodeId} embedded onDraft={props.onDraft} onSharedPotcar={props.onSharedPotcar} onReview={onReview}/>
-    </>}</ConfigurationPage>}
+    {view==='config'&&<ConfigurationPage key={nodeId} layoutRef={props.layoutRef} part={props.configPart} onHistory={()=>onReview()}>
+      {(...slots)=><CalculationFields workspace={props} slots={slots}/>}
+    </ConfigurationPage>}
     {view==='run'&&<div className="review-body">
       <ExecutionPanel project={project} initialNodeId={nodeId} initialBundleId={props.bundleId} initialAttemptId={props.initialAttemptId} onAttemptChange={props.onAttemptChange} onResults={props.onResults}/>
     </div>}

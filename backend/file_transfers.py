@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from .storage import ROOT
-from . import remote_transport, site_registration, attempt_operations, execution as ex
+from . import file_downloads, remote_transport, site_registration, attempt_operations, execution as ex
 from .platform_runtime import exclusive_lock
 
 ACTIVE = {'PENDING', 'RUNNING'}
@@ -60,12 +60,16 @@ def listing(project_id=None):
 
 def public(row):
     result = dict(row)
-    part = _base()/row['id']/'payload.part'
+    part = (file_downloads.staging(row) if row.get('download_dir') else _base()/row['id'])/'payload.part'
     result['bytes_transferred'] = row.get('bytes_transferred', 0)
-    if row['state'] != 'COMPLETED' and part.is_file():
-        result['bytes_transferred'] = min(part.stat().st_size, row['source']['size_bytes'])
+    if row['state'] != 'COMPLETED':
+        try:
+            result['bytes_transferred'] = min(part.stat().st_size, row['source']['size_bytes'])
+        except FileNotFoundError:
+            # The worker can publish the finished file between listing and stat.
+            pass
     result['size_bytes'] = row['source']['size_bytes']
-    result['download_url'] = '/api/file-transfers/'+row['id']+'/download' if row['state']=='COMPLETED' else None
+    result['download_url'] = '/api/file-transfers/'+row['id']+'/download' if row['state']=='COMPLETED' and not row.get('download_dir') else None
     return result
 
 
@@ -131,15 +135,20 @@ def request(project_id, reference):
         location = next((x for x in resolved['locations'] if x['kind']=='local'),resolved['locations'][0])
         source = observe(location)
         expected = reference['version']
-        if expected.get('size_bytes') is not None and expected['size_bytes']!=source['size_bytes']:
-            raise ValueError('来源大小已变化，请刷新文件清单再选择')
-        if (source['kind']=='remote' or resolved.get('origin_kind','local')=='local') and expected.get('mtime_ns') is not None and expected['mtime_ns']!=source['mtime_ns']:
-            raise ValueError('来源修改时间已变化，请刷新文件清单再选择')
-        if expected.get('modified_at') and source['kind']=='remote':
-            from datetime import datetime
-            if int(datetime.fromisoformat(expected['modified_at']).timestamp())!=source['mtime_ns']//10**9:
-                raise ValueError('来源修改时间已变化，请刷新文件清单再选择')
+        file_downloads.check_version(source,expected,resolved.get('origin_kind','local'))
         return _enqueue(project_id, source, reference['producer_kind'],reference['producer_id'],reference['artifact_id'],reference)
+
+
+def request_batch(project_id, references):
+    """Keep the worker from claiming the producer halfway through a multi-file selection."""
+    if not isinstance(references, list) or not references or not all(isinstance(r, dict) for r in references):
+        raise ValueError('请选择待传输文件')
+    key = references[0].get('producer_id')
+    kind = references[0].get('producer_kind')
+    if not isinstance(key, str) or any(r.get('producer_id') != key or r.get('producer_kind') != kind for r in references):
+        raise ValueError('一次只能选择同一运行的文件')
+    with attempt_operations.locked({key}):
+        return [request(project_id, reference) for reference in references]
 
 
 def dependents(kind, key):
@@ -212,8 +221,7 @@ def run(key):
         if not owned:return get(key)
         row = _get(key)
         if row['state'] not in ACTIVE:return public(row)
-        folder = _base()/key;folder.mkdir(exist_ok=True)
-        part = folder/'payload.part'
+        folder = _base()/key
         try:
             with attempt_operations.locked({row['producer_id']}), (site_registration.host_operation(row['source']['alias']) if row['source']['kind']=='remote' else nullcontext()):
                 source=row['source']
@@ -222,14 +230,30 @@ def run(key):
                 from . import recycle, file_lifecycle
                 owner='attempts' if row['producer_kind']=='attempt' else 'analyses'
                 if recycle.inactive(owner,row['producer_id']) or (source['kind']=='remote' and file_lifecycle.remote_is_cleaned(owner,row['producer_id'])):raise ValueError('来源已回收或清理，请先恢复原记录')
-                if observe(source)!=source:raise ValueError('来源文件版本已变化，请重新选择产物')
+                actual=observe(source)
+                if row.pop('stamp_pending',False):
+                    file_downloads.check_version(actual,row['reference']['version'],row['origin_kind'])
+                    row['source']=source=actual
+                elif actual!=source:
+                    raise ValueError('来源文件版本已变化，请重新选择产物')
+                if row.get('download_dir'):
+                    part=file_downloads.prepare(row)
+                else:
+                    folder.mkdir(exist_ok=True)
+                    part=folder/'payload.part'
                 with _db() as db:
                     db.execute('BEGIN IMMEDIATE')
                     current=json.loads(db.execute('SELECT body FROM jobs WHERE id=?',(key,)).fetchone()[0])
                     if current['state'] not in ACTIVE:return public(current)
                     row.update(state='RUNNING',error=None)
                     db.execute('UPDATE jobs SET body=? WHERE id=?',(json.dumps(row),key))
-                (_copy_local if source['kind']=='local' else _copy_remote)(row,part)
+                if row.get('download_dir') and source['kind']=='remote' and row['producer_kind']=='attempt' and source['size_bytes']<=10*1024*1024:
+                    from . import artifacts
+                    if os.environ.get('FPILOT_REMOTE_DISABLED')=='1':raise ValueError('隔离验收禁止远端文件传输')
+                    raw,_=artifacts.pull(row['producer_id'],row['name'])
+                    part.write_bytes(raw)
+                else:
+                    (_copy_local if source['kind']=='local' else _copy_remote)(row,part)
                 if observe(source)!=source:raise ValueError('传输期间来源文件已变化，请重新选择产物')
                 if part.stat().st_size!=source['size_bytes']:raise ValueError('收集文件大小不完整')
                 # Serialize publication with cancel so a cancelled task cannot report completed.
@@ -237,10 +261,16 @@ def run(key):
                     db.execute('BEGIN IMMEDIATE')
                     current=json.loads(db.execute('SELECT body FROM jobs WHERE id=?',(key,)).fetchone()[0])
                     if current['state']!='RUNNING' or _stop.is_set():raise InterruptedError('文件收集已暂停')
-                    os.replace(part,folder/'payload')
+                    if row.get('download_dir'):
+                        file_downloads.publish(row,part)
+                    else:
+                        os.replace(part,folder/'payload')
                     row.update(state='COMPLETED',bytes_transferred=source['size_bytes'],error=None)
                     db.execute('UPDATE jobs SET body=? WHERE id=?',(json.dumps(row),key))
         except Exception as exc:
+            # A batch may still be recording its remaining references. No copy has started.
+            if isinstance(exc, attempt_operations.AttemptBusy) and row['state']=='PENDING' and row.get('background',True):
+                return get(key)
             with _db() as db:
                 db.execute('BEGIN IMMEDIATE')
                 current=json.loads(db.execute('SELECT body FROM jobs WHERE id=?',(key,)).fetchone()[0])
@@ -283,7 +313,7 @@ def prepare_source(source, name, destination):
 def _worker():
     while not _stop.is_set():
         # One transfer at a time bounds disk/network usage and avoids duplicate claims.
-        for row in listing():
+        for row in reversed(listing()):
             if _stop.is_set():break
             if row['state'] in ACTIVE and row.get('background',True):run(row['id'])
         _event.wait(2);_event.clear()

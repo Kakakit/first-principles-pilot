@@ -26,7 +26,7 @@ import type {StructureSnapshot} from './structureSnapshot';
 import {rememberWorkspace} from './workspaceHistory';
 import type {UndoEntry} from './workspaceHistory';
 import ProjectProperties from './ProjectProperties';
-import ProjectSidebar from './ProjectSidebar';
+import ProjectSidebar,{SidebarToggle,useSidebarVisibility} from './ProjectSidebar';
 import {attachContinuation} from './scanContinuation';
 import type {ContinuationCreated} from './scanContinuation';
 import './navigation-ui.css';
@@ -82,7 +82,7 @@ const ChainPanel=lazy(()=>import('./ChainPanel'));
 const FlowCanvas=lazy(()=>import('./FlowCanvas'));
 
 import type {Connection,Viewport} from '@xyflow/react';
-import { Palette, Activity, ArrowDownToLine, ArrowUpFromLine, Atom, Box, Check, CheckCheck, ChevronDown, ChevronRight, CircleHelp, Copy, Database, FileText, FlaskConical, FolderOpen, GitBranch, Layers, Link2, Menu, PanelRightClose, PanelRightOpen, Play, Plus, RotateCcw, Save, Search, Server, Settings2, Trash2, Undo2, X } from 'lucide-react';
+import { Palette, Activity, ArrowDownToLine, ArrowUpFromLine, Atom, Box, Check, CheckCheck, ChevronDown, ChevronRight, CircleHelp, Copy, Database, FileText, FlaskConical, FolderOpen, GitBranch, Layers, Link2, PanelRightClose, PanelRightOpen, Play, Plus, RotateCcw, Save, Search, Server, Settings2, Trash2, Undo2, X } from 'lucide-react';
 import { STORAGE_KEY, catalog, kinds, makeStep, initialWorkspace, newProject, cleanWorkspace, parseWorkspace, inspectFlow, mergeWorkspace, canConnect, slugify, uid } from './model';
 import type { Workspace, Step, Kind, Issue, Project } from './model';
 
@@ -143,7 +143,8 @@ export default function App() {
   const [nodeAdvancedOpen,setNodeAdvancedOpen]=useState(false);
   const panelDrag=useRef<{x:number;width:number}|null>(null);
   function rememberInspector(open:boolean){setSideOpen(open);try{localStorage.setItem('fpilot.flow.inspector',open?'open':'closed');}catch{/* Storage is optional. */}}
-  const [sideOpen,setSideOpen]=useState(()=>{try{return innerWidth>900&&localStorage.getItem('fpilot.flow.inspector')==='open';}catch{return false;}}), [navOpen,setNavOpen]=useState(false);
+  const [sideOpen,setSideOpen]=useState(()=>{try{return innerWidth>900&&localStorage.getItem('fpilot.flow.inspector')==='open';}catch{return false;}});
+  const {expanded,overlay,toggle,closeOverlay}=useSidebarVisibility();
   const [addOpen,setAddOpen]=useState(false), [modal,setModal]=useState<'project'|'connect'|'help'|'appearance'|'checks'|null>(null), [newName,setNewName]=useState('');
   const [defaultWorkspaceRoot,setDefaultWorkspaceRoot]=useState('$HOME/fpilot');
   useEffect(()=>{const load=()=>void requestJson('/api/workbench-settings').then(v=>setDefaultWorkspaceRoot(v.workspace_root||'$HOME/fpilot')).catch(()=>{});load();window.addEventListener('fpilot:settings-changed',load);return()=>window.removeEventListener('fpilot:settings-changed',load);},[]);
@@ -341,7 +342,7 @@ export default function App() {
     setAttemptRetry(n=>n+1);toast('节点已恢复，可在项目流程中查看');
   };
   const restoreProject=async(id:string)=>{if(stateRef.current.projects.some(p=>p.id===id))throw new Error('同 ID 项目已存在，请先处理重复项目');const data=await requestJson(`/api/recycle/projects/${id}`,undefined,'DELETE');snapshot();setWorkspace(w=>({...w,activeId:id,projects:[...w.projects,data.project]}));navigate({page:'flow',projectId:id,nodeId:null});setAttemptRetry(n=>n+1);toast('项目已恢复，自动计划保持暂停');};
-  const selectProject=(id:string)=>{setFocusNode(undefined);navigate({page:'flow',projectId:id,nodeId:nodeSelections.current.get(id)||null,attemptId:''});setEdgeId(null);setIssues([]);setNavOpen(false);};
+  const selectProject=(id:string)=>{setFocusNode(undefined);navigate({page:'flow',projectId:id,nodeId:nodeSelections.current.get(id)||null,attemptId:''});setEdgeId(null);setIssues([]);closeOverlay();};
   const acceptContinuation=(value:ContinuationCreated)=>{
     if(syncReadOnly||!disk.ready)throw new Error('当前项目暂不可编辑，请在来源项目重试打开后续批次');
     if(value.project_id!==(nav.current().projectId||stateRef.current.activeId))throw new Error('项目已切换，请返回来源项目打开后续批次');
@@ -389,25 +390,25 @@ export default function App() {
     openWorkspace('config',child.id);
   }
   return <AnalysisTitles.Provider value={Object.fromEntries(project.nodes.filter(n=>n.data.kind==='analysis').flatMap(n=>cardRunIds(n.data.analysisBinding).map(id=>[id,n.data.label])))}><NewAnalysisContext.Provider value={cardEditable?createAnalysis:undefined}><PinAnalysisContext.Provider value={record=>openAnalysisCard(record)}><RunPreferenceContext.Provider value={runPreferences}><div className="app-shell green-workbench" style={{'--workflow-panel-width':`${panelWidth}px`} as React.CSSProperties}>
-    <ProjectSidebar inert={!disk.ready} open={navOpen}>
-      <div className="brand"><div className="brand-mark">f<span>p</span></div><div><strong>First Principles</strong><small>个人计算工作台</small></div></div>
+    <ProjectSidebar inert={!disk.ready} open={expanded}>
+      <div className="brand"><SidebarToggle expanded toggle={toggle}/><div className="brand-mark">f<span>p</span></div><div><strong>First Principles</strong><small>个人计算工作台</small></div></div>
       <div className="workspace-label">WORKSPACE <span>本地</span></div>
-      <button className="nav-current" onClick={()=>{setTab('overview');setNavOpen(false);}}><FlaskConical size={19}/>计算项目 <span>{workspace.projects.length}</span></button>
+      <button className="nav-current" onClick={()=>{setTab('overview');closeOverlay();}}><FlaskConical size={19}/>计算项目 <span>{workspace.projects.length}</span></button>
       <div className="section-heading">我的项目<button className="icon-btn" aria-label="新建项目" onClick={()=>{setNewName('');setNewRemoteSlug('');setNewRemoteRoot(defaultWorkspaceRoot);setModal('project');}}><Plus size={17}/></button></div>
       <label className="search"><Search size={15}/><input aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className="project-list">{workspace.projects.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())).map(p=><div key={p.id} className="project-list-entry"><div className="project-list-row"><button className={`project-item ${p.id===project.id?'active':''}`} title={p.name} onClick={()=>selectProject(p.id)}><ChevronDown size={14}/><FolderOpen size={17}/><span>{p.name}</span></button><details className="project-menu"><summary className="icon-btn" aria-label={'项目操作 · '+p.name}>⋯</summary><div>
-            <button className="text-button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');navigate({page:'properties',projectId:p.id,nodeId:null});setNavOpen(false);}}>项目属性</button>
+            <button className="text-button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');navigate({page:'properties',projectId:p.id,nodeId:null});closeOverlay();}}>项目属性</button>
             <button className="text-button" onClick={()=>download(p.remoteSlug+'-project.json',JSON.stringify(cleanWorkspace({activeId:p.id,projects:[p]})))}>导出当前项目</button>
             <RecipeControls project={p} disabled={!disk.ready} onImport={importRecipe} mode="export"/>
             <button className="text-button" onClick={()=>setDeletingProject(p)}>删除项目</button>
           </div></details></div></div>)}{!workspace.projects.some(p=>p.name.toLowerCase().includes(query.toLowerCase()))&&<p className="empty-search">没有匹配的项目</p>}</div>
-      <button className="help-button" aria-current={tab==='datasets'?'page':undefined} onClick={()=>{navigate({page:'datasets',focus:''});setNavOpen(false);}}><Database size={17}/>数据集</button>
-      <button className="help-button" aria-current={tab==='problems'?'page':undefined} onClick={()=>{navigate({page:'problems',focus:''});setNavOpen(false);}}><FileText size={17}/>问题记录</button>
+      <button className="help-button" aria-current={tab==='datasets'?'page':undefined} onClick={()=>{navigate({page:'datasets',focus:''});closeOverlay();}}><Database size={17}/>数据集</button>
+      <button className="help-button" aria-current={tab==='problems'?'page':undefined} onClick={()=>{navigate({page:'problems',focus:''});closeOverlay();}}><FileText size={17}/>问题记录</button>
       <button className="help-button" onClick={openRecycleBin}><Trash2 size={17}/>回收站</button><div className="sidebar-bottom"><div className="local-card"><Server size={18}/><div><strong>本机工作区</strong></div></div><button className="help-button" onClick={()=>{navigate({page:'settings',section:'extensions'});}}><Settings2 size={17}/>扩展管理</button><button className="help-button" onClick={()=>{navigate({page:'settings',section:'appearance'});}}><Palette size={17}/>外观设置</button><button className="help-button" onClick={()=>setModal('help')}><CircleHelp size={17}/>使用说明</button></div>
     </ProjectSidebar>
-    {navOpen&&<button className="nav-backdrop" aria-label="关闭项目导航" onClick={()=>setNavOpen(false)}/>}
+    <button className="nav-backdrop" inert={!overlay} aria-hidden={!overlay} aria-label="关闭项目导航" onClick={closeOverlay}/>
     <main className={`main ${tab==='results'?'results-active':''}`}>
-      <header className="topbar"><div className="breadcrumbs"><button className="icon-btn mobile-menu" aria-label="打开项目导航" onClick={()=>setNavOpen(true)}><Menu size={20}/></button><NavigationBar nav={{...nav,recent:nav.recent.filter(({route})=>!route.projectId||workspace.projects.some(item=>item.id===route.projectId&&(!route.nodeId||item.nodes.some(node=>node.id===route.nodeId))))}} describe={describeVisit} onOpen={route=>navigate(route)}/></div><div className="top-right">{disk.ready&&<TaskActivity projects={workspace.projects} navigate={navigate}/>}{pageIsProject&&<button className="project-structure-shortcut" aria-pressed={tab==='structure'} onClick={()=>setTab('structure')}><Box size={16}/>结构管理</button>}{__FPILOT_CONTROL_URL__&&<a className="appearance-shortcut" href={__FPILOT_CONTROL_URL__} target="_blank" rel="noopener">工作台控制</a>}<button className="appearance-shortcut" onClick={()=>navigate({page:'settings',section:'appearance'})}><Settings2 size={17}/>全局设置</button></div></header>
+      <header className="topbar"><div className="breadcrumbs">{!expanded&&<SidebarToggle expanded={false} toggle={toggle}/>}<NavigationBar nav={{...nav,recent:nav.recent.filter(({route})=>!route.projectId||workspace.projects.some(item=>item.id===route.projectId&&(!route.nodeId||item.nodes.some(node=>node.id===route.nodeId))))}} describe={describeVisit} onOpen={route=>navigate(route)}/></div><div className="top-right">{disk.ready&&<TaskActivity projects={workspace.projects} navigate={navigate}/>}{pageIsProject&&<button className="project-structure-shortcut" aria-pressed={tab==='structure'} onClick={()=>setTab('structure')}><Box size={16}/>结构管理</button>}{__FPILOT_CONTROL_URL__&&<a className="appearance-shortcut" href={__FPILOT_CONTROL_URL__} target="_blank" rel="noopener">工作台控制</a>}<button className="appearance-shortcut" onClick={()=>navigate({page:'settings',section:'appearance'})}><Settings2 size={17}/>全局设置</button></div></header>
       <FirstRunNotice/>
       {!disk.ready&&(disk.error?<div className="storage-error" role="alert">工作区尚未连接：{disk.error} 已保存的项目保留，当前显示不可编辑。<button className="button" onClick={disk.reload}>重新连接工作区</button></div>:<RemoteProgress label="正在连接本机工作区"/>)}
       {storageError&&<div className="storage-error" role="alert">{storageError}<button onClick={()=>download('fpilot-unreadable-backup.json',initial.raw)}>导出原存档</button><button onClick={()=>{try{localStorage.setItem(`${STORAGE_KEY}.recovery.${Date.now()}`,initial.raw);setStorageError('');}catch{toast('备份失败，请先导出原存档');}}}>备份并启用新存档</button></div>}

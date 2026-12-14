@@ -47,26 +47,24 @@
   display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:4px;
 }
 .result-files .file-toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;margin-inline-start:auto}
-.result-files .file-toolbar :is(.file-collection,.manifest-export) {margin:0;min-width:0;max-width:100%}
-.result-files .file-toolbar:has(.collection-selector,.collection-jobs li,.manifest-export p) {flex-basis:100%;margin:0}
-.result-files .file-toolbar .file-collection:has(.collection-selector,.collection-jobs li) {flex-basis:100%}
 .green-workbench .result-files .filter-bar {margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:8px 14px;align-items:end}
 .green-workbench .result-files .filter-bar label {min-width:0;margin:0}
 .green-workbench .result-files .filter-bar span {align-self:end;line-height:var(--field-height)}
 .green-workbench .result-files .atoms-scroll table {table-layout:fixed;width:100%;min-width:0}
 .green-workbench .result-files .atoms-scroll :is(th,td) {padding:8px;vertical-align:middle;overflow-wrap:anywhere;white-space:normal}
-.result-files .atoms-scroll th:first-child {width:6.5em}
-.result-files .atoms-scroll th:nth-child(3) {width:6.5em}
-.result-files .atoms-scroll th:nth-child(4) {width:10em}
+.result-files .download-table th:first-child {width:38px}
+.result-files .download-table th:nth-child(2) {width:6.5em}
+.result-files .atoms-scroll th:nth-child(4) {width:6.5em}
+.result-files .atoms-scroll th:nth-child(5) {width:10em}
 .result-files .atoms-scroll th:last-child {width:13em}
 .result-files .artifact-actions {display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .result-files .artifact-actions>* {white-space:nowrap}
 .result-files .artifact-actions>.danger {margin-inline-start:auto}
 .result-files .file-preview h4 {overflow-wrap:anywhere}
 @container files (max-width:760px) {
-  .result-files .atoms-scroll th:first-child {width:16%}
-  .result-files .atoms-scroll th:nth-child(3) {width:14%}
-  .result-files .atoms-scroll th:nth-child(4) {width:17%}
+  .result-files .atoms-scroll th:nth-child(2) {width:13%}
+  .result-files .atoms-scroll th:nth-child(4) {width:14%}
+  .result-files .atoms-scroll th:nth-child(5) {width:17%}
   .result-files .atoms-scroll th:last-child {width:29%}
   .green-workbench .result-files .atoms-scroll :is(th,td) {padding-inline:5px}
 }
@@ -74,7 +72,7 @@
   .result-files .file-toolbar {margin-inline-start:0}
   .green-workbench .result-files .filter-bar {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .green-workbench .result-files .filter-bar span {grid-column:1/-1;line-height:1.5}
-  .green-workbench .result-files .atoms-scroll table {min-width:540px}
+  .green-workbench .result-files .atoms-scroll table {min-width:610px}
 }
 
 /* Keep the comparison view aligned to the same outer margins as the selected result. */

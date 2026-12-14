@@ -3,7 +3,9 @@ import PersonalModuleSettings,{PersonalInput} from './PersonalModuleSettings';
 import {useModuleLibrary,stageModules} from './parameterModules';
 import LocprojPicker from './LocprojPicker';
 import InputFilePreview from './InputFilePreview';
-import type {FileReport} from './InputFilePreview';
+import ParameterMatches from './ParameterMatches';
+import {parameterLabel,searchParameters,tableTags} from './parameterSearch';
+import type {FileReport,OpenIncar} from './InputFilePreview';
 import type {Draft} from './InputPanel';
 import {changeAssignment,simpleIncar} from './incarDocument';
 import {createPortal} from 'react-dom';
@@ -17,7 +19,7 @@ import SourcePanel,{type SourceDraft} from './SourcePanel';
 import {usePanelTransition} from './usePanelTransition';
 import {Fragment,useEffect,useId,useRef,useState} from 'react';
 import type {Project} from './model';
-import {checkParameters,definitions,effectiveParameters,emptyLayer,parameterTables,upstreamStructure,knownTags,managedTags,catalogRevision,targetVaspVersion} from './parameters';
+import {checkParameters,definitions,effectiveParameters,emptyLayer,parameterTables,upstreamStructure,knownTags,catalogRevision,targetVaspVersion} from './parameters';
 import type {Definition,HubbardRow,ParameterLayer} from './parameters';
 import InteractivePlot from './InteractivePlot';
 import PyW90PreDosPanel from './PyW90PreDosPanel';
@@ -30,7 +32,7 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  const [sharedBaseline,setSharedBaseline]=useState<ParameterLayer>(emptyLayer);
  const {library}=useModuleLibrary();
  const [editingLayout,setEditingLayout]=useState(false);
- const openIncar=useRef<(()=>void)|null>(null);
+ const openIncar=useRef<OpenIncar|null>(null);
  const detailId=useId();
  const [group,setGroup]=useState<string|number>('');
  const [plotOpen,setPlotOpen]=useState(false);
@@ -86,7 +88,6 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  const chosenWann=String((node.data.inputDraft as {num_wann?:string}|undefined)?.num_wann||'');
  const matchingDefinitions=definitions.filter(d=>(!d.applies_to||d.applies_to.includes(calculationKind(node,project)))&&(d.tag+d.label).toLowerCase().includes(search.toLowerCase()));
  const filteredDefinitions=continuous?definitions.filter(d=>!d.applies_to||d.applies_to.includes(calculationKind(node,project)||'')):matchingDefinitions;
- const searchTags=[...matchingDefinitions.map(d=>d.tag),...Object.values(library.fields).filter(f=>groups.some(m=>m.tags.includes(f.tag))&&(f.tag+f.label).toLowerCase().includes(search.toLowerCase())).map(f=>f.tag),...['MAGMOM','LDAUL','LDAUU','LDAUJ'].filter(tag=>tag.includes(search.trim().toUpperCase())||(/磁矩/.test(search)&&tag==='MAGMOM')||(/U\/J/i.test(search)&&tag.startsWith('LDAU')))];
  const overridden=(tag:string)=>Object.hasOwn(node.data.parameters?.values||{},tag);
  const overrideFilter=onlyOverrides&&scope==='node';
  const renderRows=(items:Definition[],instance='system')=>{
@@ -115,6 +116,15 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
   const field=library.fields[tag];
   if(field)return {tag,label:field.label,type:'number',help:'个人参数。选项对应的值写入 INCAR。',url:''};
  };
+ const term=search.trim();
+ const tableGroup=(tag:string)=>tag==='MAGMOM'?'system:3':'system:2';
+ const formMatches=continuous&&term?searchParameters(groups.flatMap(m=>{
+  const tags=m.tags.filter(tag=>moduleDefinition(tag));
+  if(!fileEditing||rawValues)tags.push(...tableTags.filter(tag=>tableGroup(tag)===m.id));
+  return tags.map(tag=>({tag,label:parameterLabel(tag,library.fields),context:m.name}));
+ }),term):[];
+ const canOpenFileSearch=continuous&&scope==='node'&&onFileDraft&&onShowFiles;
+ const openFileSearch=()=>{onShowFiles?.();openIncar.current?.(term);};
  const active=Object.entries(effective).filter(([,entry])=>entry.value!=null);
  const openIssue=(message:string)=>{
   const tag=[...knownTags].sort((a,b)=>b.length-a.length).find(t=>new RegExp('\\b'+t+'\\b').test(message));
@@ -153,9 +163,14 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  if(maintenance)return presets;
  if(layoutEditor?.open||editingLayout)return <PersonalModuleSettings initialStage={stage} values={effective} structure={structure} poscar={caseReport?.files?.POSCAR??caseReport?.files?.['POSCAR.reference']} onClose={layoutEditor?.close??(()=>setEditingLayout(false))}/>;
  return <section className={`parameter-workspace ${embedded?'parameter-embedded':''}`}><div className="parameter-heading"><div><h2>{embedded?"物理参数与继承":"参数与继承 · "+project.name}</h2><details><summary>参数继承</summary><p>共享设置 → 所选 case → 阶段默认／预设 → 节点覆盖。“恢复继承”重新使用下层值。</p></details></div>{!embedded&&<label className="prominent-node-choice"><strong>当前参数节点：{node.data.label}</strong><select value={node.id} onChange={e=>setId(e.target.value)}>{nodes.map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select></label>}<label>编辑范围<select value={scope} onChange={e=>{if(e.target.value==='shared')setSharedBaseline(project.parameters?.shared??emptyLayer());setScope(e.target.value as typeof scope);}}><option value="node">仅此节点</option><option value="shared">项目共享设置</option></select></label></div>{scope==='shared'&&<SharedParameterImpact project={project} baseline={sharedBaseline}/>}
-{node.data.parameters?.incarMode==='complete'&&<p className="handoff-warning" role="status">当前使用节点 INCAR 原文。可在文件预览中切回表单生成。</p>}<div className="parameter-tools">{!layoutEditor&&<button className="button" onClick={()=>setEditingLayout(true)}>编辑参数布局</button>}<label className="parameter-search"><input aria-label="搜索已支持参数" value={search} placeholder="搜索参数 · ENCUT、截断能…" onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(continuous&&e.key==='Enter'&&search.trim()&&searchTags.length)jumpToParameter(searchTags[0]);}}/></label><button type="button" className="text-button" onClick={()=>{if(scope==='node'&&onShowFiles&&openIncar.current){onShowFiles();openIncar.current();}else if(continuous)jumpToParameter('incar');else setGroup(6);setSearch('');}}>INCAR 文本／导入</button></div>
+{node.data.parameters?.incarMode==='complete'&&<p className="handoff-warning" role="status">当前使用节点 INCAR 原文。可在文件预览中切回表单生成。</p>}<div className="parameter-tools">{!layoutEditor&&<button className="button" onClick={()=>setEditingLayout(true)}>编辑参数布局</button>}<label className="parameter-search"><input type="search" aria-label="搜索已支持参数" value={search} placeholder={continuous?"定位表单参数 · ENCUT、截断能…":"搜索参数 · ENCUT、截断能…"} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==='Enter'&&formMatches.length){e.preventDefault();jumpToParameter(formMatches[0].tag);}}}/></label><button type="button" className="text-button" onClick={()=>{if(scope==='node'&&onShowFiles&&openIncar.current){onShowFiles();openIncar.current();}else if(continuous)jumpToParameter('incar');else setGroup(6);setSearch('');}}>INCAR 文本／导入</button></div>
+{canOpenFileSearch&&<div className="parameter-search-guide">
+ <span>{term?(formMatches.length?`表单中找到 ${formMatches.length} 项。`:'表单中没有匹配项。'):'表单里找不到参数？'}可在右侧栏的 INCAR 中搜索并手动添加。</span>
+ <button type="button" className="text-button" onClick={openFileSearch}>去新增参数</button>
+</div>}
+{continuous&&term&&(formMatches.length?<ParameterMatches key={term} items={formMatches} action="定位" onSelect={jumpToParameter}/>
+ :!canOpenFileSearch&&<p className="parameter-search-empty">没有匹配的表单参数，可在「低频参数与手动 INCAR」中查找。</p>)}
 <div className="parameter-shortcuts"><details className="personal-active"><summary>已设置参数 · {active.length}</summary><dl>{active.map(([tag,entry])=><Fragment key={tag}><dt><code>{tag}</code></dt><dd>{entry.value} · {entry.source}</dd></Fragment>)}</dl></details>{presets} {(typeof group==='string'||search)&&<div className="parameter-view-options"><span>{scope==='node'?'默认继承项目设置':'编辑项目共享设置'}</span>{scope==='node'&&<label><input type="checkbox" checked={onlyOverrides} onChange={e=>setOnlyOverrides(e.target.checked)}/>仅看节点覆盖</label>}</div>}</div>
-{continuous&&search.trim()&&<div className="parameter-search-matches">{searchTags.length?searchTags.map(tag=><button key={tag} className="text-button" onClick={()=>jumpToParameter(tag)}>{tag}</button>):<span>没有匹配的参数</span>}</div>}
 {onFileDraft&&scope==='node'&&layer.manualIncarText&&<details><summary>已有补充 INCAR 文本</summary><textarea aria-label="已有补充 INCAR 文本" value={layer.manualIncarText} onChange={e=>edit({...layer,manualIncarText:e.target.value})}/></details>}{hasCase&&!caseError&&<p role="status">{caseReport?.parameter_source?'参数继承自 case · '+caseReport.parameter_source.parameter_summary:'正在读取所选 case 的实际参数；最终以输入审查为准。'}</p>}{!continuous&&<nav className="parameter-group-nav" aria-label="参数分组">{navItems.map(item=><button key={item.id} aria-pressed={!search&&visibleGroup===item.id} className={!search&&visibleGroup===item.id?'active':''} onClick={()=>{setGroup(item.id);setSearch('');}}>{item.name}</button>)}</nav>}
 
  <div ref={groupBody}>
@@ -167,8 +182,8 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
   }
   const items=m.tags.map(moduleDefinition).filter((d):d is Definition=>!!d
     &&(!overrideFilter||overridden(d.tag))
-    &&(continuous&&m.visible||(d.tag+d.label).toLowerCase().includes(search.toLowerCase())));
-  if(search&&!items.length&&(!continuous||!m.visible))return null;
+    &&(continuous&&m.visible||(d.tag+d.label).toLowerCase().includes(term.toLowerCase())));
+  if(search&&!items.length&&(!continuous||!m.visible)&&!formMatches.some(item=>tableTags.includes(item.tag)&&tableGroup(item.tag)===m.id))return null;
   const restartHere=!!onSource&&restartGroup?.id===m.id;
   const fold=!restartHere&&index===0&&!library.stages[stage]?.members?.['0']&&!search&&!overrideFilter;
   const common=fold?items.slice(0,7):items;
@@ -184,10 +199,10 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
 {!filteredDefinitions.length&&<p>该搜索词没有强类型表单，可在下方使用官方已知低频参数入口。可查阅 <a href="https://vasp.at/wiki/Category:INCAR_tag" target="_blank" rel="noreferrer">VASP 参数目录</a>；不会把未知参数标为验证通过。</p>}
  {calculationKind(node,project)==='vasp-wannier'&&(continuous||group===8||Boolean(search))&&<section data-config-section="Wannier 投影" className="parameter-group"><h3>VASP → Wannier 投影</h3><PyW90PreDosPanel key={node.id} project={project} nodeId={node.id} projectionText={projectionText} onProjections={value=>onProjections(node.id,value)} targetSpinors={spinor}/><p>LWANNIER90 与接口并行设置提供可编辑默认值。投影按完整原文传递，可写具体轨道、杂化、中心和方向；不限制轨道名称，不要求每个元素都有投影。</p><label className="field">Projections 完整文本<textarea aria-label="Wannier 投影原文" className="input-text" rows={8} value={projectionText} onChange={e=>onProjections(node.id,e.target.value)} placeholder={'例如 Si:s\nSi:p\n也可输入完整 Begin/End Projections 块'}/></label><p>推荐 NUM_WANN：<strong>{recommendedWann??'无法自动估算，请手动填写'}</strong>。仅对全部可明确计数的“元素:s/p/d/f”简单表示推荐；{spinor?'当前 SOC／非共线草稿按 spinor 乘 2。':'共线按每通道计数。'}复杂表达不使用部分轨道数估算总数。</p><label className="field">本次 NUM_WANN（必填，由您决定）<input type="number" min="1" step="1" aria-label="本次 NUM_WANN" value={chosenWann} onChange={e=>onNumWann(node.id,e.target.value)} placeholder="请填写正整数"/></label><button className="button" disabled={recommendedWann===null} onClick={()=>onNumWann(node.id,String(recommendedWann))}>采用简单轨道推荐值</button><p>推荐仅供参考，不要求与手填值相等；维度诊断仅提示；实际矩阵文件仍需可读取。</p></section>}
  {calculationKind(node,project)==='vasp-wannier'&&(continuous?<details onToggle={e=>setPlotOpen(e.currentTarget.open)}><DisclosureLabel title="能带与投影对照"/>{plotOpen&&<InteractivePlot project={project} compact/>}</details>:group===8&&<InteractivePlot project={project} compact/>)}
- {(!onFileDraft||scope==="shared")&&(continuous||group===6||Boolean(search))&&<section data-config-section="手动 INCAR" data-action-field="parameter.incar" className="parameter-checks"><h3>低频参数与手动 INCAR</h3><p>目录 {catalogRevision} · 目标 VASP {targetVaspVersion}。搜索用于查阅和插入模板；手动文本不做 tag 白名单、取值审核或逐项确认。</p><label>搜索 INCAR tag<input list="known-vasp-tags" value={extraTag} onChange={e=>setExtraTag(e.target.value.toUpperCase().trim())} placeholder="例如 ADDGRID、M_CONSTR"/></label><datalist id="known-vasp-tags">{[...knownTags].map(tag=><option key={tag} value={tag}/>)}</datalist>{extraTag&&<div className="catalog-matches">{[...knownTags].filter(tag=>tag.includes(extraTag)).slice(0,30).map(tag=><button className="text-button" key={tag} onClick={()=>setExtraTag(tag)}>{tag}</button>)}</div>}<button className="button" disabled={!/^[A-Z][A-Z0-9_/]*$/.test(extraTag)} onClick={()=>{edit({...layer,manualIncarText:(layer.manualIncarText||'').replace(/\n?$/,'\n')+extraTag+' = \n'});setExtraTag('');}}>插入文本模板</button><IncarEditor key={node.id+scope} layer={layer} shared={scope==='shared'} onChange={edit} duplicates={(caseReport?.manual_duplicates||[]).filter(row=>row.text_layer===(scope==='shared'?'共享设置':'节点覆盖'))} onClearForm={(tag,where)=>{const shared=where==='共享设置',source=shared?project.parameters?.shared:node.data.parameters;const values={...source?.values,[tag]:null};onLayer(shared?null:node.id,{...source,values});}}/>{hasManual&&!caseReport&&!caseError&&<p role="status">正在生成本机最终输入预览，不连接服务器…</p>}{caseReport?.parameters&&<details><summary>手动覆盖后的实际值</summary><dl>{Object.entries(caseReport.parameters).filter(([,v])=>v.source.includes('手动')).map(([tag,v])=><div key={tag}><dt>{tag} · {v.source}</dt><dd><pre>{v.value}</pre></dd></div>)}</dl></details>}{Object.entries(layer.values).filter(([tag])=>!definitions.some(d=>d.tag===tag)).map(([tag,value])=><div key={tag}><label>{tag} · 已有单项参数<input value={value??''} onChange={e=>set(tag,e.target.value||null)} placeholder="多行内容使用上方文本框"/></label><button className="text-button" onClick={()=>clear(tag)}>移除</button></div>)}</section>}
+ {(!onFileDraft||scope==="shared")&&(continuous||group===6||Boolean(search))&&<section data-config-section="手动 INCAR" data-action-field="parameter.incar" className="parameter-checks"><h3>低频参数与手动 INCAR</h3><p>目录 {catalogRevision} · 目标 VASP {targetVaspVersion}。搜索用于查阅和插入模板；手动文本不做 tag 白名单、取值审核或逐项确认。</p><label>搜索 INCAR tag<input type="search" value={extraTag} onChange={e=>setExtraTag(e.target.value.toUpperCase().trim())} placeholder="例如 ADDGRID、M_CONSTR"/></label>{extraTag&&<div className="catalog-matches">{[...knownTags].filter(tag=>tag.includes(extraTag)).slice(0,30).map(tag=><button className="text-button" key={tag} onClick={()=>setExtraTag(tag)}>{tag}</button>)}</div>}<button className="button" disabled={!/^[A-Z][A-Z0-9_/]*$/.test(extraTag)} onClick={()=>{edit({...layer,manualIncarText:(layer.manualIncarText||'').replace(/\n?$/,'\n')+extraTag+' = \n'});setExtraTag('');}}>插入文本模板</button><IncarEditor key={node.id+scope} layer={layer} shared={scope==='shared'} onChange={edit} duplicates={(caseReport?.manual_duplicates||[]).filter(row=>row.text_layer===(scope==='shared'?'共享设置':'节点覆盖'))} onClearForm={(tag,where)=>{const shared=where==='共享设置',source=shared?project.parameters?.shared:node.data.parameters;const values={...source?.values,[tag]:null};onLayer(shared?null:node.id,{...source,values});}}/>{hasManual&&!caseReport&&!caseError&&<p role="status">正在生成本机最终输入预览，不连接服务器…</p>}{caseReport?.parameters&&<details><summary>手动覆盖后的实际值</summary><dl>{Object.entries(caseReport.parameters).filter(([,v])=>v.source.includes('手动')).map(([tag,v])=><div key={tag}><dt>{tag} · {v.source}</dt><dd><pre>{v.value}</pre></dd></div>)}</dl></details>}{Object.entries(layer.values).filter(([tag])=>!definitions.some(d=>d.tag===tag)).map(([tag,value])=><div key={tag}><label>{tag} · 已有单项参数<input value={value??''} onChange={e=>set(tag,e.target.value||null)} placeholder="多行内容使用上方文本框"/></label><button className="text-button" onClick={()=>clear(tag)}>移除</button></div>)}</section>}
  {!continuous&&(group===7||/MAGMOM|LDAU|磁矩|U\/J/i.test(search))&&<div className="parameter-tables">{magneticTable()}{hubbardTable()}</div>}
  </div>
- {onFileDraft&&previewHost&&createPortal(<InputFilePreview openIncarRef={openIncar} key={node.id} layer={node.data.parameters||emptyLayer()} structure={structure} bands={calculationKind(node,project)==='bands'} draft={(node.data.inputDraft||{}) as Draft} onDraft={fn=>onFileDraft(node.id,fn)} report={caseReport} busy={fileBusy} error={caseError} onLayer={next=>onLayer(node.id,next)}/>,previewHost)}
+ {onFileDraft&&previewHost&&createPortal(<InputFilePreview personalFields={library.fields} openIncarRef={openIncar} key={node.id} layer={node.data.parameters||emptyLayer()} structure={structure} bands={calculationKind(node,project)==='bands'} draft={(node.data.inputDraft||{}) as Draft} onDraft={fn=>onFileDraft(node.id,fn)} report={caseReport} busy={fileBusy} error={caseError} onLayer={next=>onLayer(node.id,next)}/>,previewHost)}
  <section className="parameter-checks"><h3>当前节点配置检查</h3>{caseError&&<p role="alert">参数预览失败：{caseError}</p>}{issues.length?issues.map((i,n)=><p key={n} className={i.level==='error'?'danger':''}>{i.level==='error'?<button className="text-button" onClick={()=>openIssue(i.message)}>待修正：{i.message}</button>:'待确认：'+i.message}</p>):<p>{hasManual?"手动文本未做参数白名单与取值审核；请在最终输入中核对来源与接口一致性。":"已支持字段的类型和基础规则通过；尚未检查赝势、k 点、VASP 版本或输入文件兼容性。"}</p>}</section>
  </section>;
 }

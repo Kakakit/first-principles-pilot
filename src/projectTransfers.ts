@@ -1,7 +1,10 @@
 import {errorMessage,requestJson} from './apiClient';
 import {pollSerial} from './pollSerial';
 
-export type TransferJob={id:string;producer_id:string;producer_kind:string;name:string;state:string;bytes_transferred:number;size_bytes:number;download_url?:string;error?:string};
+type Version={size_bytes?:number;modified_at?:string|null};
+export type ArtifactReference={artifact_id:string;version:Version;producer_id:string;producer_kind:string;project_id:string};
+export type TransferItem={reference:ArtifactReference;label:string};
+export type TransferJob={id:string;download_dir?:string;output_path?:string;reference?:ArtifactReference|null;producer_id:string;producer_kind:string;name:string;state:string;bytes_transferred:number;size_bytes:number;download_url?:string;error?:string};
 type Snapshot={jobs:TransferJob[];error:string};
 type Reader=(projectId:string,signal:AbortSignal)=>Promise<TransferJob[]>;
 type Entry={listeners:Set<()=>void>;snapshot:Snapshot;controller:AbortController|null;pending:Promise<void>|null;dirty:boolean;disposed:boolean;stopPolling:(()=>void)|null};

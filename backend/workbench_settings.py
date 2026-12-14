@@ -59,6 +59,9 @@ def _save(value):
             raise ConflictError('参数模块已在其他页面修改，请重新加载后再编辑')
         previous['parameter_modules'] = validate(value['parameter_modules'])
         previous['parameter_modules_revision'] = revision + 1
+    if 'download_directory' in value:
+        from .file_downloads import validate_directory
+        previous['download_directory'] = validate_directory(value['download_directory'])
     if 'workspace_root' in value:
         from .remote_paths import new_directory
         if not value['workspace_root']: raise ValueError('请填写通用默认工作区')

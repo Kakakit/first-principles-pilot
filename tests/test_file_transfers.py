@@ -101,6 +101,33 @@ class FileTransferTests(unittest.TestCase):
         self.assertEqual(result['state'],'COMPLETED',result.get('error'))
         self.assertEqual(t.download(row['id'])[0].read_bytes(),self.source.read_bytes())
 
+    def test_checkpoint_batch_waits_for_producer_and_resumes(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from backend.file_transfer_api import request
+        refs = [dict(project_id='project', producer_id='source', producer_kind='attempt',
+                     artifact_id=name, version={'size_bytes':self.stamp['size_bytes']})
+                for name in ('CHGCAR','WAVECAR')]
+        def resolve(project, ref):
+            if ref == refs[1]:
+                first = t.listing('project')[0]
+                # Simulate the worker waking up as soon as the first job is saved.
+                with ThreadPoolExecutor(max_workers=1) as worker:
+                    self.assertEqual(worker.submit(t.run, first['id']).result(timeout=5)['state'],'PENDING')
+            return {'locations':[self.location]}
+        with patch('backend.artifact_refs.resolve',side_effect=resolve):
+            jobs = request({'project_id':'project','references':refs})['jobs']
+        self.assertEqual([job['name'] for job in jobs],['CHGCAR','WAVECAR'])
+        for job in jobs:
+            self.assertEqual(t.run(job['id'])['state'],'COMPLETED')
+            path, name = t.download(job['id'])
+            self.assertEqual(name,job['name'])
+            self.assertEqual(path.read_bytes(),self.source.read_bytes())
+
+    def test_batch_rejects_mixed_producers_before_queueing(self):
+        with self.assertRaisesRegex(ValueError, '同一运行'):
+            t.request_batch('project',[{'producer_id':'a'},{'producer_id':'b'}])
+        self.assertEqual(t.listing('project'),[])
+
     def test_symlink_source_and_unknown_job(self):
         link=self.root/'link';link.symlink_to(self.source)
         with self.assertRaisesRegex(ValueError,'普通文件'):t.observe({'kind':'local','path':str(link)})

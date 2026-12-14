@@ -178,7 +178,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .storage-error{background:var(--color-warning-soft);color:var(--color-warning);padding:12px 24px;font-size:var(--font-secondary);display:flex;flex-wrap:wrap;gap:12px}
 .storage-error button{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-warning);border-radius:4px}
 .danger{color:var(--color-warning)}
-.mobile-menu{display:none}
 .nav-backdrop{display:none}
 @media(min-width:1650px){.sidebar{width:255px}
 .inspector{width:315px}
@@ -198,7 +197,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 }
 @media(max-width:960px){.sidebar{position:fixed;inset:0 auto 0 0;z-index:70;width:236px;transform:translateX(-100%)}
 .sidebar.mobile-open{transform:none}
-.mobile-menu{display:inline-flex}
 .nav-backdrop{display:block;position:fixed;inset:0;z-index:60;background:color-mix(in srgb, var(--color-accent-soft) 33%, transparent);border:0}
 .inspector{width:260px}
 .stage-badge{font-size:var(--font-secondary)}

@@ -1,4 +1,14 @@
 .green-workbench .sidebar{width:var(--project-sidebar-width,256px);padding:16px 12px;border-right:1px solid var(--ui-divider)}
+.green-workbench :is(.sidebar,.project-sidebar-resizer,.nav-backdrop)[aria-hidden=true]{visibility:hidden;pointer-events:none}
+.green-workbench .nav-backdrop[aria-hidden=true]{opacity:0}
+@media(min-width:961px){
+ .green-workbench .sidebar[aria-hidden=true]{margin-inline-start:calc(-1 * var(--project-sidebar-width) - 8px)}
+}
+.green-workbench .sidebar .brand{margin:0 0 16px;gap:9px;container:brand / inline-size}
+.green-workbench .brand .brand-mark{flex:none}
+@container brand (max-width:14rem){.green-workbench .brand .brand-mark{display:none}}
+.green-workbench .icon-btn.project-sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border-radius:50%;color:var(--color-text)}
+.green-workbench .icon-btn.project-sidebar-toggle:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
 .green-workbench .sidebar .project-list{min-height:0;overflow-x:hidden;overscroll-behavior:contain}
 .project-sidebar-resizer{width:8px;min-width:8px;flex-shrink:0;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;background:var(--color-surface-raised);z-index:16}
 .project-sidebar-resizer>span{width:1px;height:32px;background:var(--ui-control-border)}

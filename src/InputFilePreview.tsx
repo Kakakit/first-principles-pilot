@@ -1,6 +1,7 @@
 import {useIssueField} from './useActionCheck';
-import {useImperativeHandle,useRef,useState} from 'react';
-import {definitions,knownTags} from './parameters';
+import {useImperativeHandle,useMemo,useRef,useState} from 'react';
+import ParameterMatches from './ParameterMatches';
+import {indexIncar,incarMatches} from './parameterSearch';
 import type {ParameterLayer} from './parameters';
 import type {Draft} from './InputPanel';
 import type {StructureDocument} from './structure';
@@ -9,7 +10,8 @@ export type FileReport={
  poscar_review?:{before:number;after:number;text:string};partial?:boolean;incar_notes?:string[];files:Record<string,string>;errors:string[];sampling_mode?:string;sampling_note?:string;reference_geometry_sha256?:string;
  species?:string[];potcar_source?:string;potcar?:{records:{element:string;titel:string;enmax?:number}[]};
 };
-type Props={openIncarRef?:React.Ref<()=>void>;report:FileReport|null;busy:boolean;error:string;layer:ParameterLayer;structure?:StructureDocument;draft:Draft;
+export type OpenIncar=(search?:string)=>void;
+type Props={openIncarRef?:React.Ref<OpenIncar>;personalFields?:Record<string,{label:string}>;report:FileReport|null;busy:boolean;error:string;layer:ParameterLayer;structure?:StructureDocument;draft:Draft;
  onLayer:(layer:ParameterLayer)=>void;onDraft:(update:(draft:Draft)=>Draft)=>void;bands:boolean};
 
 function constraintRows(structure:StructureDocument, poscar?:string){
@@ -73,13 +75,21 @@ export function meshFields(text:string,bands:boolean):Partial<Draft>{
  if(lines.length<4||lines.length>5||lines[1]!=='0'||!/^([gm])/i.test(lines[2])||grid.length!==3||grid.some(x=>!/^\d+$/.test(x)||Number(x)<1||Number(x)>1000)||shift.length!==3||shift.some(x=>!Number.isFinite(Number(x))))throw Error('需要 Gamma 或 Monkhorst-Pack 网格、三个正整数及可选的三分量位移。');
  return {weighted_kpoints:undefined,grid:grid.join(' '),center:/^g/i.test(lines[2])?'Gamma':'Monkhorst-Pack',mesh_shift:shift.join(' '),kmesh_info:undefined};
 }
-export default function InputFilePreview({openIncarRef,report,busy,error,layer,onLayer,structure,draft,onDraft,bands}:Props){
+export default function InputFilePreview({openIncarRef,personalFields={},report,busy,error,layer,onLayer,structure,draft,onDraft,bands}:Props){
  const [file,setFile]=useState('INCAR'),[query,setQuery]=useState(''),[message,setMessage]=useState('');
  useIssueField(field=>{if(field==="parameter.incar")setFile("INCAR");if(field==="input.constraints"||field==="input.poscar")setFile("POSCAR");if(field==="input.kpoints-edit")setFile("KPOINTS");});
- useImperativeHandle(openIncarRef,()=>()=>{
-  setFile('INCAR');
-  setMessage('');
-  requestAnimationFrame(()=>editor.current?.focus());
+ const [mode,setMode]=useState<'find'|'add'>('find');
+ const [searchOpen,setSearchOpen]=useState(false);
+ const searchInput=useRef<HTMLInputElement>(null);
+ useImperativeHandle(openIncarRef,()=>(search?:string)=>{
+  setFile('INCAR');setMessage('');
+  if(search!==undefined){
+   setMode('add');setQuery(search.trim());setSearchOpen(true);
+   requestAnimationFrame(()=>{searchInput.current?.focus();searchInput.current?.select();});
+  }else{
+   setSearchOpen(false);
+   requestAnimationFrame(()=>editor.current?.focus());
+  }
  },[]);
  const editor=useRef<HTMLTextAreaElement>(null),upload=useRef<HTMLInputElement>(null);
  const ktext=draft.kpoints_edit??null;
@@ -87,32 +97,65 @@ export default function InputFilePreview({openIncarRef,report,busy,error,layer,o
  const full=layer.incarMode==='complete',files=report?.files||{};
  const text=full?layer.completeIncarText??'':files.INCAR??'';
  const write=(value:string,name?:string)=>{
-  if(new TextEncoder().encode(value).length>262144||value.includes('\0')){setMessage('请输入 256 KiB 以内的普通文本。');return;}
-  setMessage('');onLayer({...layer,incarMode:'complete',completeIncarText:value,completeIncarFilename:name??layer.completeIncarFilename});
+  if(new TextEncoder().encode(value).length>262144||value.includes('\0')){setMessage('请输入 256 KiB 以内的普通文本。');return false;}
+  setMessage('');onLayer({...layer,incarMode:'complete',completeIncarText:value,completeIncarFilename:name??layer.completeIncarFilename});return true;
  };
- const [searchOpen,setSearchOpen]=useState(false);
- const tagQuery=query.trim().toUpperCase();
- const documentTags=Array.from(text.matchAll(/(?:^|[;\n])\s*([A-Za-z][A-Za-z_0-9/]*)\s*=/g),m=>m[1].toUpperCase());
- const matches=tagQuery?[...new Set([...documentTags,...knownTags,...definitions.map(d=>d.tag)])].filter(tag=>tag.includes(tagQuery)||definitions.some(d=>d.tag===tag&&d.label.includes(query.trim()))).sort((a,b)=>Number(b.startsWith(tagQuery))-Number(a.startsWith(tagQuery))||a.localeCompare(b)):[...new Set([...documentTags,...definitions.map(d=>d.tag)])];
- const find=(selected=query)=>{const tag=selected.trim().toUpperCase();if(!/^[A-Z][A-Z_0-9/]*$/.test(tag))return;
-  const match=new RegExp('(?:^|[;\\n])\\s*('+tag+')\\s*=','i').exec(text);
-  if(!match){setMessage('当前文件中未找到 '+tag);return;}
-  const pos=match.index+match[0].toUpperCase().lastIndexOf(tag);
-  editor.current?.focus();editor.current?.setSelectionRange(pos,pos+tag.length);
-  if(editor.current)editor.current.scrollTop=Math.max(0,(text.slice(0,pos).split('\n').length-3)*parseFloat(getComputedStyle(editor.current).lineHeight));setMessage('');
+ const entries=useMemo(()=>indexIncar(text.replace(/\r\n?/g,'\n')),[text]);
+ const existing=mode==='add'?entries.get(query.trim().toUpperCase()):undefined;
+ const canSearch=mode==='find'||!!query.trim();
+ const matches=searchOpen&&canSearch?incarMatches(entries,personalFields,mode,query):[];
+ const selectMode=(next:'find'|'add')=>{
+  setMode(next);setSearchOpen(true);setMessage('');
+  searchInput.current?.focus();searchInput.current?.select();
+ };
+ const selectTag=(tag:string,action=mode)=>{
+  const hit=entries.get(tag);
+  if(action==='find'){
+   if(!hit)return;
+   setMode('find');
+   const area=editor.current;
+   if(area){
+    area.focus();area.setSelectionRange(hit.offset,hit.offset+tag.length);
+    area.scrollTop=Math.max(0,(hit.line-3)*parseFloat(getComputedStyle(area).lineHeight));
+   }
+  }else{
+   if(hit||(!full&&busy))return;
+   const next=text+(text&&!text.endsWith('\n')?(text.includes('\r\n')?'\r\n':'\n'):'')+tag+' = ';
+   if(!write(next))return;
+   requestAnimationFrame(()=>{
+    const area=editor.current;
+    if(area){area.focus();area.setSelectionRange(area.value.length,area.value.length);area.scrollTop=area.scrollHeight;}
+   });
+  }
+  setMessage('');setQuery(tag);setSearchOpen(false);
  };
  return <section className="vasp-file-preview" aria-label="输入文件预览">
  <nav aria-label="输入文件">{['INCAR','POSCAR','KPOINTS','POTCAR'].map(f=><button type="button" aria-pressed={file===f} key={f} onClick={()=>{setFile(f);setMessage('');}}>{f}</button>)}</nav>
- {file==='INCAR'?<><div className="file-tools"><input aria-label="搜索文件中的 tag" type="search" placeholder="搜索 tag 或名称片段" onFocus={()=>setSearchOpen(true)} value={query} onChange={e=>{setQuery(e.target.value);setSearchOpen(true);}} onKeyDown={e=>{if(e.key==='Escape')setSearchOpen(false);if(e.key==='Enter'&&!e.nativeEvent.isComposing){setSearchOpen(false);find();}}}/><button className="text-button" onClick={()=>find()}>定位</button><button className="text-button" onClick={()=>upload.current?.click()}>导入 INCAR</button><input hidden ref={upload} type="file" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{if(f.size>262144)throw Error('文件超过 256 KiB。');const raw=await f.text();if(!raw.trim())throw Error('文件为空。');write(raw,f.name);}catch(err){setMessage(String(err));}}}/></div>
- {searchOpen&&<div className="file-tag-matches" onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setSearchOpen(false);}} aria-label="匹配的 INCAR 参数">{matches.length===0?<small>没有匹配的已知 tag</small>:matches.map(tag=>{
-  const present=documentTags.includes(tag);
-  return <button type="button" className="text-button" key={tag} disabled={!full&&busy} onClick={()=>{
-   setQuery(tag);setSearchOpen(false);
-   if(present){find(tag);return;}
-   const next=text+(text&&!text.endsWith('\n')?'\n':'')+tag+' = ';
-   write(next);requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(next.length,next.length);});
-  }}>{tag}<small>{present?'定位':'插入'}</small></button>;
- })}</div>}
+ {file==='INCAR'?<><div className="incar-search-tabs" role="group" aria-label="INCAR 参数操作">
+  <button type="button" aria-pressed={mode==='find'} onClick={()=>selectMode('find')}>定位已有</button>
+  <button type="button" aria-pressed={mode==='add'} onClick={()=>selectMode('add')}>新增参数</button>
+ </div>
+ <div className="file-tools"><input ref={searchInput} aria-label={mode==='find'?'搜索已有 INCAR 参数':'搜索可新增的 INCAR 参数'} type="search"
+  placeholder={mode==='find'?'查找当前文件中的参数':'搜索参数名或中文名称'} onFocus={()=>setSearchOpen(true)} value={query}
+  onChange={e=>{setQuery(e.target.value);setSearchOpen(true);}}
+  onKeyDown={e=>{
+   if(e.nativeEvent.isComposing)return;
+   if(e.key==='Escape'){e.preventDefault();setSearchOpen(false);}
+   if(e.key==='Enter'){
+    e.preventDefault();
+    if(searchOpen&&mode==='find'&&matches.length)selectTag(matches[0].tag);
+    else setSearchOpen(true);
+   }
+  }}/><button className="text-button" onClick={()=>upload.current?.click()}>导入 INCAR</button><input hidden ref={upload} type="file" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{if(f.size>262144)throw Error('文件超过 256 KiB。');const raw=await f.text();if(!raw.trim())throw Error('文件为空。');write(raw,f.name);}catch(err){setMessage(String(err));}}}/></div>
+ {searchOpen&&<div className="incar-search-results">
+  {existing&&<div className="parameter-search-empty">第 {existing.line} 行已有 {query.trim().toUpperCase()}。<button type="button" className="text-button" onClick={()=>selectTag(query.trim().toUpperCase(),'find')}>去定位</button></div>}
+  {!canSearch?<small>输入参数名，例如 ADDGRID。</small>
+   :matches.length?<ParameterMatches key={mode+query} items={matches} action={mode==='find'?'定位':'新增'} onSelect={selectTag} disabled={mode==='add'&&!full&&busy}/>
+   :!existing&&<div className="parameter-search-empty">{mode==='find'
+    ?<>当前 INCAR 中没有匹配项。<button type="button" className="text-button" onClick={()=>selectMode('add')}>去新增参数</button></>
+    :<>没有可新增的匹配项，可直接编辑下方 INCAR 原文。</>}</div>}
+  {mode==='add'&&matches.length>0&&<small>{full?'新增后请在等号后填写参数值。':'点击新增将切换为节点 INCAR 原文，参数值需手动填写。'}</small>}
+ </div>}
  <textarea wrap="off" onFocus={()=>setSearchOpen(false)} data-action-field="parameter.incar" ref={editor} aria-label="INCAR 文件内容" spellCheck={false} readOnly={!full&&busy} value={text} placeholder="可导入或填写本节点的 INCAR 原文" onChange={e=>write(e.target.value)}/>
  {full&&report?.incar_notes?.map(note=><small key={note}>{note}</small>)}<small>{full?'节点原文 · 独立于共享参数':report?.partial?'参数草稿 · 结构和来源就绪后补全文件':'表单生成 · 编辑此处即采用节点原文'}</small>{full&&<button className="text-button" onClick={()=>onLayer({...layer,incarMode:'overlay'})}>切回表单生成</button>}{!full&&layer.completeIncarText!==undefined&&<button className="text-button" onClick={()=>onLayer({...layer,incarMode:'complete'})}>恢复上次文件原文</button>}</>:
  file==='POSCAR'?<>

@@ -11,11 +11,13 @@ function sectionInset(panel:HTMLElement){
 
 type Props={
  part?:string;
+ hasFiles?:boolean;
+ baseline?:boolean;
  onHistory:()=>void;
  layoutRef?:React.Ref<()=>void>;
  children:(footer:HTMLDivElement|null,preview:HTMLDivElement|null,showPreview:()=>void,editor:{open:boolean;close:()=>void})=>ReactNode;
 };
-export default function ConfigurationPage({part,children,onHistory,layoutRef}:Props){
+export default function ConfigurationPage({part,children,onHistory,layoutRef,hasFiles=true,baseline=false}:Props){
  const [editing,setEditing]=useState(false);
  const savedScroll=useRef(0);
  const body=useRef<HTMLDivElement>(null);
@@ -34,7 +36,7 @@ export default function ConfigurationPage({part,children,onHistory,layoutRef}:Pr
  const [compact,setCompact]=useState(false);
  const [visible,setVisible]=useState({narrow:false,wide:true});
  const mode=compact?'narrow':'wide';
- const showFiles=!editing&&visible[mode];
+ const showFiles=hasFiles&&!editing&&visible[mode];
  const setShowFiles=(open:boolean)=>setVisible(old=>({...old,[mode]:open}));
  useLayoutEffect(()=>{
   const pane=split.current!;
@@ -108,7 +110,7 @@ export default function ConfigurationPage({part,children,onHistory,layoutRef}:Pr
  },[active,overflow,sections]);
  return <div className="vasp-configuration">
   <div className="configuration-index">
-   {!editing&&<button type="button" className="file-pane-toggle" aria-expanded={showFiles} aria-controls={previewId} onClick={()=>setShowFiles(!showFiles)}>输入文件</button>}
+   {hasFiles&&!editing&&<button type="button" className="file-pane-toggle" aria-expanded={showFiles} aria-controls={previewId} onClick={()=>setShowFiles(!showFiles)}>输入文件</button>}
    <nav ref={nav} className="configuration-parts" aria-label="计算配置区域">{sections.map(label=><button key={label} type="button" className={active===label?'active':''} aria-current={active===label?'location':undefined} onClick={()=>jump(label,true)}>{label}</button>)}</nav>
    {overflow&&<select aria-label="跳转参数模块" value="" onChange={e=>jump(e.target.value,true)}>
     <option disabled value="">更多</option>
@@ -118,7 +120,9 @@ export default function ConfigurationPage({part,children,onHistory,layoutRef}:Pr
   <div ref={split} className="configuration-split">
   <div ref={body} data-navigation-scroll className="configuration-section">{children(footer,preview,()=>setShowFiles(true),{open:editing,close:closeEditor})}</div>
   {showFiles&&<InputPreviewDivider controls={previewId}/>}
-  <div id={previewId} ref={setPreview} hidden={!showFiles} className="configuration-file-pane"/></div>
+  <div id={previewId} ref={setPreview} hidden={!showFiles} className="configuration-file-pane">
+   {baseline&&<p className="baseline-note">基础输入 · 各项迭代值请在预览中核对</p>}
+  </div></div>
   <div ref={setFooter} hidden={editing} className="configuration-review-bar"><button className="text-button" type="button" onClick={onHistory}>运行审阅与历史</button></div>
  </div>;
 }
