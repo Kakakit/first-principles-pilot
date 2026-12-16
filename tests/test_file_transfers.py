@@ -41,7 +41,7 @@ class FileTransferTests(unittest.TestCase):
         self.source.write_bytes(b'changed')
         result=t.run(row['id']);self.assertEqual(result['state'],'FAILED');self.assertIn('版本',result['error'])
         self.assertFalse((folder/'payload').exists());self.assertEqual((folder/'payload.part').read_bytes(),b'0123')
-        self.assertTrue(t.dependents('attempt','source'))
+        self.assertFalse(t.dependents('attempt','source'))
     def test_mid_copy_source_change_never_publishes(self):
         row=self.queue();copy_file=t._copy_local
         def changed(record,part):copy_file(record,part);self.source.write_bytes(b'changed')

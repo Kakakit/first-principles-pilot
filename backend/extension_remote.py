@@ -135,6 +135,10 @@ def linked_input(item):
     return item['size_bytes'] > artifacts.MAX_PULL_BYTES or item['name'].lower().endswith(('.amn', '.mmn'))
 
 
+def hamiltonian_copy_fallback(item):
+    return linked_input(item) and item['name'].lower().endswith(('_hr.dat', '_tb.dat'))
+
+
 def script(runtime, directory, entrypoint, mode, cores=None, timeout=300):
     config=runtime['config'];scheduler=servers.normalize_scheduler(config['scheduler'])
     header=['#!/bin/bash']
@@ -182,12 +186,14 @@ def stage(record,directory,request):
     request=copy.deepcopy(request)
     request['output_dir']='__WORKDIR__/outputs';request['result_file']='__WORKDIR__/outputs/result.json'
     copies=[];existing={}
+    numbers={s['id']:i for i,s in enumerate(request['sources'],1)}
     for role,items in request['inputs'].items():
-        for index,item in enumerate(items):
-            name=str(index)+'-'+role+'-'+item['name']; target='inputs/'+name
+        for item in items:
+            number=numbers[item['source_id']]
+            target=protocol.input_path(number,item['name'])
             if item.get('remote_path'):
                 raw=remote_paths.validate_root(item['remote_path'])
-                identity=(raw,item['size_bytes'],item['mtime_epoch'])
+                identity=(target,raw,item['size_bytes'],item['mtime_epoch'])
                 if identity in existing:
                     target=existing[identity]
                 else:
@@ -196,19 +202,29 @@ def stage(record,directory,request):
                     expected=str(item['size_bytes'])+':'+str(item['mtime_epoch'])
                     quoted=shlex.quote(target)
                     link = linked_input(item)
-                    label = ('链接原计算文件' if link else '准备输入') + ' · ' + item['name']
+                    label = f"来源 {number} · {role} · {item['name']}"
+                    copies.append('mkdir -p -- '+shlex.quote(str(Path(target).parent)))
                     if link:
                         if not any('bwrap --ro-bind' in step for step in copies):
                             copies.append('if command -v bwrap >/dev/null && bwrap --ro-bind / / --dev-bind /dev /dev -- true 2>/dev/null; then touch .readonly-inputs; mkdir -p .scratch; fi')
                         failure = shlex.quote(item['name']+' 无法建立只读链接或写时复制引用。请检查服务器的 bwrap 权限及来源和分析目录的文件系统。')
+                        fallback = 'cp --reflink=always -- '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }'
+                        if hamiltonian_copy_fallback(item):
+                            failure = shlex.quote(item['name']+' 无法创建独立副本，请检查分析目录的可用空间、配额和读写权限。')
+                            # Never change permissions on a hard link to the calculation.
+                            fallback = (progress_marker('准备服务器独立副本 · '+item['name'])+'; '
+                                        'test ! -e '+quoted+'; test ! -L '+quoted+'; '
+                                        'cp --reflink=auto -- '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }; '
+                                        'chmod 400 '+quoted)
                         prepare = ('if test -f .readonly-inputs && ln -- '+source+' '+quoted+'; then :; '
-                                   'else cp --reflink=always -- '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }; fi')
+                                   'else '+fallback+'; fi')
                     else:
                         prepare = 'if cp --reflink=auto -- '+source+' '+quoted+'; then :; else cp -- '+source+' '+quoted+'; fi'
-                    copies += [progress_marker(label), 'test -f '+source+'; test ! -L '+source,
-                               'before=$(stat -c \'%s:%Y\' -- '+source+'); test "$before" = '+shlex.quote(expected),
+                    changed=shlex.quote(label+' · 来源大小或修改时间已变化，请刷新来源文件清单并重新预检。')
+                    copies += [progress_marker(label), 'test -f '+source+' && test ! -L '+source+' || { echo "原始文件已移走或不是普通文件" >&2; exit 1; }',
+                               'before=$(stat -c \'%s:%Y\' -- '+source+'); test "$before" = '+shlex.quote(expected)+' || { echo '+changed+' >&2; exit 1; }',
                                prepare,
-                               'test "$(stat -c \'%s:%Y\' -- '+source+')" = "$before"',
+                               'test "$(stat -c \'%s:%Y\' -- '+source+')" = "$before" || { echo '+changed+' >&2; exit 1; }',
                                'test "$(stat -c %s -- '+quoted+')" = '+str(item['size_bytes'])]
             item['path']='__WORKDIR__/'+target
     protocol.atomic_json(directory/'request.remote.json',request)
@@ -220,7 +236,20 @@ def stage(record,directory,request):
         archive.add(Path(__file__).with_name('extension_process.py'),arcname='extension-runner.py')
         if (directory/'inputs').exists(): archive.add(directory/'inputs',arcname='inputs')
     python=shlex.quote(runtime['python'])
-    rewrite="import json,os; p='request.json'; v=json.load(open(p)); t=json.dumps(v).replace('__WORKDIR__',os.getcwd()); open(p,'w').write(t)"
+    # Rewrite only host paths. Literal placeholders in user parameters are data.
+    rewrite="""import json, os
+with open('request.json') as f:
+    request=json.load(f)
+def absolute(path):
+    return os.path.join(os.getcwd(),path[len('__WORKDIR__/'):])
+for key in ('output_dir','result_file'):
+    request[key]=absolute(request[key])
+for items in request['inputs'].values():
+    for item in items:
+        item['path']=absolute(item['path'])
+with open('request.json','w') as f:
+    json.dump(request,f)
+"""
     command='set -e\ndest='+remote_paths.shell_path(remote_dir)+'\nmkdir -p -- "$(dirname -- "$dest")"\nmkdir -- "$dest"\ncd "$dest"\nprintf %s '+shlex.quote(record['id'])+' > .fpilot-analysis-owner\ntrap \'s=$?; if test "$s" -ne 0 && test -f .progress; then cat .progress >&2; fi\' EXIT\n'+progress_marker('上传扩展与运行配置')+'\ntar -xzf - -C "$dest"\nmkdir -p inputs outputs\n'+python+' -c '+shlex.quote(rewrite)+'\n'+'\n'.join(copies)+'\n'+progress_marker('输入已就绪，等待启动')+'\npwd -P\n'
     receipt=ex.ssh(runtime['alias'],command,stream.getvalue(),timeout=180)
     if receipt.get('exit_code')!=0: raise ValueError('独立分析目录准备失败：'+receipt.get('stderr','')[-1000:])

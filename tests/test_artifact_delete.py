@@ -89,27 +89,21 @@ class ArtifactDeleteTests(unittest.TestCase):
                 self.assertFalse(file.exists())
         self.assertEqual(execution.get(self.key), self.record)
 
-    def test_active_states_and_remote_activity_block(self):
-        (self.attempt / 'CHGCAR').write_text('charge')
-        for state in delete.ACTIVE | {'PREPARED'}:
-            self.save({**self.record, 'state': state})
-            with self.assertRaisesRegex(ValueError, '禁止删除'): self.preview()
-        self.save(self.record); self.scheduler_state.write_text('R')
-        with self.assertRaisesRegex(ValueError, '在途'): self.preview()
-        self.assertTrue((self.attempt / 'CHGCAR').exists())
-
-    def test_unknown_requires_positive_terminal_evidence(self):
-        (self.attempt / 'CHGCAR').write_text('charge')
-        self.save({**self.record, 'state': 'UNKNOWN', 'evidence': {}})
-        self.scheduler_state.write_text('ABSENT')
-        with self.assertRaisesRegex(ValueError, '终态证据'): self.preview()
-        self.scheduler_state.write_text('C')
-        self.assertEqual(self.remove(self.preview())['result'], 'DELETED')
-
-    def test_unavailable_scheduler_cannot_use_cached_terminal(self):
-        (self.attempt / 'CHGCAR').write_text('charge')
-        self.scheduler_state.write_text('UNAVAILABLE')
-        with self.assertRaisesRegex(ValueError, '终态证据'): self.preview()
+    def test_live_or_uncertain_job_can_be_explicitly_cleaned(self):
+        for state,remote in [('UNKNOWN','ABSENT'),('FAILED','UNAVAILABLE'),('RUNNING','R'),
+                             ('CANCELLED','ABSENT'),('INTERRUPTED','UNAVAILABLE')]:
+            with self.subTest(state=state):
+                file=self.attempt/'CHGCAR'
+                file.write_text('charge')
+                self.save({**self.record,'state':state,'evidence':{}})
+                self.scheduler_state.write_text(remote)
+                preview=self.preview()
+                self.assertEqual(preview['scheduler_state'],'UNVERIFIED')
+                self.assertTrue(file.exists())
+                with self.assertRaisesRegex(ValueError,'确认'):
+                    delete.remove('project',self.key,'CHGCAR',preview['token'],False)
+                self.assertEqual(self.remove(preview)['result'],'DELETED')
+                self.assertEqual(execution.get(self.key)['state'],state)
 
     def test_traversal_links_directories_and_linked_ancestors(self):
         outside = self.base / 'outside'; outside.mkdir(); (outside / 'file').write_text('keep')
@@ -138,11 +132,13 @@ class ArtifactDeleteTests(unittest.TestCase):
         self.assertEqual(self.remove(final)['result'], 'DELETED')
         self.assertEqual(file.read_text(), 'new same name')
 
-    def test_state_and_references_change_require_new_preview(self):
+    def test_only_changed_references_require_new_preview_not_state(self):
         (self.attempt / 'CHGCAR').write_text('charge')
         preview = self.preview(); self.save({**self.record, 'state': 'FAILED'})
-        with self.assertRaisesRegex(ValueError, '发生变化'): self.remove(preview)
+        self.assertEqual(self.remove(preview)['result'],'DELETED')
+        (self.attempt/'CHGCAR').write_text('charge')
         self.save(self.record)
+        preview=self.preview()
         self.save({'id': 'c'*32, 'state': 'PREPARED', 'source_contract': {'roles': {'charge': {'attempt_id': self.key, 'file': 'CHGCAR'}}}})
         with self.assertRaisesRegex(ValueError, '引用发生变化'): self.remove(preview)
         new = self.preview(); self.assertEqual(len(new['references']), 1)

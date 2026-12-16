@@ -2,14 +2,30 @@
 
 扩展是独立 Python CLI，只依赖自己的文件和第三方库。主体负责来源解析、参数表单、执行与报告展示，不按扩展 ID 选择科学算法。扩展不导入 `backend`、不读取工作台数据库，也不自己提交作业。v1 SDK/API 继续供历史兼容；新安装、结构分析、所选结果后处理和多个结果分析都使用 v2。
 
+## 独立分析原则（2026-12-16）
+
+后处理卡是计算路线的终点。主程序向每个独立 CLI 交付本次选定的原始计算文件、来源证据和用户参数。分析输出仅供本次展示、历史回看、导出和工作台比较。新分析不依赖其他分析或本扩展此前的运行。本文优先于旧讨论稿及交接示例。
+
+| 环节 | 主程序 | 扩展 |
+| --- | --- | --- |
+| 输入 | 按来源和文件角色列出候选，固定用户选择，在独立目录交付 | 声明角色、候选名、数量、可选性和适用阶段 |
+| 参数 | 生成表单，处理草稿、可复用参数、运行位置 | 定义类型、默认值、单位、条件，按用户选择构造原生命令 |
+| 运行 | 解释器、远端连接、文件保护、预检、确认、批量队列、回执与恢复 | 检查科学必要条件，执行本次固定流程，返回原生诊断 |
+| 结果 | 收集、展示、导出、比较和保存历史 | 提供带单位的数据、方法、警告、验证证据及可选展示 |
+
+1. 扩展可读取一至多个原始计算来源及对应的冻结输入。结构分析仍支持独立结构草稿。允许 VASP → Wannier90 等计算链，允许同一计算连接多个并列后处理。批量执行由宿主逐项创建分析，多来源拟合或做差由单个 CLI 一次完成。
+2. 允许复用有版本的通用库。禁止导入其他扩展、读取其目录、查询工作台数据库、搜索最新结果、要求用户手工搬运报告或自行 SSH。必要中间量在一次运行内生成，只写本次输出或临时目录。文件路径由宿主给出，原件不可改动。
+3. 优先调用原生程序。缺必需输入、单位或模型明确不兼容时给出具体原因。样本不足保留 BASIC。标签、手动分组和专用展示失败时保留有效原始结果。程序结束、数值验证和物理解释分别记录。
+4. 扩展安装、卸载、升级或运行失败不得干扰其他分析。验收时在只安装当前包的独立目录，用小型原始样本执行 doctor、check、run，核对输出、来源顺序和原件未变。
+
 ## 最短开发路径
 
 新增或调整参数时，参照[统一参数表单](./PARAMETER_FORMS.md)和[可复制的清单片段](./parameter-form.example.json)。
 
-1. 复制 `tests/fixtures/report-templates/structure-statistics`，修改清单中的 ID、名称、版本和说明。
-2. 修改 `scripts/cli.py` 中的 `check`、`analyze`，在 `options_schema` 声明参数；不要编辑主体。
-3. 用已有 Python 执行 `python scripts/cli.py doctor` 和 `python tests/test_standalone.py`。模板仅用标准库，测试生成请求并检查体积、CSV 和原文件不变。
-4. 在“扩展管理”填复制目录的绝对路径，点击“导入并启用”；也可导入包含唯一清单的 ZIP。
+1. 在 [extensions 分支](DEVELOPMENT_BRANCH.md)根目录执行 `python scripts/extension_dev.py new ./demo-volume`。目录名作为扩展 ID，已有目录不会被覆盖。开发工具需要已有 Python 含 jsonschema。
+2. 在新目录修改清单、`scripts/cli.py` 的 check 和 analyze，以及 `tests/case.json` 中的原始样本和预期结果。
+3. 在分支根目录执行 `python scripts/extension_dev.py check ./demo-volume`，用临时副本验证 doctor、check、run、输入保护和产物。仅运行可信包。模板自身的 `python tests/test_standalone.py` 可在新目录用标准库独立运行。
+4. 在“扩展管理”填新目录的绝对路径，点击“导入并启用”；也可导入包含唯一清单的 ZIP。
 5. 在结构页或所选结果旁选择扩展并运行。缺依赖会保留安装记录并列出模块；主体不会重建环境或升级软件。
 
 模板中的 `protocol/` 和主体 `resources/extension-protocol/` 提供 manifest、request、result 与可选 presentation 的 Draft 7 schema。当前包限普通文件、1000 项、20 MiB，至少含一个 fixture。模块依赖写 Python 导入名，如 `spglib`；版本约束和算法许可应由扩展自己的 README/依赖文件说明。
@@ -32,6 +48,8 @@
 
 ### 内容探针接口
 
+
+仅根据参数和已冻结元数据生成预览时，`preflight.json` 可设置 `"sample_role": null`。宿主传入空 `samples`、按来源排序的 `input_summaries` 与所选解释器路径 `python`。探针仍在本机运行，不额外读取服务器文件。旧宿主可能省略后两个字段。
 
 包根目录的 `preflight.json` 可通过 `sample_role` 指定一个清单已有的输入角色。宿主以 JSON 标准输入调用包内 `scripts/preflight.py`。输入包含 `options`、`source_count` 和 `samples`。每份样本带来源 `id`、`stage`、已选 `roles`、文本 `text` 和完整性标记 `complete`。宿主最多抽查前 8 个来源，每文件末尾最多 512 KiB，合计最多 2 MiB。远端文件由宿主只读抽样，本机解释样本。
 
@@ -69,7 +87,13 @@ python scripts/cli.py run --request /absolute/request.json
 
 doctor 在 stdout 返回单个 JSON：`schema=fpilot.extension-doctor.v2`、布尔 `ready`、`missing` 模块列表和可选原因。推荐同时返回 `python`（实际解释器路径）、`python_version`、`versions`（模块名称到版本的映射）；科学程序版本也可用 `version` 返回。检查实际模块导入，不能把残留安装元数据当作可用。旧 helper 将 Python 版本放在 python 字段的回执仍兼容。check 返回 `schema=fpilot.extension-check.v2`、`status=APPLICABLE/NOT_APPLICABLE`、`reason`。stdout 不混入其他文字，诊断写 stderr。 仅已知输入不适用返回 NOT_APPLICABLE。check 侧重来源、参数和文件元信息，完整解析在 run 执行。环境、读取和内部失败以非零退出及阶段诊断报告。run 将结果写到请求的 `result_file`，正常结束返回 0；非零退出不能视为完成。
 
-请求 `fpilot.extension-request.v2` 包含 `analysis_id`、`inputs`、`sources`、`options`、`output_dir`、`result_file`。`inputs.<role>` 按来源顺序排列，每项给出 `path/name/source_id/size_bytes`，可能附小文件 sha256。可选角色可能只有部分来源，或整个键缺省；扩展须按 source_id 关联，不能按数组下标配对。path 均为本次独立副本，扩展只向 output_dir 写文件。
+请求 `fpilot.extension-request.v2` 包含 `analysis_id`、`inputs`、`sources`、`options`、`output_dir`、`result_file`。`inputs.<role>` 按来源顺序排列，每项给出 `path/name/source_id/size_bytes`，可能附小文件 sha256。可选角色可能只有部分来源，或整个键缺省；扩展须按 source_id 关联，不能按数组下标配对。扩展只读宿主交付的路径，只向 output_dir 写文件。
+
+### 文件交付与预览
+
+新任务按完整的 `sources` 顺序从 1 编号，保留原始文件名。例如 `inputs/source_01/wannier90.1_hr.dat` 与同一来源的 `.win` 共用目录。不同来源的同名文件隔离，同一来源的多个角色可共享同一文件。可选角色跳过第 2 个来源时，第 3 个来源的文件仍在 `source_03`。CLI 按 `source_id` 和角色读取请求中的 `path`，不得拼接路径、枚举邻近目录或依赖历史文件名。旧结果与已保存请求不迁移。
+
+单卡和批量预检共用同一份来源、文件选择、参数、环境和目标目录。预检清单明确列出来源序号、角色、相对路径、大小与拟用交付方式，可选缺项单独标明。此时尚未实际复制或建立链接。用户确认后重新核对预览，准备时核对文件是否改变。本机通过临时目录接收文件，完整校验后才放入正式路径。服务器大文件规则见下方运行环境章节。
 
 sources 是宿主冻结的来源摘要，包含具体 attempt、节点、主机、阶段、程序/收敛证据和实际冻结输入摘要。Wannier 摘要补充 seed、DFT 父 attempt、可读父运行名称、自旋模式、num_wann、冻结结构的 elements（已记录时）及本次冻结 energy_reference；不抓取其他计算或最新草稿的能量参考。结构草稿包含当前几何内容身份及原始文件身份提示。来源、选项、包 revision 和运行时创建时冻结，报告与下载 JSON 沿用冻结来源。
 
@@ -77,7 +101,13 @@ sources 是宿主冻结的来源摘要，包含具体 attempt、节点、主机�
 
 顶层文件选项可声明为字符串 `format: "data-url"`，表单把附件编码后保存于 `options`。附件遵循字段的 `maxLength`，全部附件的编码内容合计最多 16 MiB。其他选项合计最多 64 KiB，并须为有限 JSON。
 
-扩展可在 `ui_schema["ui:projectArtifact"]` 声明一个可复用文件选项，字段为 `field`、`producer`、`path`、`title`、`match`。宿主通过 `GET /project-artifacts` 列出同项目已完成且本机可用的产物。 `match: "project"` 由用户选择，`match: "same_sources"` 按完整 attempt 集合匹配，仅唯一候选自动选入。可用 `source_count` 限制来源个数，`auto_when` 指定开启自动选入的布尔选项。手动导入优先，实际字节冻结进同一个选项；CLI 仍负责核对数据语义和输入绑定。
+文件控件只用于本次分析的用户输入，例如手工指定的参数表。计算软件原始文件统一走 `inputs`。禁止把其他分析产物伪装成普通文件选项。
+
+### 旧报告兼容
+
+- 新导入的目录和 ZIP 不接受 `ui:projectArtifact` 或 `ui:projectArtifacts`。新建分析拒绝 `upstream_artifact` 和 `upstream_artifacts`，包括旧客户端发来的请求。历史报告、原始参数和已创建分析的冻结包保持原样。
+- 已安装的旧包如果只含可选报告，新的独立分析隐藏该字段并关闭自动导入。需要必选报告的包须更新为独立版本。旧版报告卡保留结果和运行记录，不自动改接计算，不再参与新批量运行或整条路线复制。
+- 需要复用旧卡时，在画布右键选择「复制并连接到多个节点…」，指定原始计算节点，在副本中核对文件、参数及来源顺序。历史卡片和记录保留。相同输入的并排查看与数值比较使用工作台比较界面。
 
 ## 结果与通用展示
 
@@ -86,7 +116,11 @@ sources 是宿主冻结的来源摘要，包含具体 attempt、节点、主机�
 - `status`：COMPLETED、FAILED 或 NOT_APPLICABLE；`summary`、`warnings`、`scientific_validation`、`sources`。
 - `tables`：title、columns（key/label/unit）、rows；无量纲可写 `1` 或空单位。
 - `curves`：title、x_label/x_unit、y_label/y_unit、series（label 和 `[x,y]` points）。
-- `artifacts`：输出目录内相对 path、label、media_type；图片直接展示，其他文件提供下载。
+- `artifacts` 为用户可下载文件的清单。每项填写输出目录内的相对 path、label、media_type。图片使用准确的 `image/*` 类型，已回传的图片直接展示。嵌套目录保留相对路径。请逐项声明希望交付的文件，宿主不会扫描临时目录或输入目录。
+
+项目中的分析运行与计算任务共用文件表、下载目录和传输队列。主程序另列出本机已有的 result.json、analysis.json 和非空 stdout.log、stderr.log。工作台优先取本机副本，仅在需要时从原服务器下载已登记的远端产物。独立归档继续读取自己的副本。
+
+在运行记录或结果页选择「删除远端目录」会预览本次分析的服务器、目录和缺少本机副本的文件。确认后仅清理该目录，保留本机运行记录、已回传文件和上游计算。下载目录中的导出副本不计入工作台本机副本。未确认终态时仍可手动确认删除，删除不会取消远端进程。分析文件正在传输或远端展示正在生成时，需等该操作结束。清理后无法重新从原目录收集结果或在该目录重建展示。
 
 结果 JSON 最多 10 MiB；路径必须指向独立输出目录中的普通文件。表格界面显示约 8 位有效数字，JSON/CSV 保留算法原始精度。程序完成、数值证据和物理结论分别表达；宿主不因扩展返回成功就升级原计算的科学审核状态。
 
@@ -100,7 +134,7 @@ sources 是宿主冻结的来源摘要，包含具体 attempt、节点、主机�
 
 远端运行时登记已有 SSH 别名、Python 绝对路径和工作区，不创建环境。SSH 直接执行扩展，新入口不提供调度、节点、核数、时限资源表单。大型计算由计算节点与脚本管理。TB2J 默认 SSH + 来源服务器已有 Python，无调度节点检测或调度核数预算。预览绑定来源、选项、包版本和运行时，10 分钟内点击“按此来源与脚本运行”。新调度预览与派发请求拒绝，未启动的旧调度预览失效；历史已启动分析保留只读核查。
 
-远端独立目录位于 `<remote_workspace_root>/analyses/<analysis_id>`。超过 10 MiB 的来源文件以及 .amn、.mmn 在来源服务器复用。同文件系统且 bwrap 可用时建立硬链接，扩展的 doctor、check、run 只可写独立 outputs 和临时目录。其他情况要求文件系统支持 cp --reflink=always，共享原数据块，写入时分离。两种方式均不可用时停止并报告文件名。小输入沿用独立副本。准备时核对来源大小、修改时间和目标大小。
+远端独立目录位于 `<remote_workspace_root>/analyses/<analysis_id>`。超过 10 MiB 的来源文件以及 .amn、.mmn 在来源服务器复用。同文件系统且 bwrap 可用时建立硬链接，扩展的 doctor、check、run 只可写独立 outputs 和临时目录。无法建立受保护的硬链接时，Wannier90 的 `_hr.dat`、`_tb.dat` 使用 `cp --reflink=auto`，优先写时复制，文件系统不支持时在服务器分析目录完整复制。预检提示预计空间，仅对独立副本设置权限 0400。其他大文件及 .amn、.mmn 仍要求写时复制或受保护的硬链接。小输入沿用独立副本。准备时核对来源大小、修改时间和目标大小。
 
 “检查所选环境”使用指定解释器只执行扩展 doctor，远端小包保存在 `<remote_workspace_root>/extension-checks/<check_id>`，不读取计算来源、不运行分析、不探测容量或提交作业。检查结果与启用状态分开。一个环境缺依赖只阻止该环境执行，参数仍可编辑。
 
@@ -154,42 +188,21 @@ v2 清单可追加 `analysis_modes`：非空列表，每项包含 `id`、`title`
 
 兼容性：旧包不需要更新；声明 analysis_modes 的新包需要此版宿主。协议源码/校验/测试在 main，扩展分支只维护兼容文档与 schema 快照，不整体合并分支。
 
-### 分析卡的多份报告输入
-
-消费扩展可在 `ui_schema["ui:projectArtifacts"]` 声明 1–16 个必需的报告角色。每个角色对应 `options_schema.properties` 中一个 `type: "string", format: "data-url"` 文件选项。单报告的可选开关继续使用上文的单数声明。下面是用于说明接口的示例角色，两种写法互斥。
-
-```json
-[
-  {"field":"occupation","title":"占据报告","producer":"occupation-example","path":"occupation.json","match":"same_sources","identity_fields":{"model":"basis.model","channel":"basis.channel"}},
-  {"field":"centroid","title":"能级重心报告","producer":"centroid-example","path":"centroid.json","match":"same_sources","identity_fields":{"model":"wannier.model","channel":"wannier.channel"}}
-]
-```
-
-从卡片运行时，先将生产卡连到消费卡，在参数页逐项指定来源运行。计算节点结果页的快捷分析则从同项目候选报告中逐项指定。两种入口向预检和创建接口提交相同的 `upstream_artifacts` 对象，以角色为键，值为 `{analysis_id, path}`。该字段由宿主解析，同一角色不能再随普通 options 手动上传。
-
-宿主核对项目、生产者、完成状态和本机可读产物。`same_sources` 核对整组计算 attempt，可再声明 `source_count`。`project` 允许同项目的不同计算运行。跨报告的科学身份通过 `identity_fields` 显式声明，键相同表示必须一致，值是指向各自 JSON 中标量的点分字段路径。扩展仍需在 check 中解释单位、投影基底和轨道编号。未声明科学身份字段的角色只获得来源与文件核对。
-
-创建运行时重新核对预检版本，将产物引用、来源时间、报告内容摘要和选定字节保存到运行记录。CLI 从原有的 `request.options[field]` 读取冻结的 data URL。编码后文件选项合计上限为 16 MiB。AMN、MMN 等原始计算文件走 `inputs` 和已有的同服务器大文件复用流程。冻结报告、连接卡片和创建运行均不登记数据集。
-
 ## 面向计算节点与分析卡的开发路径
 
 计算结果页的后处理入口和画布分析卡共享一套 v2 清单与 CLI。结构草稿还可使用声明了 structure 上下文的包。作者按下面三页准备一个可独立运行的包。
 
 | 页面 | 宿主提供 | 包需要交付 |
 | --- | --- | --- |
-| 参数 | 选择具体计算运行、固定报告版本、表单与来源清单 | 声明 contexts、stages、inputs、参数默认值与单位。用可选角色或阶段模式表达不同数据需求 |
+| 参数 | 选择具体计算运行、核对文件、表单与来源清单 | 声明 contexts、stages、inputs、参数默认值与单位。用可选角色或阶段模式表达不同数据需求 |
 | 提交与监控 | 解析选定来源、同服务器大文件复用、选定解释器、运行记录与日志 | doctor 检查环境，check 核对来源和科学适用性，run 仅向本次输出目录写入 |
-| 结果 | 展示表格与产物、回看历史配置、继续下游分析、手动登记数据集 | 输出摘要、单位、警告、来源及可下载产物。交互展示从本次结果读取，表格或曲线已足够时可省略展示程序 |
+| 结果 | 展示表格与产物、回看历史配置、比较独立结果、手动登记数据集 | 输出摘要、单位、警告、来源及可下载产物。交互展示从本次结果读取，表格或曲线已足够时可省略展示程序 |
 
-### 从报告生产到报告消费
+### 最小验收用例
 
-1. 定义生产报告的用途、固定相对路径和格式版本。记录决定下游能否解释数据的量，例如能量零点、单位、原子或 WF 编号起点、自旋通道与基底。报告随本次 result.artifacts 发出。
-2. 在消费扩展声明报告角色。可选单报告沿用 ui:projectArtifact，需要同时固定多份必需报告时使用 ui:projectArtifacts。每个角色指定生产者、文件与匹配范围；数据从 request.options 中该角色的冻结 data URL 读取。原始计算大文件由 request.inputs 提供。
-3. 多来源计算按 inputs 项的 source_id 与 sources[].id 配对。端点差等有方向的操作使用 sources 的显式顺序。某一来源的可选文件缺省时，其他来源的文件仍归原主。
-4. check 在完整输入或协议支持的有界样本上核对适用性。对声称支持的 VASP 输出分别提供实际格式的正例和反例；检查 k 点、能带、通道数、单位等可解释量。截断样本不足以判断时留到完整 check 验证。
-5. 验收应实际调用 doctor、check、run。跨扩展示例应覆盖两种入口相同的运行请求、历史版本重开、预检后文件变化、启动后原报告移走、错误的模型或单位。按改动选择相关用例；纯几何包只需验证其真实输入与产物。
-6. 检查程序结束状态、数值验证和物理证据的表述。分组标签的变化只影响分组解释，原始交换参数、冻结报告与以前的展示仍可追溯。
+- 文件配对按 `source_id` 和角色确定。三个来源 A、B、C 中只有 A 和 C 有可选文件时，B 的该项仍为空。极化差等操作沿用用户指定的顺序。显式文件失效必须提示重选。
+- 只安装待测包，输入同一份原始样本和参数，独立 CLI、单卡和批量中的该卡应得到相同的有效输入和核心数据。删除其他扩展或其输出不影响运行。改动输入或扩展版本后复核预览。
+- TB2J 示例用 Wannier90 的选定模型文件与用户参数运行，轨道分解使用原生选项。保留原始编号，缺乏可靠映射时不推断标签。局域轴 PDOS 在本次流程中从结构和投影数据计算坐标轴。两者都不需要先运行另一张卡。
+- 缺必要证据和缺附加标签分开测试。展示失败仍可读取已完成的表格及原始数据。覆盖断线后核查原回执、历史结果重开。
 
-在 extensions 分支内，从 tests/fixtures/report-templates/structure-statistics 开始可运行最小包，再用 tests/fixtures/report-templates/compare-volumes 学习把两次计算的统计报告作为独立输入角色。运行 python -m unittest discover -s tests -p test_report_templates.py 可在临时目录完成交接示例。实际扩展选用哪些输入、结果和反例见该分支 docs/extensions-b/ANALYSIS_CARD_PACKAGES.md。
-
-工作台扩展的统一交付检查在 extensions 分支运行 `python scripts/package-extensions.py --check` 和 `python -m unittest discover -s tests -p test_workbench_contract.py`。面向开发的交接样例集中在 tests/fixtures，不进入工作台分发目录。
+工作台扩展的统一交付检查在 extensions 分支运行 `python scripts/package-extensions.py --check` 和 `python -m unittest discover -s tests -p test_workbench_contract.py`。旧报告交接样例仅作历史参考。

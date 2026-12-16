@@ -140,7 +140,13 @@ def run(payload):
             current = identity(info)
             if action == 'status':
                 return {'result': 'NOT_DELETED' if current == payload['file_identity'] else 'CONFLICT', 'file_identity': current}
-            scheduler_state = stopped(payload)
+            try:
+                scheduler_state = stopped(payload)
+            except ValueError:
+                # A new warning needs its own preview. Never loosen an existing token.
+                if action == 'delete' and not payload.get('reviewed_unverified'):
+                    raise ValueError('调度状态已变化，请重新预览并确认')
+                scheduler_state = 'UNVERIFIED'
             if action == 'delete':
                 # Scheduler checks may take time: compare again immediately before unlink.
                 fresh = os.stat(name, dir_fd=fd, follow_symlinks=False)

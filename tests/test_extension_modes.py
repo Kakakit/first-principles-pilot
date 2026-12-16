@@ -32,6 +32,21 @@ class ModeContractTests(unittest.TestCase):
         for mutate in [lambda m:m['analysis_modes'][1].update(stages=['stage-a']),lambda m:m['analysis_modes'][0].update(input_roles=['missing']),lambda m:m.update(analysis_modes=[]),lambda m:m['analysis_modes'].pop()]:
             m=copy.deepcopy(self.manifest);mutate(m);self.path.write_text(json.dumps(m));p._cache.clear()
             with self.assertRaises(ValueError):p.inspect_package(self.root/'package')
+    def test_declarative_controls_and_reversed_interval(self):
+        example=json.loads((BASE/'docs/extensions-b/parameter-form.example.json').read_text())
+        manifest={**self.manifest,**example}
+        p.require_independent_package(manifest)
+        options={k:v['default'] for k,v in manifest['options_schema']['properties'].items() if 'default' in v}
+        self.assertEqual(p.options_for(manifest,options),options)
+        with self.assertRaisesRegex(ValueError,'下限') as issue:
+            p.options_for(manifest,{**options,'energy_window':[2,1]})
+        self.assertEqual(issue.exception.issues[0]['target']['field'],'extension.options.energy_window.1')
+        for field,invalid in [('mesh',{'labels':['x']}),('axis',{'reuse':'maybe'}),('axis',{'control':'mesh'})]:
+            broken=copy.deepcopy(manifest)
+            broken['ui_schema'][field]['ui:options'].update(invalid)
+            with self.assertRaisesRegex(ValueError,field):
+                p.require_independent_package(broken)
+
     def test_schema_accepts_optional_modes(self):
         from jsonschema import Draft7Validator
         schema=json.loads((BASE/'resources/extension-protocol/manifest.schema.json').read_text());Draft7Validator(schema).validate(self.manifest)

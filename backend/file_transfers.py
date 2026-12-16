@@ -153,7 +153,7 @@ def request_batch(project_id, references):
 
 def dependents(kind, key):
     return ['文件收集 '+r['name'] for r in listing() if r['producer_kind']==kind and r['producer_id']==key
-            and r['state'] in ACTIVE|{'FAILED'}]
+            and r['state'] in ACTIVE]
 
 
 def action(key, operation):

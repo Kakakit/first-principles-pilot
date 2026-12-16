@@ -43,3 +43,31 @@
 .run-record-heading>div>small {font-size:var(--ui-caption);color:var(--color-muted-text)}
 .run-record-heading>div>h2 {margin:4px 0 0;overflow-wrap:anywhere}
 .run-record-meta {font-variant-numeric:tabular-nums}
+
+/* Keep the next action adjacent to the information it uses. */
+.green-workbench .canvas-toolbar .flow-connect{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.green-workbench .workflow-context.workflow-context-compact{gap:8px 14px;padding-block:6px;flex-wrap:wrap}
+.green-workbench .workflow-context.workflow-context-compact>label{display:flex;align-items:center;flex-direction:row;min-width:0;white-space:nowrap}
+.green-workbench .workflow-context.workflow-context-compact select{min-width:0;width:auto;max-width:220px;text-overflow:ellipsis}
+.green-workbench .workflow-context.workflow-context-compact>label:first-child select{font-weight:600}
+.green-workbench .workflow-context.workflow-context-compact>.text-button{margin-left:auto}
+.green-workbench .simple-submit .resource-heading,.green-workbench .simple-submit .prepare-action{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.green-workbench .simple-submit .resource-heading h3{margin:0}
+.green-workbench .simple-submit .resource-heading{margin-bottom:12px}
+.green-workbench .simple-submit .input-submit-card.prepare-action{background:var(--color-accent-soft);padding:12px 16px;border:1px solid var(--ui-divider);border-radius:var(--radius)}
+.green-workbench .prepare-action small{display:block;color:var(--color-muted-text);margin-top:4px;font-size:var(--ui-caption)}
+.green-workbench :is(.resource-note,.monitor-timeline)>summary{cursor:pointer;color:var(--color-muted-text);padding-block:6px}
+.green-workbench .monitor-facts>div:first-child dd{font-weight:650;color:var(--color-accent);font-variant-numeric:tabular-nums}
+.green-workbench .run-record-overview .monitor-facts{grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px}
+.green-workbench .run-record-overview .monitor-facts .monitor-input{grid-column:auto}
+@media(max-width:950px){
+ .green-workbench .workflow-context.workflow-context-compact>label{max-width:100%}
+ .green-workbench .workflow-context.workflow-context-compact .workflow-source{max-width:165px}
+}
+.green-workbench .workflow-context.workflow-context-compact{align-items:center}
+.green-workbench .workflow-context.workflow-context-compact>.workflow-source{display:flex;align-items:center;gap:8px}
+.green-workbench .workflow-context.workflow-context-compact>.workflow-source span{white-space:nowrap}
+.green-workbench .workflow-context.workflow-context-compact>.workflow-source strong{max-height:38px;line-height:19px}
+.green-workbench .simple-submit .task-preparation .input-submit-card{margin:0;border-radius:0;border:0;border-bottom:1px solid var(--ui-divider);padding:16px}
+.green-workbench .simple-submit .task-preparation .prepare-action{border:0;padding:12px 16px}
+.green-workbench .simple-submit .task-preparation .resource-note>summary{background:none;padding-left:0}

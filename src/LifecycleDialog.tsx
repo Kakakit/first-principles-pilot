@@ -3,7 +3,7 @@ import {errorMessage,requestJson} from './apiClient';
 import type {Project} from './model';
 
 export type CleanupTarget={kind:string;key:string;project_id?:string;project?:Project};
-export type RemoteAsset={id:string;kind:string;key:string;label:string;project_id?:string;alias:string;path:string;state:string;owner_state?:string;blocked?:string;error?:string;requested_at?:string;retained_at?:string;recovery_required?:boolean;operation?:string};
+export type RemoteAsset={references?:string[];id:string;kind:string;key:string;label:string;project_id?:string;alias:string;path:string;state:string;owner_state?:string;blocked?:string;error?:string;requested_at?:string;retained_at?:string;recovery_required?:boolean;operation?:string};
 export type CleanupPlan={analysis_card?:boolean;shared_runs?:number;handoffs?:{consumer:string;date?:string;detail:string}[];records:{kind:string;key:string}[];assets:RemoteAsset[];remote_note?:string};
 function cleanupError(cause:unknown){
  const message=errorMessage(cause);
@@ -15,6 +15,7 @@ export async function previewCleanup(target:CleanupTarget):Promise<CleanupPlan>{
  try{return await requestJson('/api/cleanup/preview',target);}
  catch(cause){throw new Error(cleanupError(cause));}
 }
+export const cleanupRisk='删除不会取消服务器作业。正在运行的作业、文件下载和后续依赖任务可能失败，服务器也可能重新生成文件。';
 export const lifecycleKinds=new Set(['attempts','analyses','local-analyses','plots']);
 const labels:Record<string,string>={attempts:'计算任务',analyses:'扩展分析',scans:'迭代批次',chains:'计算链','local-analyses':'本地分析',plots:'绘图'};
 export const assetState:Record<string,string>={retained:'保留',pending:'待清理',running:'核对或清理中',waiting:'等待连接',deleted:'已删除',already_missing:'原目录已不存在',blocked:'暂不可清理',unknown:'等待核对',failed:'清理失败'};
@@ -47,12 +48,13 @@ export default function LifecycleDialog({target,label,plan:initial,onClose,onDon
     <label><input type="radio" checked={mode==='keep'} onChange={()=>setMode('keep')}/> 移入回收站，保留远端文件</label>
     <label><input type="radio" checked={mode==='clean'} disabled={!offered.length} onChange={()=>setMode('clean')}/> 移入回收站，并清理选中的远端目录</label>
     {!plan.assets.length&&<p>{plan.remote_note||'这条记录没有登记可清理的远端目录。'}</p>}
-    {mode==='clean'&&<p>远端删除无法恢复。本地记录仍可恢复。离线或未核实的目录会在回收站显示清理状态。</p>}
+    {mode==='clean'&&<p>远端删除无法恢复。{cleanupRisk} 本地记录仍可恢复，清理状态可在回收站查看。</p>}
    </fieldset>
    {plan.assets.length>0&&<details open={mode==='clean'||!offered.length||undefined} className="lifecycle-assets"><summary>{plan.assets.length} 个已登记目录</summary>
     {plan.assets.map(asset=><article key={asset.id}>
-     {mode==='clean'&&offered.includes(asset)?<label><input type="checkbox" checked={!excluded.has(asset.id)} onChange={e=>setExcluded(old=>{const next=new Set(old);if(e.target.checked)next.delete(asset.id);else next.add(asset.id);return next;})}/> {asset.alias} · {asset.label}</label>:<strong>{asset.alias} · {asset.label}</strong>}
+     {mode==='clean'&&offered.includes(asset)?<label><input type="checkbox" checked={!excluded.has(asset.id)} onChange={e=>setExcluded(old=>{const next=new Set(old);if(e.target.checked)next.delete(asset.id);else next.add(asset.id);return next;})}/> {asset.alias} · {asset.label} {asset.owner_state&&' · '+asset.owner_state}</label>:<strong>{asset.alias} · {asset.label}</strong>}
      <code>{asset.path}</code>
+     {!!asset.references?.length&&<small className="handoff-warning">仍有引用 · {asset.references.join('、')}。确认清理可能导致这些任务无法继续。</small>}
      {asset.blocked?<small>{asset.blocked}</small>:asset.recovery_required&&<small>请到回收站的「远端文件」重新预览当前目录。</small>}
     </article>)}
    </details>}

@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {analysisConsumers,matchingSourceIds,comparisonRuns} from '../src/analysisCards';
-import type {Analysis,ExtensionManifest} from '../src/extensionModel';
+import {comparisonRuns,removeAnalysisRun,cardRunIds} from '../src/analysisCards';
 import {makeStep,newProject,parseWorkspace,canConnect} from '../src/model';
 import {copyDraftNode} from '../src/nodeTypes';
 test('card comparison respects the chosen version, falls back to the newest completed run and excludes inputs',()=>{
@@ -21,22 +20,15 @@ test('analysis cards keep version references on reopen and drop them when copied
  a.data.analysisBinding={resultId:'record'};
  b.data.analysisBinding={report:{nodeId:a.id,analysisId:'record',path:'wf.json'}};
  assert.ok(canConnect(p.nodes,[],scf.id,a.id));
- assert.ok(canConnect(p.nodes,[],a.id,b.id));
+ assert.equal(canConnect(p.nodes,[],a.id,b.id),false);
+ p.edges.push({id:'legacy',source:a.id,target:b.id});
+ const reopened=parseWorkspace(JSON.stringify({activeId:p.id,projects:[p]})).projects[0];
+ assert.deepEqual(reopened.edges,p.edges);
  assert.equal(canConnect(p.nodes,[{source:a.id,target:b.id,id:'edge'}],b.id,a.id),false);
  assert.equal(canConnect(p.nodes,[],a.id,scf.id),false);
  assert.deepEqual(parseWorkspace(JSON.stringify({activeId:p.id,projects:[p]})).projects[0].nodes[2].data.analysisBinding,b.data.analysisBinding);
  assert.equal(copyDraftNode(p,b).data.analysisBinding,undefined);
 });
-test('downstream choices require a declared available output and matching source count',()=>{
- const rule={field:'wf',producer:'orbitals',path:'wf.json',match:'same_sources',source_count:2};
- const extension={id:'consumer',enabled:true,ui_schema:{'ui:projectArtifact':rule}} as unknown as ExtensionManifest;
- const record={state:'COMPLETED',extension_id:'orbitals',outputs:[{path:'wf.json',available:true}],sources:[{attempt_id:'a'},{attempt_id:'b'}]} as Analysis;
- assert.equal(analysisConsumers(record,[extension]).length,1);
- assert.deepEqual(analysisConsumers({...record,sources:[]},[extension]),[]);
- assert.deepEqual(analysisConsumers({...record,outputs:[]},[extension]),[]);
- assert.ok(matchingSourceIds(record.sources,[{kind:'attempt',attempt_id:'b'},{kind:'attempt',attempt_id:'a'}]));
-});
-
 test('opening a later run retains the original card history without duplicate references',async()=>{
  const {cardRunIds}=await import('../src/analysisCards');
  const legacy={resultId:'old'};
@@ -44,15 +36,30 @@ test('opening a later run retains the original card history without duplicate re
  assert.deepEqual(cardRunIds({runIds:['old','new'],resultId:'new'},'old'),['old','new']);
 });
 
-test('compact placement avoids siblings and multi-report consumers expose the matching role',async()=>{
+test('compact placement avoids siblings',async()=>{
  const {analysisPosition}=await import('../src/analysisCards');
  const parent=makeStep('scf',{x:30,y:20});
  const first=makeStep('analysis',analysisPosition([parent],parent));
  const second=analysisPosition([first,parent],parent);
  assert.equal(second.x,parent.position.x);
  assert.ok(second.y>=first.position.y+56);
- const rules=['occupation','centroid'].map(field=>({field,path:field+'.json',producer:field,match:'project'}));
- const extension={enabled:true,ui_schema:{'ui:projectArtifacts':rules}} as unknown as ExtensionManifest;
- const record={state:'COMPLETED',extension_id:'occupation',outputs:[{path:'occupation.json',available:true}],sources:[]} as unknown as Analysis;
- assert.deepEqual(analysisConsumers(record,[extension]).map(c=>c.rule.field),['occupation']);
+
+});
+
+test('removing a run drops all references, falls back to the previous run and preserves the source',()=>{
+ const project=newProject('test'),a=makeStep('analysis'),b=makeStep('analysis');
+ a.data.analysisBinding={attemptId:'source',resultId:'failed',runIds:['first','failed']};
+ b.data.analysisBinding={resultId:'first',runIds:['failed','first']};
+ project.nodes=[a,b];
+ const initial={projects:[project],activeId:project.id};
+ const next=removeAnalysisRun(initial,'failed');
+ for(const node of next.projects[0].nodes){
+  assert.deepEqual(cardRunIds(node.data.analysisBinding),['first']);
+  assert.equal(node.data.analysisBinding?.resultId,'first');
+ }
+ assert.equal(removeAnalysisRun(next,'failed'),next);
+ const cleared=removeAnalysisRun(next,'first').projects[0].nodes[0].data.analysisBinding;
+ assert.deepEqual(cardRunIds(cleared),[]);
+ assert.equal(cleared?.attemptId,'source');
+ assert.equal(a.data.analysisBinding.resultId,'failed');
 });

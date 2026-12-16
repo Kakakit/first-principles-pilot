@@ -1,0 +1,22 @@
+.green-workbench .setup-list{width:min(100%,760px);margin:0 auto;padding:8px 0;line-height:1.55}
+.green-workbench .setup-list p{margin:4px 0;color:var(--color-muted-text);overflow-wrap:anywhere}
+.green-workbench .setup-intro>span{font-size:12px;letter-spacing:.08em;color:var(--color-accent);font-weight:600}
+.green-workbench .settings-content .setup-list .setup-intro h2{margin:4px 0;font-size:22px}
+.green-workbench .setup-intro{margin-bottom:16px}
+.green-workbench :is(.setup-progress,.setup-next,.setup-footer,.setup-list>label,.setup-default){display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.green-workbench .setup-next{flex:none;border-bottom:1px solid var(--ui-divider);padding:8px 0 12px}
+.green-workbench .setup-next>span{flex:1;font-weight:600}
+.green-workbench .setup-progress{margin:14px 0;font-variant-numeric:tabular-nums}
+.green-workbench .setup-progress progress{flex:1;min-width:60px;height:8px;accent-color:var(--color-accent)}
+.green-workbench .setup-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:14px;padding:14px 16px;margin:8px 0;border-radius:10px;border:1px solid var(--ui-divider)}
+.green-workbench .setup-row[data-state=next]{border-color:var(--color-accent);background:color-mix(in srgb,var(--color-accent) 5%,transparent)}
+.green-workbench .setup-row[data-state=done] strong{text-decoration:line-through;color:var(--color-muted-text)}
+.green-workbench .setup-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:color-mix(in srgb,var(--color-accent) 9%,transparent);color:var(--color-accent)}
+.green-workbench .setup-row[data-state=later] .setup-icon{color:var(--color-muted-text);background:var(--color-surface-raised)}
+.green-workbench .setup-footer{justify-content:space-between;margin:16px 0}
+.green-workbench .server-script-dialog label.setup-default{display:flex;align-items:center;gap:8px;margin:12px 0}
+.green-workbench .server-script-dialog label.setup-default input{width:auto}
+@media(max-width:850px){
+ .green-workbench .setup-row{grid-template-columns:32px minmax(0,1fr);padding:12px;gap:8px}
+ .green-workbench .setup-row>button{grid-column:2;justify-self:start}
+}

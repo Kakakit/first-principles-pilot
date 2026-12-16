@@ -17,7 +17,7 @@ class TaskActivityTests(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
 
-    @patch.dict("os.environ", {"FPILOT_NOTIFICATIONS": "1"})
+    @patch.dict('os.environ', FPILOT_NOTIFICATIONS='1')
     def test_refresh_and_reconnect_commit_one_event_and_two_workers_deliver_once(self):
         record = dict(id='attempt', project_id='project', node_id='node', state='RUNNING', config={})
         with closing(execution.db()) as db:

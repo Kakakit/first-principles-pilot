@@ -118,7 +118,7 @@ def inspect_package(root):
         if not isinstance(role,dict) or not {'role','title','names','max_bytes'} <= set(role) or set(role) - {'role','title','names','max_bytes','required'} or not ID.fullmatch(role.get('role','')):
             raise ValueError('输入角色定义无效')
         if type(role.get('required',True)) is not bool: raise ValueError('输入 required 须为 boolean')
-        if not isinstance(role['names'],list) or not role['names'] or any(not isinstance(n,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',n) for n in role['names']): raise ValueError('输入产物名称无效')
+        if not isinstance(role['names'],list) or not role['names'] or any(not isinstance(n,str) or n in ('.','..') or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}',n) for n in role['names']): raise ValueError('输入产物名称无效')
         if type(role['max_bytes']) is not int or not 0 < role['max_bytes'] <= 1024**4: raise ValueError('输入大小上限无效')
     if len({r['role'] for r in roles}) != len(roles): raise ValueError('输入角色重复')
     if not isinstance(manifest['evidence'],list) or any(not isinstance(s,str) for s in manifest['evidence']): raise ValueError('证据声明无效')
@@ -178,6 +178,13 @@ def report_rules(manifest):
     return rules
 
 
+def input_path(number, name):
+    """One directory per ordered source, independent of sparse optional roles."""
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', name) or name in ('.', '..'):
+        raise ValueError('输入产物名称无效')
+    return f'inputs/source_{number:02d}/{name}'
+
+
 def mode_manifest(manifest,sources):
     """Stage-selected input/evidence contract; no package-specific branches."""
     modes=manifest.get('analysis_modes')
@@ -235,6 +242,14 @@ def options_for(manifest, options):
                 issues.append({'code':'extension.option','message':error.message,'level':'error','action':'edit',
                                'target':{'page':'results','subpage':'post','field':field}})
         raise ActionBlocked('参数不符合清单：' + '; '.join('.'.join(map(str,e.path)) + ': ' + e.message for e in errors[:8]),issues)
+    for name,value in options.items():
+        ui=(manifest.get('ui_schema') or {}).get(name)
+        settings=ui.get('ui:options') if isinstance(ui,dict) else None
+        if isinstance(settings,dict) and settings.get('control')=='interval' and value[0]>value[1]:
+            from .action_issues import ActionBlocked
+            message=fields[name].get('title',name)+'的下限不能大于上限'
+            raise ActionBlocked(message,[dict(code='extension.interval',message=message,
+                target=dict(page='results',subpage='post',field='extension.options.'+name+'.1'))])
     return options
 
 
@@ -331,13 +346,53 @@ def _recycle(item):
         dest = ROOT/'extensions-v2/recycle'/uuid.uuid4().hex; dest.parent.mkdir(parents=True,exist_ok=True); shutil.move(str(old),str(dest))
 
 
+def validate_controls(manifest):
+    fields = manifest['options_schema'].get('properties', {})
+    for key, ui in manifest['ui_schema'].items():
+        settings = ui.get('ui:options') if isinstance(ui, dict) else None
+        if not isinstance(settings, dict):
+            continue
+        if 'reuse' in settings and settings['reuse'] not in ('reset', 'copy'):
+            raise ValueError(f'{key} 的 reuse 只能为 reset 或 copy')
+        if 'unit' in settings and not isinstance(settings['unit'], str):
+            raise ValueError(f'{key} 的单位须为字符串')
+        if 'control' not in settings:
+            continue
+        kind = settings['control']
+        if kind not in ('interval', 'vector', 'mesh'):
+            raise ValueError(f'{key} 的 control 须为 interval、vector 或 mesh')
+        field = fields.get(key, {})
+        count = 2 if kind == 'interval' else 3
+        item = field.get('items')
+        labels = settings.get('labels', [])
+        if ('labels' in settings and (not isinstance(labels, list) or len(labels) != count
+                or not all(isinstance(v, str) and v.strip() for v in labels))):
+            raise ValueError(f'{key} 须提供 {count} 个分量名称')
+        if (field.get('type') != 'array' or field.get('minItems') != count or field.get('maxItems') != count
+                or not isinstance(item, dict) or item.get('type') not in ('number','integer')
+                or (kind == 'mesh' and (item['type'] != 'integer' or item.get('minimum',0) < 1))
+                or not Draft7Validator(field).is_valid(field.get('default'))):
+            raise ValueError(f'{key} 需要 {count} 个固定数值与有效默认值，网格须声明正整数')
+        if kind == 'interval' and field['default'][0] > field['default'][1]:
+            raise ValueError(f'{key} 的默认下限不能大于上限')
+
+
+def require_independent_package(manifest):
+    validate_controls(manifest)
+    # Installed and frozen legacy packages still need to pass inspect_package.
+    if {'ui:projectArtifact', 'ui:projectArtifacts'}.intersection(manifest['ui_schema']):
+        raise ValueError('新扩展不能依赖分析报告。请移除 ui:projectArtifact(s)，改用 inputs 声明原始计算文件。')
+
+
 def install_directory(path):
     receipt = inspect_package(Path(path))
+    require_independent_package(receipt['manifest'])
     with _lock:
         key = receipt['manifest']['id']; name = key+'-'+uuid.uuid4().hex
         dest = ROOT/'extensions-v2/packages'/name; dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copytree(receipt['root'],dest,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
         copied = inspect_package(dest)
+        require_independent_package(copied['manifest'])
         environment = doctor(copied)
         value = registry(); old = value['installed'].get(key)
         value['installed'][key] = {'package':name,'revision':copied['revision'],'enabled':True,'doctor':environment}

@@ -2,6 +2,8 @@
 
 扩展的唯一开发入口是同仓库的 [extensions 分支](https://github.com/Kakakit/first-principles-pilot/tree/extensions)，[扩展源码](https://github.com/Kakakit/first-principles-pilot/tree/extensions/resources/extensions)、[ZIP 目录](https://github.com/Kakakit/first-principles-pilot/tree/extensions/extensions) 与 [创建模板](https://github.com/Kakakit/first-principles-pilot/tree/extensions/tests/fixtures/report-templates/structure-statistics) 均在该分支。主体后端、前端和通用协议继续在 main 开发。
 
+新增或升级包须符合[独立分析原则](PROTOCOL.md)。仅消费工作台交付的原始计算文件与本次用户参数，移除旧版项目报告声明。保留旧包和历史结果的读取能力，不自动转换已有分析。
+
 ## 开发与安装
 
 使用独立目录，保留当前主程序和已安装扩展：

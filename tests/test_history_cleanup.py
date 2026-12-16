@@ -246,8 +246,6 @@ class HistoryCleanupTests(unittest.TestCase):
     def test_purged_attempt_receipt_cannot_recreate_events_or_worker_state(self):
         stale=self.attempt(state='UNKNOWN')
         recycle.move('attempts',stale['id'])
-        with self.assertRaisesRegex(ValueError,'保留本地跟踪'):recycle.purge('attempts',stale['id'],True)
-        ex.save({**stale,'state':'FAILED'})
         recycle.purge('attempts',stale['id'],True)
         stale.update(state='SUBMITTED',job_id='123.mock');ex.save(stale)
         with ex.db() as db:
@@ -270,7 +268,7 @@ class HistoryCleanupTests(unittest.TestCase):
         for module in (ex,wannier_execution,wannier_plot_restart):
             with self.assertRaisesRegex(ValueError,'回收站'):module.submit('a'*32)
 
-    def test_recycle_keeps_active_local_analysis_until_termination(self):
+    def test_recycle_preserves_local_process_until_explicit_purge(self):
         import subprocess,sys
         process=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'],start_new_session=True)
         def stop_fixture():
@@ -281,13 +279,7 @@ class HistoryCleanupTests(unittest.TestCase):
         try:
             recycle.move('analyses','b'*32)
             self.assertIsNone(process.poll())
-            with self.assertRaisesRegex(ValueError,'保留本地跟踪'):recycle.purge('analyses','b'*32,True)
-            recycle.restore('analyses','b'*32)
-            record=extension_runs.get('b'*32)
-            self.assertEqual(record['state'],'RUNNING')
-            recycle.move('analyses','b'*32)
-            stop_fixture()
-            extension_runs.save({**record,'state':'FAILED'})
             recycle.purge('analyses','b'*32,True)
+            self.assertIsNotNone(process.poll())
             self.assertFalse((self.root/'analyses-v2'/('b'*32)).exists())
         finally:extension_runs._local_processes.pop('b'*32,None)

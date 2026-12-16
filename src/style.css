@@ -628,7 +628,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .extension-package-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
 .extension-package,.analysis-record{padding:20px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface);margin-bottom:16px}
 .extension-package-actions,.extension-downloads,.extension-check-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
-.extension-downloads img{max-width:100%;max-height:420px;display:block}
 .extension-notice{padding:12px;background:var(--color-success-soft);border-radius:var(--radius);color:var(--color-success)}
 .extension-empty{padding:16px;background:var(--color-canvas);border-radius:var(--radius)}
 .extension-source-picker{display:flex;gap:12px;align-items:center;flex-wrap:wrap}

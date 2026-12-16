@@ -6,7 +6,7 @@ import DisclosureLabel from './DisclosureLabel';
 import {getUiOptions} from '@rjsf/utils';
 import type {ArrayFieldItemTemplateProps,FieldTemplateProps,ObjectFieldTemplateProps,IconButtonProps,UiSchema} from '@rjsf/utils';
 import type {ExtensionManifest} from './extensionModel';
-import {formAvailability} from './extensionModel';
+import {formAvailability,parameterLayout} from './extensionModel';
 const DefaultObject=getDefaultRegistry().templates.ObjectFieldTemplate;
 type ParameterGroup={title:string;fields:string[];collapsed?:boolean};
 function ObjectLayout(props:ObjectFieldTemplateProps){
@@ -74,7 +74,9 @@ const templates={
 };
 export default function ExtensionForm({parametersOnly=false,actionKey,manifest,value,onChange,onSubmit,onCheck,checkResult,busy,blocked=false,running,label,schema=manifest.options_schema,sourceSpinors=false,onBlocked,locked=false}:{parametersOnly?:boolean;actionKey?:string;locked?:boolean;onBlocked?:(issues:ActionIssue[])=>void;manifest:ExtensionManifest;value:Record<string,unknown>;onChange:(v:Record<string,unknown>)=>void;onSubmit:()=>void;onCheck:()=>void;checkResult:{status:string;reason:string}|null;busy:boolean;blocked?:boolean;running:boolean;label:string;schema?:Record<string,any>;sourceSpinors?:boolean}){
  const state=formAvailability(busy,false,running||locked);
- const uiSchema:UiSchema=structuredClone(manifest.ui_schema);
+ const uiSchema:UiSchema=parameterLayout(manifest.ui_schema,schema);
+ const retiredFlag=manifest.ui_schema['ui:projectArtifact']?.auto_when;
+ if(retiredFlag)uiSchema[retiredFlag]={'ui:widget':'hidden'};
  if(Array.isArray(uiSchema['ui:order']))uiSchema['ui:order']=uiSchema['ui:order'].filter((key:string)=>key==='*'||key in (schema.properties||{}));
  for(const [key,ui] of Object.entries(uiSchema)){if(ui?.['ui:options']?.source_enum&&!schema.properties?.[key]?.items?.enum)delete ui['ui:widget'];}
  for(const [name,field] of Object.entries<any>(schema.properties||{})){

@@ -4,7 +4,7 @@
 
 ## 页面分工
 
-1. 来源与输入文件由宿主按 `sources`、`inputs` 和计算记录生成。扩展需要其他分析报告时，优先用[项目报告协议](./PROTOCOL.md)的 `ui:projectArtifact` 或 `ui:projectArtifacts`。计算文件沿用来源选择，避免要求用户再输入服务器路径。
+1. 来源与输入文件由宿主按 `sources`、`inputs` 和计算记录生成。按[独立分析原则](./PROTOCOL.md)直接声明原始文件，不要求用户填写服务器路径或导入其他分析的报告。
 2. 分析参数放进 `options_schema.properties`。用 `title` 写清名称和单位，如“能量下限 / eV”。用 `description` 解释参考零点、原子编号、坐标系、空值或默认值的含义。约束和默认值在 schema 声明，保留现有 CLI 字段名和类型。
 3. 用 `ui_schema["ui:groups"]` 按操作顺序分组。常用项展开，低频项用 `collapsed: true`。宿主按面板宽度排列普通字段，文件、列表、长文本和多选独占一行。标题在控件上方，说明与报错放在下方。
 4. 运行环境、适用性检查、提交和历史由宿主管理，不放入分析选项。
@@ -20,7 +20,19 @@
 | 等长数值组 | `minItems` 与 `maxItems` 相同，提供完整默认数组。固定方向时关闭增删与排序 | 三维网格 |
 | 可增删列表 | `array` 的 `items` 可为字符串、数字或包含多项的对象。按含义选择是否允许排序 | 位点标签 |
 | 多行文本 | `ui:widget: "textarea"`，可配置 `ui:options.rows` | 分析备注 |
-| 小文件 | 顶层 `string` 配 `format: "data-url"`，用 `ui:options.accept` 提示文件类型。由扩展核验内容 | 补充报告 |
+| 小文件 | 顶层 `string` 配 `format: "data-url"`，用 `ui:options.accept` 提示文件类型。由扩展核验内容 | 用户自定义参数表 |
+
+## 科学参数控件与复制
+
+在 `options_schema.properties` 定义数组、数值类型、固定长度（`minItems = maxItems`）和完整默认值。在 `ui_schema` 对应字段的 `ui:options` 填写下表中的 `control`。参见[可复制示例](./parameter-form.example.json)。
+
+| control | 分量 | 约束 |
+| --- | --- | --- |
+| interval | 下限、上限 | 两个数，下限可等于上限。填反时定位到上限 |
+| vector | X、Y、Z | 三个数，扩展说明坐标系和是否归一化 |
+| mesh | N₁、N₂、N₃ | 三个整数，items 声明 minimum 为 1 或更大 |
+
+可用 `labels` 逐项替换分量名，用 `unit` 标注单位。主程序不换算数值。跨结构复用时，如需重新确定轴向或区间，设置 `"reuse": "reset"`，副本将省略该值并使用新表单默认值，原卡保留。缺省或 `copy` 沿用已有复用规则，文件和来源绑定仍需重新确定。
 
 ## 兼容与验收
 

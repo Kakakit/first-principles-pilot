@@ -108,3 +108,31 @@
 @media (prefers-reduced-motion:reduce) {
  .green-workbench .extension-options :is(.checkboxes,.field-radio-group) label {transition:none}
 }
+
+
+/* Use the same controls for source selection, execution settings and schema fields. */
+.green-workbench :is(.analysis-card .field,.extension-selection,.extension-source-files,.extension-extra,.extension-options .extension-form-field) :is(select,input:not([type=checkbox],[type=radio],[type=file]),textarea) {
+ box-sizing:border-box;min-height:2.5rem;padding:8px 12px;border:1px solid var(--ui-control-border);
+ border-radius:var(--radius);font:inherit;font-size:var(--ui-control);line-height:1.45;
+ background-color:var(--color-surface-raised);color:inherit;
+}
+.green-workbench :is(.extension-selection,.extension-source-files) > label,
+.green-workbench .analysis-card .input-submit-card > label.field {
+ display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-size:var(--ui-control);font-weight:600;
+}
+.green-workbench :is(.extension-selection,.extension-source-files,.analysis-card .input-submit-card > label.field) select {
+ width:100%;min-width:0;font-weight:400;
+}
+.green-workbench .extension-options .field-radio-group label {min-height:2.5rem;box-sizing:border-box}
+.analysis-images {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:16px;margin:16px 0}
+.analysis-images figure {margin:0;min-width:0;text-align:center}
+.analysis-images img {display:block;margin:auto;max-width:100%;max-height:75vh;object-fit:contain}
+.analysis-images figcaption {font-size:var(--ui-caption);color:var(--color-muted-text);overflow-wrap:anywhere;margin-top:6px}
+.analysis-cleanup {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.analysis-cleanup dialog {overflow-wrap:anywhere}
+
+.green-workbench .history-row.analysis-run-row {padding:10px 44px 10px 0;gap:10px}
+.green-workbench .analysis-run-row > .record-remove {opacity:.75}
+.green-workbench .analysis-run-row .analysis-run-title {min-width:0;max-width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.green-workbench .analysis-run-note textarea {width:100%;resize:vertical;min-height:4rem;box-sizing:border-box}
+.green-workbench .analysis-record .extension-heading h3 {overflow-wrap:anywhere}

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from isolated_settings import isolate_settings
 from backend import execution as ex, inputs, scans, scan_results
 
 
@@ -15,6 +16,7 @@ class ScanTests(unittest.TestCase):
         runtime=patch('backend.remote_transport._interpreter',return_value=sys.executable);runtime.start();self.addCleanup(runtime.stop)
         self.temp=tempfile.TemporaryDirectory()
         self.root=Path(self.temp.name)
+        self.machine_settings = isolate_settings(self, self.root)
         self.ex_patch=patch.object(ex,'ROOT',self.root);self.ex_patch.start()
         self.input_patch=patch.object(inputs,'ROOT',self.root);self.input_patch.start()
         structure=json.loads((Path(__file__).parent/'fixtures/Si.structure.json').read_text())
@@ -28,6 +30,7 @@ class ScanTests(unittest.TestCase):
             'parameters':{'shared':{'values':{'XC_FUNCTIONAL':'PBE','ENCUT':'400','EDIFF':'1e-6','ISPIN':'1','ISMEAR':'0','SIGMA':'0.05','LDAU':'false'}}}}
 
     def tearDown(self):
+        self.machine_settings.close()
         self.input_patch.stop();self.ex_patch.stop();self.temp.cleanup()
 
     def test_decimal_cases_and_frozen_inputs(self):

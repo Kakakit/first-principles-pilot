@@ -34,7 +34,7 @@ export default function SiteRegistration({onRegistered}:{onRegistered:(config:Se
       }
       const result=await requestJson('/api/sites',value);
       onRegistered(result.config,result.registered_profiles);window.dispatchEvent(new Event('fpilot:settings-changed'));
-      setMessage(value.python?'服务器已登记。下一步在服务器详情中导入可用脚本，用熟悉的名称保存；提交页可以直接选择。':'服务器基本信息已保存。请在服务器详情中核对可用的远端 Python。');
+      setMessage(value.python?'服务器已登记，请确认新项目的默认计算目录。':'服务器基本信息已保存。请在服务器详情中核对可用的远端 Python。');
     }catch(e){if(action==='connect'||action==='session'){setConnection(null);setOfferReauth(true);}setMessage(errorMessage(e));}finally{setBusy(false);}
   }
   return <section className="input-submit-card site-registration"><h3>添加服务器</h3>
@@ -49,7 +49,7 @@ export default function SiteRegistration({onRegistered}:{onRegistered:(config:Se
       {connection&&<p>{connection.connected?'软件连接已通过':'配置已解析，尚未连接'} · {connection.resolved.user}@{connection.resolved.hostname}:{connection.resolved.port}{connection.python&&` · Python ${connection.python.version.join('.')}：${connection.python.path}`}</p>}
       {connection?.workspace&&<p>{connection.workspace.ready?`工作区检查通过：${connection.workspace.absolute_path}；已有父目录 ${connection.workspace.existing_parent}。尚未创建目录。`:connection.workspace.note}</p>}
       </>}
-      {mode==='existing'&&connection?.connected&&<><h4>工作目录与作业脚本</h4>
+      {mode==='existing'&&connection?.connected&&<><h4>检查服务器工作目录</h4>
       <label>服务器工作目录<input value={form.remote_workspace_root} onChange={e=>{field('remote_workspace_root',e.target.value);setConnection(old=>old?{...old,workspace:undefined}:null);}}/></label>
       <p>{temporary?'当前会话可用，失效后需重新认证':'已验证新的后台连接'} · {connection.python?'基础 Python 已发现':'基础 Python 待配置，部分任务查询和传输暂不可用'}。后处理依赖可在首次分析时检查。</p>
       <details open={connection.schedulers?.length!==1||undefined}><DisclosureLabel>调度器与运行方式 · {form.scheduler.toUpperCase()}</DisclosureLabel>
@@ -67,8 +67,8 @@ export default function SiteRegistration({onRegistered}:{onRegistered:(config:Se
         <label className="workbench-field-line"><span className="field-line-name">服务器已有 Python 绝对路径</span><input value={form.python} onChange={e=>field('python',e.target.value)} placeholder="自动发现；找不到时填写"/></label>
         {form.runtime_source==='registered'&&([['vasp_executable','VASP 常规程序绝对路径'],['ncl_executable','VASP SOC 程序绝对路径（可选）'],...(form.scheduler==='pbs'?[['mpi_executable','MPI 启动器绝对路径'],['environment_script','环境脚本绝对路径']]:[['module','module/version']])] as [keyof typeof initial,string][]).map(([key,label])=><label className="workbench-field-line" key={key}><span className="field-line-name">{label}</span><input value={form[key]} onChange={e=>field(key,e.target.value)}/></label>)}
       </details>
-      <p>保存连接后进入服务器详情，再导入任务脚本或保存自定义命令。连接测试不提交计算任务。</p>
-      <button className="button primary" disabled={!form.alias} onClick={()=>void run('register')}>保存并继续配置脚本</button></>}
+      <p>下一步确认新项目的默认计算目录。连接测试不会提交任务。</p>
+      <button className="button primary" disabled={!form.alias} onClick={()=>void run('register')}>保存并确认默认目录</button></>}
     </fieldset>
     {busy&&<p role="status">正在检查服务器配置…</p>}{message&&<p role="status">{message}</p>}
   </section>;

@@ -31,7 +31,7 @@ def sample(source, fact, length):
     return raw
 
 
-def probe(receipt, sources, options, python):
+def probe(receipt, sources, options, python, runtime_python=None):
     root = Path(receipt['root'])
     config = root / 'preflight.json'
     if not config.is_file():
@@ -55,6 +55,10 @@ def probe(receipt, sources, options, python):
                             'roles':[r['role'] for r in manifest['inputs'] if runs.selected_input(r,source)],
                             'text':data.decode('utf-8', errors='replace')})
     request = {'samples':samples,'source_count':len(sources),'options':options}
+    if role_name is None:
+        # Parameter-only previews use frozen metadata, without extra source reads.
+        request['input_summaries'] = [source.get('input_summary') or {} for source in sources]
+        request['python'] = runtime_python or python
     completed = subprocess.run([python, str(root / 'scripts/preflight.py')], input=json.dumps(request),
                                capture_output=True, text=True, timeout=15, check=True, env=subprocess_environment(1))
     result = json.loads(completed.stdout)
@@ -69,8 +73,8 @@ def preflight(payload):
     if not receipt['enabled']:
         raise ValueError('扩展已停用')
     manifest = receipt['manifest']
+    options = runs.independent_options(payload, manifest)
     sources = runs.describe_sources(payload['sources'], payload.get('project_id'))
-    options,artifact=runs.bound_options(payload,manifest,sources)
     location = payload.get('location','local')
     for source in sources:
         if source.get('host_state') in ('COOLDOWN','PAUSED'):
@@ -80,31 +84,63 @@ def preflight(payload):
         return {'status':'BLOCKED','reason':'；'.join(reasons)}
     runtime = runs.environments.resolve(manifest['id'], location, payload.get('alias',''))
     runs.environments.expected(runtime, payload)
-    binding = runs.preview_binding(dict(revision=receipt['revision'], sources=sources, options=options,
-                                        location=location, runtime=runtime, project=payload.get('project_id')), manifest)
-    binding.update(artifact)
+    if location=='ssh' and any(s.get('alias') and s['alias'] != runtime['alias'] for s in sources):
+        return {'status':'BLOCKED','reason':'请选择来源所在服务器的运行环境。'}
+    plan = runs.analysis_plan(payload, receipt, sources, options, runtime)
+    binding = runs.preview_binding(plan, manifest)
+    binding['project'] = payload.get('project_id')
     from .site_registration import connection_identity
     aliases = sorted({s['alias'] for s in sources if s.get('alias')} | ({runtime['alias']} if location=='ssh' else set()))
-    identity = remote_cache.key('preflight-inputs-v1',[binding, [connection_identity(a) for a in aliases],
+    identity = remote_cache.key('preflight-inputs-v3',[binding, [connection_identity(a) for a in aliases],
                                 [[s.get('stage'),s.get('state'),s.get('evidence')] for s in sources]])
     with remote_cache.singleflight('extension-preflight', identity):
         cached = remote_cache.read('extension-preflight', identity, max_age=120)
         if cached and not payload.get('refresh') and (not cached.get('preview_id') or (runs.ROOT/'analysis-previews'/(cached['preview_id']+'.json')).is_file()):
             return cached
-        if location=='ssh' and any(s.get('alias') and s['alias'] != runtime['alias'] for s in sources):
-            return {'status':'BLOCKED','reason':'请选择来源所在服务器的运行环境。'}
         env = (p.doctor(receipt, python=runtime['python'], refresh=bool(payload.get('refresh'))) if location=='local' else
                runs.remote.doctor(receipt,runtime,refresh=bool(payload.get('refresh'))))
         if not env.get('ready'):
             return {'status':'CHECK_ERROR','reason':'请核对所选运行环境。' + '、'.join(env.get('missing') or [env.get('reason') or '未取得检查回执'])}
         try:
-            result = probe(receipt, sources, options, runtime['python'] if location=='local' else sys.executable)
+            result = probe(receipt, sources, options, runtime['python'] if location=='local' else sys.executable, runtime['python'])
         except subprocess.CalledProcessError as exc:
             if location == 'ssh' and 'ModuleNotFoundError:' in (exc.stderr or ''):
                 result = {'status':'BASIC','reason':'远端运行环境已核对。本机缺少读取样本所需的模块，将在远端运行时核对完整内容。'}
             else:
                 return {'status':'CHECK_ERROR','reason':'扩展预检未完成。' + (exc.stderr or '')[-350:]}
         if result['status'] != 'NOT_APPLICABLE':
-            preview = runs.preview(payload, sources=sources, receipt=receipt, runtime=runtime, compact=True, prepared=(options,artifact))
+            preview = runs.preview_plan(plan, manifest, compact=True)
             result.update(preview_id=preview['preview_id'],script=preview.get('script'))
+            result['files'], fallback_bytes = delivery_summary(binding, manifest)
+            if fallback_bytes:
+                result['reason'] += (f" 若无法链接或写时复制，服务器将在分析目录创建哈密顿量独立副本"
+                                     f"（约 {fallback_bytes / 1024**2:.1f} MiB）。")
         return remote_cache.write('extension-preflight', identity, result)
+
+
+def delivery_summary(binding, manifest):
+    """Describe exactly the selected files without opening them or probing the server."""
+    titles = {r['role']: r['title'] for r in manifest['inputs']}
+    lines, fallback = [], {}
+    for number, source in enumerate(binding['sources'], 1):
+        for role, item in source['inputs'].items():
+            label = f"来源 {number} · {titles[role]}"
+            if not item:
+                lines.append(label + ' · 可选，未提供')
+                continue
+            path = runs.p.input_path(number, item['name'])
+            if source['kind'] == 'structure':
+                method = '结构快照'
+            elif binding['location'] == 'local':
+                method = '回传本机'
+            elif runs.remote.hamiltonian_copy_fallback(item):
+                method = '优先只读复用，可在服务器独立复制'
+                fallback[path] = item['size_bytes']
+            elif runs.remote.linked_input(item):
+                method = '需只读链接或写时复制，准备时核验'
+            else:
+                method = '服务器独立副本'
+            size = item['size_bytes']
+            display = f'{size/1024**2:.1f} MiB' if size >= 1024**2 else f'{size:,} B'
+            lines.append(f'{label} · {path} · {display} · {method}')
+    return lines, sum(fallback.values())

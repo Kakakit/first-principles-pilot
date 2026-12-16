@@ -1,5 +1,5 @@
 """One generic API for every v2 package; legacy reports keep their old routes."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
 import subprocess
 import zipfile
@@ -67,6 +67,21 @@ def preflight(payload:dict):
     from .extension_preflight import preflight as inspect
     return call(inspect,payload)
 
+@router.post('/batch/receipts')
+def batch_receipts(payload:dict):
+    from .extension_batch import receipts
+    return call(receipts,payload)
+
+@router.post('/batch/preflight')
+def batch_preflight(payload:dict):
+    from .extension_batch import inspect
+    return call(inspect,payload)
+
+@router.post('/batch/confirm')
+def batch_confirm(payload:dict):
+    from .extension_batch import confirm
+    return call(confirm,payload)
+
 @router.post('/check')
 def check(payload:dict):return call(runs.check,payload)
 
@@ -104,6 +119,9 @@ def analysis(key:str):return call(runs.get,key)
 @router.get('/analyses/{key}/progress')
 def progress(key:str):return call(runs.progress,key)
 
+@router.put('/analyses/{key}/note')
+def update_note(key:str,payload:dict):return call(runs.update_note,key,payload)
+
 @router.post('/analyses/{key}/refresh')
 def refresh(key:str):return call(runs.refresh,key)
 
@@ -125,3 +143,17 @@ def presentation_file(key:str,version:str,name:str):
 def output(key:str,name:str):
     path,media=call(runs.output,key,name)
     return FileResponse(path,media_type=media,filename=path.name)
+
+
+@router.get('/analyses/{key}/remote-cleanup')
+def preview_analysis_cleanup(key:str,project_id:str=None):
+    from . import file_lifecycle
+    return call(file_lifecycle.analysis_cleanup_preview,key,project_id)
+
+
+@router.post('/analyses/{key}/remote-cleanup')
+def clean_analysis_directory(key:str,payload:dict,background_tasks:BackgroundTasks):
+    from . import file_lifecycle
+    receipt=call(file_lifecycle.clean_analysis_directory,key,payload)
+    background_tasks.add_task(file_lifecycle.tick)
+    return receipt

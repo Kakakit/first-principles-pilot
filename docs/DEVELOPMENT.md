@@ -4,6 +4,10 @@
 
 ## 测试如何选择
 
+使用已登记的项目 Python 运行 `python scripts/test_backend.py`。可追加模块或具体用例，例如 `python scripts/test_backend.py test_structure_batch_runs test_structure_batch_results`。按文件名选择时使用 `python scripts/test_backend.py discover -s tests -p 'test_chain*.py'`。
+
+入口在导入后端前清除继承的 `FPILOT_*` 设置，给本次测试和子进程分配临时工作区，默认禁用远端连接与系统通知。结束后自动清理。模拟连接和通知的用例应在用例内明确设置并替换实际发送端。局部覆盖 `execution.ROOT` 不会同步改变其他已导入模块的路径。需要模拟默认运行环境的测试使用 `isolated_settings.isolate_settings`，把配置绑定到自己的临时目录。启动器测试需要允许本机回环端口监听。
+
 测试数量不作为质量指标，也不作为交付目标。当前测试覆盖正常、失败、恢复和科学边界；长期回归不是运行时校验，不会因为未运行开发测试而增加用户按钮的等待。
 
 | 改动 | 默认验证 |

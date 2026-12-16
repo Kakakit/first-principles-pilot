@@ -20,7 +20,7 @@ function columns(steps:Step[]){
     return {label:catalog[step.stage].label+(index>1?' '+index:''),step};
   });
 }
-export default function StructureBatchResults({projectId,batches,initial,close,open,compare}:{projectId:string;batches:{id:string;name:string}[];initial:string;close:()=>void;open:(id:string,attempt:string)=>void;compare:(a:Pick,b:Pick)=>void}){
+export default function StructureBatchResults({projectId,batches,initial,close,open,compare,monitor}:{monitor:(run:string,node:string)=>void;projectId:string;batches:{id:string;name:string}[];initial:string;close:()=>void;open:(id:string,attempt:string)=>void;compare:(a:Pick,b:Pick)=>void}){
   const [batch,setBatch]=useState(initial),[run,setRun]=useState(''),[plans,setPlans]=useState<Plan[]>([]),[report,setReport]=useState<Report|null>(null);
   const [rev,setRev]=useState(0);
   const [error,setError]=useState(''),[loading,setLoading]=useState(true);
@@ -46,7 +46,9 @@ export default function StructureBatchResults({projectId,batches,initial,close,o
     <div className="section-action-heading"><h2>批量结果表</h2><button className="button" onClick={close}>关闭</button></div>
     <div className="batch-results-controls"><label>结构批次 <select value={batch} onChange={e=>{setBatch(e.target.value);setRun('');setPlans([]);setReport(null);}}>{batches.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
     <label>冻结计划 <select value={run||data?.run_id||plans[0]?.id||''} onChange={e=>{setRun(e.target.value);}}>{plans.map((p,i)=><option key={p.id} value={p.id}>第 {plans.length-i} 版 · {new Date(p.created_at).toLocaleString()} · {p.reason||statusLabel(p.state)}</option>)}</select></label>
-    <button className="button" onClick={()=>setRev(r=>r+1)} disabled={loading}>刷新本地记录</button></div>
+    <button className="button" onClick={()=>setRev(r=>r+1)} disabled={loading}>刷新本地记录</button>
+    {data&&!loading&&!error&&plans.some(p=>p.id===data.run_id&&p.state!=='FROZEN')&&data.members[0]?.steps[0]&&
+      <button className="button" onClick={()=>monitor(data.run_id,data.members[0].steps[0].node_id)}>任务监控总览</button>}</div>
     {error&&<p role="alert">{error}</p>}{loading&&<p role="status">正在读取本地结果…</p>}{!error&&!loading&&!plans.length&&<p>这个批次还没有冻结计划。可从「批量审查与派发」选择材料并冻结。</p>}
     {data&&<BatchResultTable key={data.run_id} data={data} open={open} compare={compare}/>}
   </section></div>;

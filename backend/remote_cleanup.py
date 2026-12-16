@@ -24,11 +24,7 @@ def _target(project_id, attempt_id):
 
 def validate_record(record):
     if is_direct(record.get('config', {})):
-        if record['state'] not in ('PREPARED', 'COMPLETED', 'FAILED', 'CANCELLED'):
-            raise ValueError('请先确认直接任务已结束，再删除运行目录')
         ex.assert_recovery_target(record)
-    if record.get('state') not in ('PREPARED', 'COMPLETED', 'FAILED', 'CANCELLED', 'UNKNOWN', 'EXITING'):
-        raise ValueError('调度器或工作台仍显示此任务在途；不能删除')
     if record.get('path_schema') != 'fpilot.remote-attempt-path':
         raise ValueError('远端目录布局不受支持')
     paths = ex.attempt_path(record)
@@ -48,7 +44,7 @@ def _pending_children(attempt_id):
                  any(ref['source_attempt_id']==attempt_id for ref in row.get('program_sources',[])))]
 
 
-def _script(record, expected_marker=None, delete=False, force=False, list_files=True):
+def _script(record, expected_marker=None, delete=False, force=False, list_files=True, check_scheduler=True):
     root = remote_paths.shell_path(record['remote_workspace_root'])
     destination = remote_paths.shell_path(record['remote_path_absolute'])
     identity = shlex.quote('"id": "' + record['id'] + '"')
@@ -58,7 +54,9 @@ def _script(record, expected_marker=None, delete=False, force=False, list_files=
     job_id = str(record.get('job_id') or '')
     if job_id and not re.fullmatch(r'\d+(?:\.[A-Za-z0-9_.-]+)?', job_id):
         raise ValueError('任务 job ID 格式不受支持，不能自动删除')
-    if scheduler == 'pbs' and job_id:
+    if not check_scheduler:
+        queue = ''
+    elif scheduler == 'pbs' and job_id:
         queue = (('' if force else 'command -v qstat >/dev/null 2>&1 || { printf "FPILOT_DELETE_BLOCKED_JOB=调度器不可用\\n"; exit 7; }\n') +
                  'state=$(qstat -f ' + shlex.quote(job_id) +
                  ' 2>/dev/null | sed -n -E "s/^[[:space:]]*job_state[[:space:]]*=[[:space:]]*([A-Z]).*/\\1/p" | head -1 || true)\n'
@@ -77,7 +75,7 @@ dest={destination}
 test -d "$root" && test ! -L "$root"
 test "$(cd "$root" && pwd -P)" = {expected_root}
 ''')
-    if record['state'] == 'PREPARED':
+    if record['state'] == 'PREPARED' and (list_files or check_scheduler):
         script += 'test ! -e "$dest"\nmarker=' + shlex.quote('0'*64) + '\nbytes=0\n'
     else:
         script += (f'''test -d "$dest" && test ! -L "$dest"
@@ -129,18 +127,16 @@ def _check_receipt(receipt, label):
 def preview(project_id, attempt_id):
     record = _target(project_id, attempt_id)
     children = _pending_children(attempt_id)
-    if children:
-        return {'blocked_children': children, 'attempt_id': attempt_id}
     force = record['state'] not in ('PREPARED', 'COMPLETED', 'FAILED')
-    receipt = ex.ssh(record['config']['alias'], _script(record, force=force), timeout=120, stdout_limit=5000)
+    receipt = ex.ssh(record['config']['alias'], _script(record, force=force, check_scheduler=False), timeout=120, stdout_limit=5000)
     marker, bytes_used = _check_receipt(receipt, 'PREVIEW')
     token = uuid.uuid4().hex
     expires = datetime.now(timezone.utc) + timedelta(minutes=10)
     ROOT.joinpath('deletion-previews').mkdir(parents=True, exist_ok=True)
     ROOT.joinpath('deletion-previews', token + '.json').write_text(json.dumps({
         'project_id': project_id, 'attempt_id': attempt_id, 'marker': marker,
-        'bytes': bytes_used, 'force': force, 'expires_at': expires.isoformat()}))
-    return {'token': token, 'attempt_id': attempt_id, 'alias': record['config']['alias'],
+        'bytes': bytes_used, 'force': force, 'manual_cleanup': True, 'prepared': record['state']=='PREPARED', 'expires_at': expires.isoformat()}))
+    return {'token': token, 'references': children, 'attempt_id': attempt_id, 'alias': record['config']['alias'],
             'remote_path': record['remote_path_absolute'],
             'confirm_text': record['remote_path_absolute'] if force else record['attempt_segment'],
             'force': force, 'state': record['state'], 'job_id': record.get('job_id'),
@@ -149,7 +145,7 @@ def preview(project_id, attempt_id):
             'dispatch_receipt': record.get('dispatch_receipt'),
             'files': re.findall(r'^FPILOT_DELETE_FILE=([^\n]+)$', receipt.get('stdout', ''), re.M),
             'directory_bytes': bytes_used, 'expires_at': expires.isoformat(),
-            'note': '未提交的 PREPARED 只删除本机记录；其他状态删除精确远端目录。硬链接共享数据的实际释放量可能较小。'}
+            'note': '未提交的 PREPARED 只删除本机记录；其他状态确认后删除此远端目录，不取消作业，运行中的任务及下游读取可能失败。'}
 
 
 def remove(project_id, attempt_id, token, confirm_text):
@@ -164,14 +160,17 @@ def remove(project_id, attempt_id, token, confirm_text):
         raise ValueError('删除预览已过期或与任务不符')
     record = _target(project_id, attempt_id)
     force = record['state'] not in ('PREPARED', 'COMPLETED', 'FAILED')
-    if force != frozen.get('force'):
+    if frozen.get('manual_cleanup'):
+        if frozen.get('prepared') != (record['state']=='PREPARED'):
+            raise ValueError('运行目录是否已建立发生变化，请重新预览')
+        force = frozen['force']
+    elif force != frozen.get('force'):
         raise ValueError('attempt 状态已变化，请重新预览')
     if confirm_text != (record['remote_path_absolute'] if force else record['attempt_segment']):
         raise ValueError('请输入完整的远端路径或 attempt 目录名确认删除')
-    children = _pending_children(attempt_id)
-    if children:
-        raise ValueError('新的下游 attempt 已引用此来源；未删除')
-    receipt = ex.ssh(record['config']['alias'], _script(record, frozen['marker'], delete=True, force=force), timeout=900, stdout_limit=3000)
+    if not frozen.get('manual_cleanup') and _pending_children(attempt_id):
+        raise ValueError('新的下游 attempt 已引用此来源，请重新预览')
+    receipt = ex.ssh(record['config']['alias'], _script(record, frozen['marker'], delete=True, force=force, check_scheduler=not frozen.get('manual_cleanup')), timeout=900, stdout_limit=3000)
     marker, bytes_used = _check_receipt(receipt, 'DONE')
     tombstone = ROOT / 'deleted-attempts' / (attempt_id + '.json')
     tombstone.parent.mkdir(parents=True, exist_ok=True)

@@ -14,6 +14,7 @@ export async function checkedWorkspace(value:unknown) {
   return w;
 }
 export function useDiskWorkspace(workspace:Workspace,setWorkspace:Dispatch<SetStateAction<Workspace>>,legacyError:string) {
+  const [firstWorkspace,setFirstWorkspace]=useState(false);
   const [ready,setReady]=useState(false),[status,setStatus]=useState('正在读取本机工作区…');
   const [error,setError]=useState(''),[path,setPath]=useState(''),[retry,setRetry]=useState(0);
   const latest=useRef(workspace),persistence=useRef(new WorkspacePersistence()),serialize=useRef(workspaceSerializer()),running=useRef<Promise<void>|null>(null),paused=useRef(false);
@@ -43,6 +44,7 @@ export function useDiskWorkspace(workspace:Workspace,setWorkspace:Dispatch<SetSt
       if(!active)return;
       persistence.current.initialize(serialize.current(w),result.revision);paused.current=false;failures.current=0;
       savedWorkspace.current=w;dirtySince.current=null;
+      setFirstWorkspace(!result.workspace&&!result.recycled_empty);
       setWorkspace(w);setPath(result.path);setReady(true);setStatus('已保存到本机工作区');
     })().catch(e=>{if(active){const detail=e instanceof DOMException||e instanceof TypeError?'无法连接本机工作台；请确认工作台启动窗口仍在运行。':(e as Error).message;setError(detail);setStatus('工作区未连接');}});
     return()=>{active=false;controller.abort();};
@@ -89,9 +91,13 @@ export function useDiskWorkspace(workspace:Workspace,setWorkspace:Dispatch<SetSt
   useEffect(()=>{const save=(event:KeyboardEvent)=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='s'){event.preventDefault();void flush(true);}};window.addEventListener('keydown',save);return()=>window.removeEventListener('keydown',save);},[flush]);
   useEffect(()=>{const warn=(e:BeforeUnloadEvent)=>{if(settingsDrafts.hasDraft()||submissionDrafts.hasDraft('properties:')||
     ready&&(serialize.current(latest.current)!==persistence.current.saved||persistence.current.pendingBody!==null)){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[ready]);
-  const exclusive=async<T,>(action:()=>Promise<T>):Promise<T>=>{
+  const ensureSaved=async()=>{
     await flush(true);
     if(paused.current||persistence.current.pendingBody!==null||serialize.current(latest.current)!==persistence.current.saved)throw new Error('草稿尚未保存，连接恢复后再继续。');
+    return persistence.current.revision;
+  };
+  const exclusive=async<T,>(action:()=>Promise<T>):Promise<T>=>{
+    await ensureSaved();
     paused.current=true;setReady(false);
     try{return await action();}
     finally{setRetry(n=>n+1);}
@@ -101,5 +107,5 @@ export function useDiskWorkspace(workspace:Workspace,setWorkspace:Dispatch<SetSt
     if(paused.current||persistence.current.pendingBody!==null||serialize.current(latest.current)!==persistence.current.saved)throw new Error('当前草稿尚未保存，不能建立检查点。');
     await requestJson('/api/workspace/checkpoints',{expected_revision:persistence.current.revision,label});
   };
-  return {ready,status,error,path,flush,checkpoint,finishEditing,exclusive,reload:()=>setRetry(n=>n+1)};
+  return {ready,firstWorkspace,status,error,path,flush,ensureSaved,checkpoint,finishEditing,exclusive,reload:()=>setRetry(n=>n+1)};
 }

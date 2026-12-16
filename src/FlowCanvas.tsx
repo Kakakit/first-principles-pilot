@@ -28,7 +28,7 @@ function StepCard({data, selected,id}: NodeProps<Step>) {
       <NodeIcon kind="analysis" size={16}/><strong title={data.label}>{data.label}</strong>
       {phase==='COMPLETED'&&openResults?<button className="text-button nodrag nopan" aria-label="打开分析结果" title="打开分析结果" onClick={event=>{event.stopPropagation();openResults();}}>✓</button>:marker&&<small aria-label={phase==='COMPLETED'?'分析已完成':marker}>{marker}</small>}
       {selected&&typeof data.moreActions==='function'&&<button className="nodrag nopan text-button" aria-label={'操作：'+data.label} onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();(data.moreActions as (id:string,x:number,y:number)=>void)(id,r.left,r.bottom);}}>⋯</button>}
-      <Handle type="source" position={Position.Right} aria-label={data.label+'输出'}/>
+      <Handle type="source" position={Position.Right} isConnectable={false} style={{opacity:0}} aria-hidden="true"/>
     </div>;
   }
   return <div className={`step-card ${selected?'is-selected':''} ${data.kind==='scan'&&data.expanded?'scan-expanded':''} ${chainSelection?'chain-'+chainSelection:''}`} style={{'--node-color':palette.ink,'--node-fill':palette.fill,'--node-border':palette.border} as React.CSSProperties}
@@ -41,15 +41,15 @@ function StepCard({data, selected,id}: NodeProps<Step>) {
       <div className="step-identity"><strong title={data.label}>{data.label}</strong>{data.label!==meta.label&&<span className="step-en">{meta.label}</span>}</div>
       {selected&&typeof data.moreActions==='function'&&<button type="button" className="canvas-node-more nodrag nopan" aria-label={'操作：'+data.label} onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();(data.moreActions as (id:string,x:number,y:number)=>void)(id,r.left,r.bottom);}}>⋯</button>}
     </div>
-    {data.kind==='structure'&&<p title={String(data.params.material||'')}>{data.params.material||'未指定结构'}</p>}
+    {data.kind==='structure'&&data.params.material&&<p title={String(data.params.material)}>{data.params.material}</p>}
     {data.kind!=='structure'&&data.kind!=='wannier90'&&data.kind!=='analysis'&&inheritance&&<div className="node-inheritance" title={inheritance.title}><span>{inheritance.text}</span></div>}
     {data.kind==='analysis'&&!chainSelection?<div className="step-foot"><span>{data.analysisBinding?.resultId?'已关联分析结果':'后处理配置'}</span><span>{data.analysisBinding?.report?'已指定上游报告':''}</span></div>:chainSelection?<div className="step-foot chain-selection-foot"><span>{chainSelection==='execute'?'本次执行':chainSelection==='reuse'?'复用历史结果':chainSelection==='pending'?'历史来源待核对':chainSelection==='context'?'流程上下文':'本次不执行'}</span></div>:
       <div className="step-foot"><span>{data.kind==='structure'?(data.structure?'已导入':'待导入'):data.kind==='scan'?'批次容器':resultState?'运行记录':'配置草稿'}</span>{data.kind!=='structure'&&(resultState&&openResults?<button className="node-result-button" onClick={event=>{event.stopPropagation();openResults();}}>{resultState==='UNKNOWN'?'待核查 · 核查原任务':statusLabel(resultState)}</button>:<span>{data.kind==='scan'?'按批次执行':attemptStatus==='error'?'状态暂不可读':attemptStatus==='loading'?'正在读取状态':'未提交'}</span>)}</div>}
     {data.kind==='scan'&&Boolean(data.resultHint)&&<div className="node-inheritance" title={String(data.resultHint)}><span>{String(data.resultHint)}</span></div>}
-    {data.kind==='structure'&&typeof data.openStructure==='function'&&<button className="node-result-button nodrag nopan" onClick={event=>{event.stopPropagation();(data.openStructure as ()=>void)();}}>打开结构详情</button>}
+    {data.kind==='structure'&&typeof data.openStructure==='function'&&<button className="node-result-button nodrag nopan" onClick={event=>{event.stopPropagation();(data.openStructure as ()=>void)();}}>{data.structure?'查看结构':'导入结构'}</button>}
     {Boolean(data.chainState)&&openChain&&<button className="node-result-button node-chain-link" title={String(data.chainState)} onClick={event=>{event.stopPropagation();openChain();}}>计算链 · {String(data.chainState).split(' · ').map(part=>part==='DONE'?'节点已结束':statusLabel(part)).join(' / ')}</button>}
     {data.kind==='scan'&&toggleExpand&&<button className="node-result-button" onClick={event=>{event.stopPropagation();toggleExpand();}}>查看 case 列表</button>}
-    <Handle type="source" position={Position.Right} aria-label={`${data.label}输出`}/>
+    <Handle type="source" position={Position.Right} isConnectable={data.kind!=='analysis'} aria-label={`${data.label}输出`}/>
   </div>;
 }
 const nodeTypes={step:StepCard};

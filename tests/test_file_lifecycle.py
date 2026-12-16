@@ -51,6 +51,55 @@ class LifecycleTests(unittest.TestCase):
         (directory/'analysis.json').write_text(json.dumps(record))
         return record,path
 
+    def test_analysis_remote_only_cleanup_preserves_local_downloads(self):
+        from backend import artifact_refs, file_downloads, file_transfers
+        attempt,source=self.attempt()
+        row,remote=self.analysis(result={},sources=[{'kind':'attempt','attempt_id':attempt['id']}],
+            outputs=[{'path':'data/a.csv','size_bytes':2},{'path':'only.bin','size_bytes':9}],
+            remote_outputs={'data/a.csv':{'size_bytes':2},'only.bin':{'size_bytes':9}})
+        key=row['id']
+        dest=extension_runs.directory(key)
+        (dest/'outputs/data').mkdir(parents=True)
+        (dest/'outputs/data/a.csv').write_bytes(b'ok')
+        (dest/'outputs/result.json').write_bytes(b'{}')
+        (dest/'stderr.log').write_bytes(b'')
+        (remote/'input').symlink_to(source,target_is_directory=True)
+        plan=file_lifecycle.analysis_cleanup_preview(key,'project')
+        self.assertEqual(plan['remote_only'],['only.bin'])
+        for change in [{'id':'0'*64},{'remote_only':[]},{'project_id':'other'}]:
+            with self.assertRaises(ValueError):file_lifecycle.clean_analysis_directory(key,{**plan,**change})
+        with patch.object(file_transfers,'dependents',return_value=['active']):
+            with self.assertRaisesRegex(ValueError,'文件收集'):file_lifecycle.clean_analysis_directory(key,plan)
+        file_lifecycle.clean_analysis_directory(key,plan)
+        self.assertEqual(extension_runs.get(key)['remote_cleanup_state'],'pending')
+        with patch.object(ex,'ssh',side_effect=self.shell):file_lifecycle.tick()
+        self.assertTrue(source.exists())
+        self.assertFalse(remote.exists())
+        self.assertFalse(recycle.is_recycled('analyses',key))
+        self.assertEqual(extension_runs.get(key)['remote_cleanup_state'],'deleted')
+        files=[{'path':ref['artifact_id'],**ref['version']} for ref in
+               (item['reference'] for item in artifact_refs.catalog('project','analysis',key)['items'])]
+        self.assertEqual({f['path'] for f in files},{'analysis.json','result.json','data/a.csv'})
+        output=self.root/'downloads'
+        output.mkdir()
+        with patch.object(file_downloads,'directory',return_value=str(output)):
+            jobs=file_downloads.enqueue('project','analysis',key,files,str(output))['jobs']
+            for job in jobs:self.assertEqual(file_transfers.run(job)['state'],'COMPLETED')
+        self.assertEqual((output/'a.csv').read_bytes(),b'ok')
+        with self.assertRaises(ValueError):file_lifecycle.clean_analysis_directory(key,plan)
+
+    def test_analysis_directory_cleanup_rechecks_state_and_renderer(self):
+        row,folder=self.analysis(state='UNKNOWN')
+        key=row['id']
+        plan=file_lifecycle.analysis_cleanup_preview(key,'project')
+        self.assertIsNone(plan['blocked'])
+        self.assertTrue(plan['incomplete'])
+        row.update(state='COMPLETED')
+        (extension_runs.directory(key)/'analysis.json').write_text(json.dumps(row))
+        with patch('backend.extension_presentations.current',return_value={'status':'GENERATING','location':'source','owner_pid':os.getpid()}):
+            with self.assertRaisesRegex(ValueError,'展示'):file_lifecycle.clean_analysis_directory(key,plan)
+        self.assertTrue(folder.exists())
+
     def test_cleanup_distinguishes_frozen_inputs_and_current_card_bindings(self):
         source,_=self.analysis()
         self.analysis('c'*32,manifest={'name':'分组'},upstream_artifacts={'wf':{'analysis_id':source['id'],'path':'wf.json'}})
@@ -119,7 +168,7 @@ class LifecycleTests(unittest.TestCase):
             file_lifecycle.execute('nodes','card',project,'project',[asset['id']])
         self.assertTrue(folder.exists())
 
-    def test_analysis_card_excludes_foreign_and_recycled_runs_and_blocks_active(self):
+    def test_analysis_card_excludes_foreign_and_recycled_runs_and_offers_active(self):
         foreign,_=self.analysis(project_id='foreign')
         local,_=self.analysis('c'*32,location='local')
         active,_=self.analysis('d'*32,state='RUNNING')
@@ -129,9 +178,8 @@ class LifecycleTests(unittest.TestCase):
         plan=file_lifecycle.preview('nodes','card','project',project)
         self.assertEqual({r['key'] for r in plan['records']},{local['id'],active['id']})
         self.assertEqual(len(plan['assets']),1)
-        self.assertIn('等待分析',plan['assets'][0]['blocked'])
-        with self.assertRaisesRegex(ValueError,'不可清理'):
-            file_lifecycle.execute('nodes','card',project,'project',[plan['assets'][0]['id']])
+        self.assertIsNone(plan['assets'][0]['blocked'])
+        self.assertEqual(plan['assets'][0]['owner_state'],'RUNNING')
         self.assertFalse(recycle.is_recycled('analyses',active['id']))
 
     @staticmethod
@@ -267,7 +315,9 @@ class LifecycleTests(unittest.TestCase):
         outside,_=self.analysis(state='QUEUED',project_id='other-project',sources=sources)
         running,_=self.analysis('c'*32,state='RUNNING',sources=sources)
         plan=file_lifecycle.preview('projects','project')
-        blocker=next(x for x in plan['assets'] if x['kind']=='attempts')['blocked']
+        source=next(x for x in plan['assets'] if x['kind']=='attempts')
+        self.assertIsNone(source['blocked'])
+        blocker=' '.join(source['references'])
         self.assertIn(outside['id'][:12],blocker)
         self.assertIn(running['id'][:12],blocker)
 
@@ -279,7 +329,8 @@ class LifecycleTests(unittest.TestCase):
                  'nodes':[{'id':k,'data':{'label':k,'kind':'scf','executionMode':'vasp','stageSequence':3,'stageSlug':'scf'}} for k in ('a','b')]}
         plan=file_lifecycle.preview('nodes','a','project')
         self.assertEqual(plan['records'],[{'kind':'attempts','key':a['id']}])
-        self.assertIn('仍有来源引用',plan['assets'][0]['blocked'])
+        self.assertIsNone(plan['assets'][0]['blocked'])
+        self.assertIn('分析 '+queued['id'][:12],plan['assets'][0]['references'])
         receipt=file_lifecycle.execute('nodes','a',project,project_id='project')
         self.assertFalse(recycle.is_recycled('analyses',queued['id']))
         self.assertFalse(recycle.is_recycled('attempts',b['id']))
@@ -292,12 +343,54 @@ class LifecycleTests(unittest.TestCase):
     def test_active_recycled_attempt_remains_available_for_worker_refresh(self):
         record,_=self.attempt(state='RUNNING',config={'alias':'mock','scheduler':'pbs'})
         recycle.move('attempts',record['id'])
-        with self.assertRaisesRegex(ValueError,'保留本地跟踪'):recycle.purge('attempts',record['id'],True)
         self.assertNotIn(record['id'],[row['id'] for row in ex.history()])
         with patch.object(ex,'ssh',side_effect=AssertionError('supplied scheduler receipt is sufficient')):
             refreshed=ex.refresh(record['id'],poll_receipt={'exit_code':None,'stderr':'fixture disconnect'},automatic=True)
         self.assertEqual(refreshed['tracking_error'],'fixture disconnect')
         self.assertEqual(file_lifecycle.list_assets()[0]['owner_state'],'RUNNING')
+
+
+    def test_empty_mixed_states_retains_owned_directories_for_explicit_cleanup(self):
+        a,path=self.attempt(state='UNKNOWN',config={'alias':'mock','scheduler':'pbs'}, job_id='123.mock')
+        b,folder=self.analysis(state='UNKNOWN')
+        c,cancelled=self.analysis('c'*32,state='CANCELLED')
+        d,failed=self.attempt('d'*32,state='FAILED')
+        with patch.object(ex,'ssh',side_effect=AssertionError('local purge must not use SSH')):
+            for kind,row in [('attempts',a),('analyses',b),('analyses',c),('attempts',d)]:
+                recycle.move(kind,row['id'])
+            receipt=recycle.empty(recycle.all_items(),True)
+            self.assertEqual(len(receipt['deleted']),4)
+            self.assertFalse(recycle.all_items())
+            self.assertTrue(all(p.exists() for p in (path,folder,cancelled,failed)))
+        assets=file_lifecycle.list_assets()
+        self.assertEqual(len(assets),4)
+        file_lifecycle.queue([item['id'] for item in assets if item['key']!=d['id']])
+        with patch.object(ex,'ssh',side_effect=self.shell):file_lifecycle.tick()
+        self.assertTrue(failed.exists())
+        self.assertFalse(any(p.exists() for p in (path,folder,cancelled)))
+
+    def test_single_confirmed_running_attempt_with_references(self):
+        row,path=self.attempt(state='RUNNING',job_id='456.mock',config={'alias':'mock-a','scheduler':'pbs'})
+        child,other=self.analysis(state='UNKNOWN',sources=[{'attempt_id':row['id']}])
+        asset,=file_lifecycle.preview('attempts',row['id'],'project')['assets']
+        self.assertIsNone(asset['blocked'])
+        self.assertTrue(asset['references'])
+        receipt=file_lifecycle.execute('attempts',row['id'],project_id='project',asset_ids=[asset['id']])
+        self.assertTrue(receipt['recycled'])
+        self.assertEqual(receipt['assets'][0]['state'],'pending')
+        with patch.object(ex,'ssh',side_effect=self.shell):file_lifecycle.tick()
+        self.assertFalse(path.exists())
+        self.assertTrue(other.exists())
+        self.assertEqual(ex.get(row['id'])['state'],'RUNNING')
+
+    def test_manual_cleanup_does_not_bypass_wrong_directory_owner(self):
+        row,path=self.attempt(state='UNKNOWN')
+        (path/'_fpilot/attempt.json').write_text(json.dumps({'id':'wrong'}))
+        plan=file_lifecycle.preview('attempts',row['id'])
+        file_lifecycle.execute('attempts',row['id'],asset_ids=[plan['assets'][0]['id']])
+        with patch.object(ex,'ssh',side_effect=self.shell):file_lifecycle.tick()
+        self.assertTrue(path.exists())
+        self.assertEqual(file_lifecycle.list_assets()[0]['state'],'failed')
 
 
 class PlotTemporaryTests(unittest.TestCase):

@@ -31,7 +31,7 @@ export function projectTaskCounts(rows:{state:string}[]){return [
  ['在途',rows.filter(r=>['SUBMITTED','QUEUED','RUNNING','DISPATCHING','HELD','EXITING','COMMAND_RUNNING'].includes(r.state)).length],
  ['已结束',rows.filter(r=>r.state==='COMPLETED').length],['失败',rows.filter(r=>r.state==='FAILED').length],['待核查',rows.filter(r=>r.state==='UNKNOWN').length],
 ] as [string,number][];}
-export function WorkflowTaskStrip({rows,loading}:{rows:ResultAttempt[];loading:boolean}){return <div className="workflow-task-strip" aria-label="项目任务数量"><span>运行记录</span>{projectTaskCounts(rows).map(([label,count])=><span key={label}>{label}<b>{loading?'—':count}</b></span>)}</div>;}
+export function WorkflowTaskStrip({rows,loading}:{rows:ResultAttempt[];loading:boolean}){if(!rows.length)return null;return <div className="workflow-task-strip" aria-label="项目任务数量"><span>运行记录</span>{projectTaskCounts(rows).map(([label,count])=><span key={label}>{label}<b>{loading?'—':count}</b></span>)}</div>;}
 export function NodeTitle({label,readOnly,onRename}:{label:string;readOnly:boolean;onRename:(value:string,remember:boolean)=>void}){
  const [draft,setDraft]=useState<string|null>(null);
  const firstChange=useRef(true),composing=useRef(false);
@@ -60,7 +60,7 @@ export default function WorkflowSummary({project,node,rows,scan,onOpen,onRefresh
  const structure=node.data.structure,origin=node.data.structureOrigin as StructureOrigin|undefined;
  return <div className="workflow-summary">
   <div className="workflow-node-title"><NodeIcon kind={node.data.kind} size={24}/><NodeTitle label={node.data.label} readOnly={readOnly} onRename={onRename}/></div>
-  {node.data.kind==='structure'?<><div className="workflow-structure-facts"><strong>{structure?.formula||node.data.params.material||'尚未导入结构'}</strong>{structure&&<><span>{structure.atoms.length} 个原子</span><span>体积 {formatValue(structure.volume)} Å³</span><span className="summary-file">{structure.source.filename}</span></>}</div><button className="button primary" onClick={()=>onOpen('structure',node.id)}>打开结构详情<ArrowRight size={16}/></button>{origin&&<div className="structure-origin-summary"><details><summary>来源记录</summary><p>{origin.path}<br/>{origin.alias} · {origin.job_id||'未记录作业号'} · {statusLabel(origin.state)}</p>{origin.input_note&&<p>{origin.input_note}</p>}</details>{node.data.note&&<p className="structure-warning">{node.data.note}</p>}{structure?.edit&&<span>结构已编辑，原来源记录保留</span>}{origin.project_id===project.id&&project.nodes.some(n=>n.id===origin.node_id)&&<button className="text-button" onClick={()=>onOpen('results',origin.node_id,origin.attempt_id)}>查看来源任务</button>}</div>}</>
+  {node.data.kind==='structure'?<><div className="workflow-structure-facts"><strong>{structure?.formula||node.data.params.material||'尚未导入结构'}</strong>{structure&&<><span>{structure.atoms.length} 个原子</span><span>体积 {formatValue(structure.volume)} Å³</span><span className="summary-file">{structure.source.filename}</span></>}</div><button className="button primary" onClick={()=>onOpen('structure',node.id)}>{structure?"查看结构":"导入结构"}<ArrowRight size={16}/></button>{origin&&<div className="structure-origin-summary"><details><summary>来源记录</summary><p>{origin.path}<br/>{origin.alias} · {origin.job_id||'未记录作业号'} · {statusLabel(origin.state)}</p>{origin.input_note&&<p>{origin.input_note}</p>}</details>{node.data.note&&<p className="structure-warning">{node.data.note}</p>}{structure?.edit&&<span>结构已编辑，原来源记录保留</span>}{origin.project_id===project.id&&project.nodes.some(n=>n.id===origin.node_id)&&<button className="text-button" onClick={()=>onOpen('results',origin.node_id,origin.attempt_id)}>查看来源任务</button>}</div>}</>
    :node.data.kind==='scan'?<><ScanSummary cases={scan||[]} attempts={attempts} onCase={id=>onOpen('results',node.id,id)}/><button className="button primary" onClick={()=>onOpen('run',node.id)}>查看扫描批次<ArrowRight size={16}/></button><button className="text-button" onClick={()=>onOpen('config',node.id)}>配置扫描参数</button></>
    :<>
     {attempts.length>1&&<label className="summary-record-select">运行历史<select aria-label="节点摘要运行记录" value={current?.id} onChange={e=>{setChosen(e.target.value);onRecordChange(e.target.value);}}>{attempts.map(a=><option key={a.id} value={a.id}>{attemptLabel(a)}</option>)}</select></label>}
@@ -77,7 +77,7 @@ export default function WorkflowSummary({project,node,rows,scan,onOpen,onRefresh
         </dl>
         {['FAILED','UNKNOWN'].includes(current.state)&&<p className="summary-warning">{String(current.tracking_error||action.reason)}</p>}
       </>}
-    </>:<p className="summary-muted">{loading?'正在读取本机记录…':failed?'本机运行记录暂不可读':'尚无运行记录'}</p>}
+    </>:(loading||failed)&&<p className="summary-muted">{loading?'正在读取本机记录…':'本机运行记录暂不可读'}</p>}
     <button className="button primary" onClick={()=>onOpen(action.view,node.id,current?.id)}>{action.label}<ArrowRight size={16}/></button>
     {current&&<button className="text-button" onClick={()=>onOpen('config',node.id)}>打开计算配置</button>}
    </>}

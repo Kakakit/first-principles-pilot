@@ -74,7 +74,7 @@ export default function AnalysisCardComparison({project,ids,open,back}:Props){
       {runs.length>0&&<select aria-label={card.data.label+' 的分析版本'} value={selected?.id||''}
        onChange={e=>setVersions({...versions,[card.id]:e.target.value})}>
        {!selected&&<option value="" disabled>原选版本已不可用</option>}
-       {runs.map(run=><option key={run.id} value={run.id}>{run.id===current?'当前 · ':''}{time(run.created)} · {run.summary||run.name}</option>)}
+       {runs.map(run=><option key={run.id} value={run.id}>{run.id===current?'当前 · ':''}{time(run.created)} · {run.run_note||run.summary||run.name}</option>)}
       </select>}
       <button className="text-button" type="button" onClick={()=>open(card.id,selected?.id)}>打开卡片</button>
       {selected&&<small>{selected.name} · {source(selected)||'未记录来源'}{current&&current!==selected.id&&

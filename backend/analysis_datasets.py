@@ -125,17 +125,18 @@ def summary(kind, record, projects, attempts):
     if not names:
         sources = record.get('sources') or []
         names = [source.get('name') or '结构来源' for source in sources] if isinstance(sources, list) else []
+    note = record.get('run_note') if kind=='v2' else None
     manifest = record.get('manifest') or record.get('extension') or {}
     name = ('DFT–Wannier 能带叠图' if kind=='comparison' else manifest.get('name')) or ('极化比较' if record.get('kind') == 'polarization' else record.get('kind') or record.get('mode') or '历史分析')
     result = record.get('result') or {}
     return {'source_kind': kind, 'source_id': record['id'], 'project_id': owner,
             'project_name': project.get('name') or '未关联项目', 'source_names': names,
             'source_attempt_ids': ids, 'analysis_name': name, 'analysis_version': manifest.get('version') or '未记录',
-            'display_title':record.get('title') or ' · '.join([name,'／'.join(names)]).strip(' ·'),
+            'display_title':note or record.get('title') or ' · '.join([name,'／'.join(names)]).strip(' ·'),
             'created_at': record.get('created_at', ''), 'state': 'COMPLETED' if kind=='comparison' else record.get('state'),
             'summary': result.get('summary') or record.get('summary') or '',
             'warnings': result.get('warnings') or [], 'scientific_validation': record.get('scientific_validation') or 'NOT_PERFORMED',
-            'title': record.get('title') or ' · '.join([project.get('name') or '未关联项目', '／'.join(names), name, record.get('created_at', '')[:19].replace('T', ' ')])[:500]}
+            'title': (note or '')[:500] or record.get('title') or ' · '.join([project.get('name') or '未关联项目', '／'.join(names), name, record.get('created_at', '')[:19].replace('T', ' ')])[:500]}
 
 
 def source_record(kind, key):

@@ -25,7 +25,7 @@ export const catalog: Record<Kind, {label: string; en: string; description: stri
 };
 export type ReportPin={nodeId:string;analysisId:string;path:string};
 export type AnalysisBinding = {reports?:Record<string,ReportPin>;runIds?:string[];attemptId?:string;resultId?:string;report?:{nodeId:string;analysisId:string;path:string}};
-export type StepData = { analysisBinding?:AnalysisBinding; comparisonBaseline?:{nodeId:string;attemptId:string}; kind: Kind; label: string; note: string; params: Record<string, string>; executionMode:'vasp'|'wannier90'|'scan'|'program'|'analysis'; stageSequence:number; stageSlug:string; extensionId?:string; structure?:StructureDocument; parameters?:ParameterLayer; [key: string]: unknown };
+export type StepData = { analysisPreset?:import('./analysisPreset').AnalysisPreset; analysisBinding?:AnalysisBinding; comparisonBaseline?:{nodeId:string;attemptId:string}; kind: Kind; label: string; note: string; params: Record<string, string>; executionMode:'vasp'|'wannier90'|'scan'|'program'|'analysis'; stageSequence:number; stageSlug:string; extensionId?:string; structure?:StructureDocument; parameters?:ParameterLayer; [key: string]: unknown };
 export type Step = Node<StepData, 'step'>;
 export type Project = { remoteWorkspaceRoot?:string; remotePathPolicy?:'project-directory-v2'; remoteDirectories?:Record<string,string>; stagePolicy?:'kind-fixed-v1'; parameters?:ParameterProject; sharedPotcar?:{id:string;provenance_id?:string}; recipeRuntime?:unknown; id: string; name: string; remoteSlug?:string; nodes: Step[]; edges: Edge[]; updatedAt: string };
 export type Workspace = { activeId: string; projects: Project[] };
@@ -106,7 +106,7 @@ export function parseWorkspace(raw: string): Workspace {
 export function canConnect(nodes: Step[], edges: Edge[], source: string, target: string): boolean {
   if (source === target || !nodes.some(n=>n.id===source) || !nodes.some(n=>n.id===target) || nodes.find(n=>n.id===target)?.data.kind === 'structure' || edges.some(e=>e.source===source && e.target===target)) return false;
   const a=nodes.find(n=>n.id===source)!,b=nodes.find(n=>n.id===target)!,p={nodes,edges} as Project;
-  if(a.data.kind==='analysis'&&b.data.kind!=='analysis'||b.data.kind==='analysis'&&a.data.kind==='structure')return false;
+  if(a.data.kind==='analysis'||b.data.kind==='analysis'&&a.data.kind==='structure')return false;
   if(b.data.kind!=='analysis'&&a.data.kind==='program'&&b.data.kind!=='program'||b.data.kind==='program'&&a.data.kind==='structure')return false;
   const from=calculationKind(a,p),to=calculationKind(b,p);
   if(b.data.kind==='scan'&&!independentScan(b)&&!['relax','scf','wannier90'].includes(a.data.kind))return false;

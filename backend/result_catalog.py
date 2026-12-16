@@ -23,6 +23,7 @@ def listing(project_id=None):
     for item in datasets.available(project_id):
         rows.append({**item,'key':item['source_kind']+':'+item['source_id'],'kind':item['source_kind'],
             'title':item.get('display_title') or item['title'],'type':item['analysis_name'],'focus':'history:'+item['source_kind']+':'+item['source_id'],
+            'analysis_id':item['source_id'] if item['source_kind']=='v2' else None,
             'recycle_kind':datasets.SOURCES[item['source_kind']][2],'producer_kind':'analysis' if item['source_kind']=='v2' else None})
     for item in datasets.list_records(project_id):
         rows.append({**item,'key':'snapshot:'+item['id'],'kind':'snapshot','source_id':item['id'],

@@ -12,8 +12,8 @@ from threading import RLock
 
 from . import attempt_operations, execution as ex, recycle, remote_cleanup, remote_paths, site_registration
 
-ATTEMPT_END = {'PREPARED', 'COMPLETED', 'FAILED', 'CANCELLED'}
-ANALYSIS_END = {'COMPLETED', 'FAILED', 'NOT_APPLICABLE'}
+ATTEMPT_END = {'PREPARED', 'COMPLETED', 'FAILED', 'CANCELLED', 'CANCELED', 'INTERRUPTED'}
+ANALYSIS_END = {'COMPLETED', 'FAILED', 'NOT_APPLICABLE', 'CANCELLED', 'CANCELED', 'INTERRUPTED'}
 OWNERS = {'attempts', 'analyses', 'local-analyses', 'plots'}
 RETRY = {'pending', 'running', 'waiting', 'unknown'}
 DONE = {'deleted', 'already_missing'}
@@ -90,7 +90,7 @@ def _record(kind,key):
     except FileNotFoundError:return None
 
 
-def _candidate(kind,record):
+def _candidate(kind,record,*,identity_only=False):
     from .calculation_nodes import owner
     if kind=='attempts':
         alias=(record.get('config') or {}).get('alias')
@@ -103,7 +103,7 @@ def _candidate(kind,record):
         path=record.get('remote_dir') or record.get('remote_dir_planned') or record.get('remote_path_absolute')
         if not path and kind=='analyses' and record.get('remote_analysis_root'):
             path=remote_paths.join_workspace(record['remote_analysis_root'],record['id'])
-        node=_analysis_owner(record) if kind=='analyses' else record.get('node_id')
+        node=_analysis_owner(record) if kind=='analyses' and not identity_only else record.get('node_id')
         connection=record.get('remote_connection')
     if not alias or not isinstance(path,str) or (kind=='analyses' and record.get('location')=='local'):
         return None
@@ -128,15 +128,59 @@ def remember(kind,key,record=None):
         else:_store({**asset,'recorded_at':ex.now(),'retained_at':ex.now(),'target':_target(record,kind)})
 
 
+def analysis_cleanup_state(record):
+    if record.get('location')=='local' or not (recycle.ROOT/'cleanup.sqlite3').exists():
+        return None
+    asset=_candidate('analyses',record,identity_only=True)
+    if not asset:return None
+    with _DB_LOCK, closing(sqlite3.connect(str(recycle.ROOT/'cleanup.sqlite3'),timeout=10)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='cleanup_assets'").fetchone():return None
+        row=db.execute('SELECT state FROM cleanup_assets WHERE id=?',(asset['id'],)).fetchone()
+        return row[0] if row else None
+
+
+def analysis_cleanup_preview(key,project_id):
+    from . import extension_runs, extension_protocol
+    record=extension_runs.get(key)
+    if record.get('project_id')!=project_id or recycle.inactive('analyses',key,record):
+        raise ValueError('原分析已回收或不属于当前项目')
+    asset=_candidate('analyses',record)
+    if not asset or record['id']!=key:
+        raise ValueError('此分析没有可清理的远端目录')
+    saved=_stored(asset['id']) or asset
+    remote_only=[]
+    outputs={item['path']:item for item in record.get('outputs',[])}
+    outputs.update(record.get('remote_outputs') or {})
+    for name,fact in outputs.items():
+        try:
+            local=extension_protocol.inside(extension_runs.directory(key)/'outputs',name)
+            if local.stat().st_size==fact['size_bytes']:continue
+        except (ValueError,OSError):pass
+        remote_only.append(name)
+    return {**_public(saved),'owner_state':record.get('state'),'blocked':_check(asset,record),'remote_only':sorted(remote_only),
+            'incomplete':record.get('collection_state')!='COMPLETED'}
+
+
+def clean_analysis_directory(key,payload):
+    # A single owned directory only. Never recycle the analysis or its sources.
+    from . import extension_runs
+    extension_runs.directory(key)
+    with attempt_operations.locked({key}):
+        plan=analysis_cleanup_preview(key,payload.get('project_id'))
+        if plan['blocked']:raise ValueError(plan['blocked'])
+        if plan['state'] not in ('retained','failed','blocked') or plan['recovery_required']:
+            raise ValueError('清理状态已改变，请刷新记录或到回收站核对原操作')
+        if any(plan[field]!=payload.get(field) for field in ('id','remote_only','incomplete')):
+            raise ValueError('目录或本机副本已变化，请重新预览')
+        remember('analyses',key)
+        return queue([plan['id']])
+
+
 def before_purge(kind,key):
     if kind not in OWNERS:return
     record=_record(kind,key)
     if not record:return
     remember(kind,key,record)
-    active=(kind=='attempts' and record.get('state') not in ATTEMPT_END or
-            kind=='analyses' and record.get('state') not in ANALYSIS_END|{'QUEUED','WAIT_RESOURCE'})
-    if active:
-        raise ValueError('远端任务尚无明确终态，保留本地跟踪记录；终态核实后可彻底清理')
 
 
 def _attempt_dependents(key, recycling_analyses=()):
@@ -168,19 +212,21 @@ def _check(asset,record,recycling_analyses=()):
         return None
     if kind=='attempts':
         frozen=(record or asset.get('target'))
-        if not frozen or frozen.get('state') not in ATTEMPT_END:
-            return '等待任务结束并确认终态'
+        if not frozen:return '原运行目录信息缺失'
         try:remote_cleanup.validate_record(frozen)
         except (ValueError,TypeError,KeyError) as exc:return str(exc)
-        refs=_attempt_dependents(key,recycling_analyses)
-        if refs:return '仍有来源引用 · '+'、'.join(refs[:8])
+        if not asset.get('manual_cleanup'):
+            refs=_attempt_dependents(key,recycling_analyses)
+            if refs:return '仍有来源引用 · '+'、'.join(refs[:8])
     elif kind=='analyses':
         from .file_transfers import dependents
         refs=dependents('analysis',key)
         if refs:return '仍有文件收集引用 · '+'、'.join(refs[:8])
         analysis=record or asset.get('target') or {}
-        if analysis.get('state') not in ANALYSIS_END:
-            return '等待分析结束并确认终态'
+        from . import extension_presentations as views
+        view=views.current(key)
+        if view and view.get('status')=='GENERATING' and view.get('location')!='local' and views.process_alive(view.get('owner_pid')):
+            return '正在生成远端展示，请等待生成结束'
         if analysis.get('adopted_completed_analysis') is True and analysis.get('original_analysis_remote_path'):
             return '这是补登记的分析，记录引用外部结果。原始分析目录不属于此回收操作。'
         if not re.fullmatch(r'[a-f0-9]{32}',key) or not asset['path'].endswith('/'+key):
@@ -206,7 +252,7 @@ def _target(record,kind):
 
 
 def _public(asset):
-    fields=('target','connection','token','verify_only','recovery_preview','expected_identity')
+    fields=('target','connection','token','verify_only','recovery_preview','expected_identity','manual_cleanup')
     return {**{k:v for k,v in asset.items() if k not in fields},
             'recovery_required':asset['state']=='blocked' and bool(asset.get('verify_only'))}
 
@@ -241,7 +287,9 @@ def preview(kind,key,project_id=None,project=None):
         asset=_candidate(owner_kind,record)
         if asset:
             saved=_stored(asset['id'])
-            assets.append({**_public(saved or asset),'blocked':_check(asset,record,recycling_analyses)})
+            refs=_attempt_dependents(owner_key,recycling_analyses) if owner_kind=='attempts' else []
+            assets.append({**_public(saved or asset),'owner_state':record.get('state'),
+                           'references':refs,'blocked':_check({**asset,'manual_cleanup':True},record,recycling_analyses)})
         elif kind=='analyses' and record.get('location')=='local':
             remote_note='这次分析在本机运行，结果只保存在本机。'
     plan={'kind':kind,'key':key,'records':[{'kind':k,'key':v} for k,v in candidates],'assets':assets}
@@ -306,8 +354,12 @@ def queue(asset_ids,allowed=None,check_operation=None):
             record=_record(asset['kind'],asset['key'])
             if record:
                 asset['target']=_target(record,asset['kind'])
-            blocker=_check(asset,record)
+                asset['owner_state']=record.get('state')
             original=asset.get('operation') if asset.get('verify_only') else None
+            # Only a fresh explicit selection may waive the scheduler-status gate.
+            if not original and check_operation is None:
+                asset['manual_cleanup']=True
+            blocker=_check(asset,record)
             asset.update(operation=original or operation,state='blocked' if blocker else 'pending',error=blocker,
                          requested_at=ex.now(),token=asset.get('token') or uuid.uuid4().hex)
             _store(asset)
@@ -371,11 +423,11 @@ def preview_recovery(asset_id):
         record=_record(asset['kind'],asset['key'])
         target=record or asset['target']
         connection=site_registration.connection_identity(asset['alias'])
-        blocker=_check(asset,record) or _host_blocker(asset,target,connection)
+        blocker=_check({**asset,'manual_cleanup':True},record) or _host_blocker(asset,target,connection)
         if blocker:raise ValueError(blocker)
         script=_directory_setup(asset)+'''test ! -e "$hold" && test ! -L "$hold"
 test -d "$dest" && test ! -L "$dest"
-'''+_ownership_checks(asset,target)+_directory_identity()+'printf "FPILOT_CLEANUP_IDENTITY=%s\\n" "$identity"\n'
+'''+_ownership_checks({**asset,'manual_cleanup':True},target)+_directory_identity()+'printf "FPILOT_CLEANUP_IDENTITY=%s\\n" "$identity"\n'
         receipt=ex.ssh(asset['alias'],script,timeout=30,stdout_limit=3000,mutating=False)
         match=re.search(r'^FPILOT_CLEANUP_IDENTITY=([0-9: .+\-]+)$',receipt.get('stdout',''),re.M)
         if receipt.get('exit_code')!=0 or receipt.get('stdout_truncated') or not match:
@@ -393,9 +445,9 @@ def confirm_recovery(asset_id,token):
         if not frozen or frozen['token']!=token or frozen['expires_at']<=time.time():
             raise ValueError('当前目录的预览已失效，请重新预览')
         record=_record(asset['kind'],asset['key'])
-        blocker=_check(asset,record)
+        blocker=_check({**asset,'manual_cleanup':True},record)
         if blocker:raise ValueError(blocker)
-        new={**asset,'operation':uuid.uuid4().hex,'token':uuid.uuid4().hex,'state':'pending','error':None,
+        new={**asset,'manual_cleanup':True,'operation':uuid.uuid4().hex,'token':uuid.uuid4().hex,'state':'pending','error':None,
              'verify_only':False,'expected_identity':frozen['identity'],'connection':frozen['connection'],'requested_at':ex.now()}
         for key in ('recovery_preview','checked_at','finished_at'):new.pop(key,None)
         _store(new,previous=asset)
@@ -471,7 +523,7 @@ printf 'FPILOT_CLEANUP=deleted\n'
 
 def _ownership_checks(asset,target):
     if asset['kind']=='attempts':
-        checks=remote_cleanup._script(target,list_files=False)
+        checks=remote_cleanup._script(target,list_files=False,check_scheduler=not asset.get('manual_cleanup'))
     elif asset['kind']=='temporary':
         identity=shlex.quote(asset['key'])
         python=shlex.quote(target['python'])
@@ -523,6 +575,11 @@ def _advance(asset):
         if blocker:
             _store({**asset,'state':'blocked','error':blocker});return
         target=record or asset['target']
+        if not asset.get('manual_cleanup') and not verify_only and (
+                asset['kind']=='attempts' and target.get('state') not in ATTEMPT_END or
+                asset['kind']=='analyses' and target.get('state') not in ANALYSIS_END):
+            _store({**asset,'state':'blocked','error':'任务状态未确认，请重新选择此目录并确认清理'})
+            return
         blocker=_host_blocker(asset,target)
         if blocker:
             state='waiting' if asset['alias'] in site_registration.removed_records() else 'blocked'
@@ -559,5 +616,11 @@ def tick():
             current=_stored(asset['id'])
             if current and current['state'] in RETRY:
                 _store({**current,'error':str(exc)[:500]})
+    # Host operations use an exclusive nonblocking lock. One worker per host
+    # keeps a confirmed batch from competing with itself.
+    groups={}
+    for asset in rows:groups.setdefault(asset['alias'],[]).append(asset)
+    def advance_host(group):
+        for asset in group:advance(asset)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(advance,rows))
+        list(pool.map(advance_host,groups.values()))

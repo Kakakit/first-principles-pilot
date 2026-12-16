@@ -47,6 +47,12 @@ def package_for(record,frozen):
 
 
 def schedule(key,frozen=False):
+    from . import attempt_operations
+    with attempt_operations.locked({key}):
+        return _schedule(key,frozen)
+
+
+def _schedule(key,frozen):
     from . import extension_runs as runs
     record=runs.get(key)
     if record['state']!='COMPLETED':raise ValueError('请先核对原分析结束状态，再更新展示')
@@ -64,6 +70,10 @@ def schedule(key,frozen=False):
             frozen_presentation.get('location')=='local' or (previous or {}).get('location')=='local')
         local_renderer=presentation.get('location')=='local' or local_legacy
         python=(record.get('runtime') or {}).get('python') or __import__('sys').executable
+        if not local_renderer and record['location']!='local':
+            from . import file_lifecycle
+            if record.get('remote_cleanup_state') in file_lifecycle.RETRY|file_lifecycle.DONE:
+                raise ValueError('远端分析目录已清理或正在清理，无法重新生成远端展示')
         if local_renderer:
             from .extension_environments import resolve
             python=resolve(record['extension_id'],'local')['python']

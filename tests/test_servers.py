@@ -5,15 +5,18 @@ import unittest
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from isolated_settings import isolate_settings
 from backend import servers, candidate_pool
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.old=servers.ROOT;servers.ROOT=Path(self.temp.name)
+        self.machine_settings = isolate_settings(self, servers.ROOT, server_files=True)
         (servers.ROOT/'.ssh').mkdir();(servers.ROOT/'.ssh/config').write_text('Host jutai-1\n')
         self.home=patch.object(Path,'home',return_value=servers.ROOT);self.home.start()
         self.config=copy.deepcopy(servers.DEFAULT)
     def tearDown(self):
+        self.machine_settings.close()
         self.home.stop();servers.ROOT=self.old;self.temp.cleanup()
     def probe(self,status='FULLY_IDLE',free=48,alias=None,node='node01'):
         alias=alias or self.config['alias']
@@ -43,7 +46,7 @@ class ServerTests(unittest.TestCase):
         response=servers.read_config()
         self.assertIn('registered_profiles',response)
         self.assertEqual({item['alias'] for item in response['registered_profiles']},
-                         {'gengzi-187','jutai-1','jutai-2','jutai-3','jutai-4','jutai-5'})
+                         set(servers.load_registry()['hosts']))
 
     def test_validate_rejects_incomplete_runtime_without_guessing(self):
         (servers.ROOT/'.ssh/config').write_text('Host jutai-1 jutai-2\n')

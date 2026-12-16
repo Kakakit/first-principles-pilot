@@ -6,6 +6,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from isolated_settings import isolate_settings
 from backend import execution as ex
 from backend import remote_paths
 
@@ -60,6 +61,27 @@ class ExecutionTests(unittest.TestCase):
             link=Path(tmp)/'other';link.mkdir();Path(root).rmdir();Path(root).symlink_to(link)
             result=subprocess.run(['bash','-c',guard],capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0)
+
+    def test_manual_prepare_keeps_unparseable_parameter_as_advice(self):
+        manifest={'ready':True,'dependencies':[],'errors':[],'stage':'scf','node_id':'n',
+                  'parameter_review':'advisory-v1','incar_mode':'complete'}
+        raw=b'# manual\nISTART=custom\nNCORE=6\nLCALCPOL=.TRUE.\n'
+        files={name:b'test\n' for name in ('POSCAR','KPOINTS','POTCAR')};files['INCAR']=raw
+        project={'id':'manual-p','name':'Manual','remoteSlug':'manual','nodes':[{'id':'n','data':{
+                 'kind':'scf','executionMode':'vasp','stageSequence':3,'stageSlug':'scf'}}]}
+        config={'alias':'jutai-5','vasp_executable':'/opt/vasp_std','remote_workspace_root':'$HOME/work'}
+        rendered={'resource_ready':True,'profile':{'node':'node02','ppn':4},'script':'#!/bin/bash\ntrue\n'}
+        receipt={'exit_code':0,'stdout':'FPILOT_ROOT_ABS=/home/user/work\nFPILOT_ROOT_SNAPSHOT=1:2:3:4\n','stderr':''}
+        with patch.object(ex.servers,'preview',return_value=rendered), \
+             patch.object(ex,'bundle',return_value=(manifest,files)), \
+             patch.object(ex,'frozen_project',return_value=project), \
+             patch.object(ex.servers.pbs,'audit_inputs',return_value={'status':'FAIL','errors':['invalid ISTART value']}), \
+             patch.object(ex,'ssh',return_value=receipt):
+            record=ex.prepare.__wrapped__('c'*64,config,'','node02',cores=4)
+        self.assertEqual(record['final_incar'],raw.decode())
+        self.assertEqual(record['effective_input']['initialization']['ISTART'],'CUSTOM')
+        self.assertFalse(record['input_audit']['errors'])
+        self.assertIn('invalid ISTART value',record['input_audit']['warnings'])
 
     def test_prepare_binds_frozen_identity_and_records_remote_snapshot(self):
         config = {'alias': 'jutai-5', 'vasp_executable': '/opt/vasp_std',
@@ -189,10 +211,13 @@ class ExecutionTests(unittest.TestCase):
         interpreter = patch('backend.remote_transport._interpreter', return_value='/usr/bin/python3')
         interpreter.start(); self.addCleanup(interpreter.stop)
         self.temp=tempfile.TemporaryDirectory();self.old=ex.ROOT;ex.ROOT=Path(self.temp.name)
+        self.machine_settings = isolate_settings(self, ex.ROOT)
         self.config={'alias':'jutai-5'};self.profile={'node':'node02','ppn':64}
         self.files={k:b'test\n' for k in ('INCAR','POSCAR','KPOINTS','POTCAR')}
         self.manifest={'ready':True,'dependencies':[],'errors':[],'stage':'scf'}
-    def tearDown(self):ex.ROOT=self.old;self.temp.cleanup()
+    def tearDown(self):
+        self.machine_settings.close()
+        ex.ROOT=self.old;self.temp.cleanup()
     def record(self):
         r={'id':'a','state':'PREPARED','config':self.config,'node':'node02','cores':None,'reason':'',
            'profile':self.profile,'bundle_id':'b','path_schema':'fpilot.remote-attempt-path',

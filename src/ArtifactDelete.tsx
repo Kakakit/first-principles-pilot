@@ -45,7 +45,8 @@ export default function ArtifactDelete({projectId,attemptId,path,onClose,onDelet
  return <dialog ref={dialog} className="history-confirm" style={{maxHeight:'calc(100dvh - 48px)',overflowY:'auto',boxSizing:'border-box',width:'min(720px, calc(100vw - 40px))'}} aria-label="确认删除远端文件" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
   <h2>永久删除此文件？</h2><p className="cleanup-record-label">{path}</p>
   <p>仅删除所选远端普通文件，无法撤销。本机冻结包、下载副本及任务历史保留。</p>
-  {data&&data.path===path&&<><p>服务器：{data.alias} · 大小：{size(data.size_bytes)}</p><div className="remote-result-path"><code>{data.remote_path}</code></div><p>attempt：{data.attempt_id}<br/>任务：{statusLabel(data.state)} · job ID：{data.job_id||'待核查'} · 调度核查：{data.scheduler_state||'待核查'}</p>
+  {data&&data.path===path&&<><p>服务器：{data.alias} · 大小：{size(data.size_bytes)}</p><div className="remote-result-path"><code>{data.remote_path}</code></div><p>attempt：{data.attempt_id}<br/>任务：{statusLabel(data.state)} · job ID：{data.job_id||'待核查'} · 调度核查：{data.scheduler_state==='UNVERIFIED'?'未确认结束':data.scheduler_state||'待核查'}</p>
+   {data.scheduler_state==='UNVERIFIED'&&<p className="handoff-warning">无法确认任务已结束。仍可删除此文件，删除不会取消作业，可能导致运行中的任务失败。</p>}
    <p>确认有效至 {new Date(data.expires_at).toLocaleString()}。硬链接或仍打开的文件可能不会立即释放全部空间{data.link_count>1?`（当前硬链接 ${data.link_count} 个）`:''}。</p>
    {data.references.length>0?<><p className="handoff-warning">已知或潜在引用如下，仍可确认删除。缺少此来源的后续准备或派发会停止；原计划与授权保留。</p><ul>{data.references.map(r=><li key={r.kind+r.id}>{kinds[r.kind]||r.kind} · {r.id} · {r.state?statusLabel(r.state):'冻结计划'} · {r.relation} · {r.certainty}</li>)}</ul></>:<p>未发现已记录的下游引用。</p>}
    {data.note&&<p>{data.note}</p>}</>}

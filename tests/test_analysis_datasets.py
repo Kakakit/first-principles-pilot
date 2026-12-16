@@ -59,6 +59,7 @@ class AnalysisDatasetTests(unittest.TestCase):
             self.assertEqual({row['kind'] for row in rows},{'attempt','v2'})
             item=next(row for row in rows if row['kind']=='v2')
             self.assertEqual(item['focus'],'history:v2:'+self.record['id'])
+            self.assertEqual(item['analysis_id'],self.record['id'])
             datasets.register('v2',self.record['id'],'independent copy','')
             self.assertEqual({row['kind'] for row in result_catalog.listing(self.project['id'])},{'attempt','v2','snapshot'})
             self.assertEqual(result_catalog.listing('other-project'),[])

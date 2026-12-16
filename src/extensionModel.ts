@@ -3,7 +3,7 @@ export type ExtensionSource={kind:'structure';poscar:string;name?:string;origina
 export type ExtensionManifest={revision?:string;id:string;name:string;version:string;description:string;installed:boolean;enabled:boolean;error?:string;contexts:string[];stages:string[];sources:{min:number;max:number};inputs:Array<{role:string;title:string;names:string[];max_bytes:number;required?:boolean}>;execution:{locations:string[];timeout_seconds:number;preferred_location?:string};dependencies:string[];doctor?:{ready:boolean;missing:string[];reason:string;python?:string};options_schema:Record<string,any>;ui_schema:Record<string,any>;blockers?:string[];blocking_issues?:ActionIssue[];runtime?:PythonRuntime;runtime_doctor?:EnvironmentDoctor;environment_checking?:boolean};
 export type ResolvedSource={owner_node_id?:string;node_id?:string;files_incomplete?:boolean;refreshing?:boolean;needs_refresh?:boolean;host_state?:string;id:string;name:string;stage:string;kind:string;files:Array<{name:string;size_bytes:number}>;alias?:string;state:string;sha256?:string;input_summary?:{seed?:string;parent_attempt_id?:string;parent_name?:string;elements?:string[];spinors?:boolean|string;num_wann?:number;energy_reference?:{fermi_eV?:number;attempt_id?:string}}};
 export type Presentation={id:string;location?:'source'|'local';status:'GENERATING'|'READY'|'FAILED';version:string;error?:string;manifest?:{entry_html:string;assets:Array<{path:string;media_type:string}>}};
-export type Analysis={owner_node_id?:string;upstream_artifacts?:Record<string,{title:string;producer_name:string;created_at?:string;analysis_id:string;path:string}>;progress_detail?:string;upstream_artifact?:{analysis_id:string;path:string};options?:Record<string,unknown>;preparation_state?:string;analysis_started?:boolean;computation_state?:string;collection_state?:string;collection_error?:string;id:string;project_id?:string;state:string;presentation?:Presentation;presentation_supported?:boolean;last_checked_at?:string;refresh_message?:string;refresh_busy?:boolean;created_at:string;extension_id:string;manifest:ExtensionManifest;location:string;exit_code?:number;job_id?:string;remote_dir?:string;runtime?:PythonRuntime;runtime_doctor?:EnvironmentDoctor;error?:string;check?:{status:string;reason:string};sources:Array<{id:string;name:string;sha256?:string;attempt_id?:string}>;scientific_validation:string;result?:{summary:string;warnings:string[];tables:Array<{title:string;columns:Array<{key:string;label:string;unit:string}>;rows:Record<string,unknown>[]}>;curves:Array<{title:string;x_label:string;x_unit:string;y_label:string;y_unit:string;series:Array<{label:string;points:number[][]}>}>};outputs:Array<{path:string;label:string;media_type:string;size_bytes:number;available:boolean;unavailable_reason?:string}>};
+export type Analysis={run_note?:string;title?:string;remote_cleanup_state?:string;remote_dir_planned?:string;owner_node_id?:string;upstream_artifacts?:Record<string,{title:string;producer_name:string;created_at?:string;analysis_id:string;path:string}>;progress_detail?:string;upstream_artifact?:{analysis_id:string;path:string};options?:Record<string,unknown>;preparation_state?:string;analysis_started?:boolean;computation_state?:string;collection_state?:string;collection_error?:string;id:string;project_id?:string;state:string;presentation?:Presentation;presentation_supported?:boolean;last_checked_at?:string;refresh_message?:string;refresh_busy?:boolean;created_at:string;extension_id:string;manifest:ExtensionManifest;location:string;exit_code?:number;job_id?:string;remote_dir?:string;runtime?:PythonRuntime;runtime_doctor?:EnvironmentDoctor;error?:string;check?:{status:string;reason:string};sources:Array<{id:string;name:string;sha256?:string;attempt_id?:string}>;scientific_validation:string;result?:{summary:string;warnings:string[];tables:Array<{title:string;columns:Array<{key:string;label:string;unit:string}>;rows:Record<string,unknown>[]}>;curves:Array<{title:string;x_label:string;x_unit:string;y_label:string;y_unit:string;series:Array<{label:string;points:number[][]}>}>};outputs:Array<{path:string;label:string;media_type:string;size_bytes:number;available:boolean;unavailable_reason?:string}>};
 export function defaults(schema:Record<string,any>):any {
  if('default' in schema)return structuredClone(schema.default);
  if(schema.type==='object')return Object.fromEntries(Object.entries(schema.properties||{}).flatMap(([key,value])=>{const v=defaults(value as Record<string,any>);return v===undefined?[]:[[key,v]];}));
@@ -63,4 +63,37 @@ export function remoteOutputPath(directory:string|undefined,name:string):string|
  const root=directory?.trim();
  if(!root||/[\x00-\x1f]/.test(root)||name.startsWith('/')||/[\\\x00-\x1f]/.test(name)||name.split('/').some(p=>p==='..'||p==='.'))return undefined;
  return root.replace(/\/+$/,'')+'/outputs'+(name?'/'+name:'');
+}
+
+
+const componentLabels:Record<string,string[]>={interval:['下限','上限'],vector:['X','Y','Z'],mesh:['N₁','N₂','N₃']};
+
+// Compile the JSON-only manifest into RJSF's per-item UI. Never mutate a frozen schema.
+export function parameterLayout(ui:ExtensionManifest['ui_schema'],schema:Record<string,any>){
+ const layout=structuredClone(ui);
+ for(const [name,field] of Object.entries<any>(schema.properties||{})){
+  const settings=layout[name]?.['ui:options'];
+  if(!settings)continue;
+  const {control,unit,labels}=settings;
+  if(unit)layout[name]['ui:title']=(field.title||name)+' / '+unit;
+  if(!Object.hasOwn(componentLabels,control))continue;
+  const titles=labels||componentLabels[control],item=layout[name].items||{};
+  Object.assign(settings,{addable:false,removable:false,orderable:false});
+  layout[name].items=(_:unknown,index:number)=>({...item,'ui:title':titles[index]});
+ }
+ return layout;
+}
+
+export function intervalIssues(manifest:ExtensionManifest,options:Record<string,unknown>):ActionIssue[]{
+ return Object.entries(options).flatMap(([key,v])=>{
+  if(manifest.ui_schema[key]?.['ui:options']?.control!=='interval'||!Array.isArray(v)||v.length!==2||
+    !v.every(Number.isFinite)||v[0]<=v[1])return [];
+  return [{code:'extension.interval',message:(manifest.options_schema.properties[key].title||key)+'的下限不能大于上限',
+    target:{page:'results',subpage:'post',field:'extension.options.'+key+'.1'}}];
+ });
+}
+
+
+export function analysisRunTitle(row:Pick<Analysis,'run_note'|'title'|'manifest'>){
+ return row.run_note?.trim()||row.title?.trim()||row.manifest.name;
 }

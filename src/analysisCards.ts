@@ -1,34 +1,35 @@
-import type {Step} from './model';
+import type {Step,Workspace} from './model';
 import {createContext} from 'react';
 import type {Analysis,ExtensionManifest} from './extensionModel';
-import type {ArtifactRule} from './extensionProjectArtifact';
 
 export const AnalysisTitles=createContext<Record<string,string>>({});
 export const NewAnalysisContext=createContext<((nodeId:string,attemptId:string,extension:ExtensionManifest)=>void)|undefined>(undefined);
 export const PinAnalysisContext=createContext<((record:Analysis)=>void)|undefined>(undefined);
 
-export function analysisConsumers(record:Analysis,packages:ExtensionManifest[]){
-  if(record.state!=='COMPLETED')return [];
-  return packages.flatMap(extension=>{
-    const ui=extension.ui_schema;
-    const rules:ArtifactRule[]=ui?.['ui:projectArtifacts']||(ui?.['ui:projectArtifact']?[ui['ui:projectArtifact']]:[]);
-    return rules.filter(rule=>extension.enabled&&rule.producer===record.extension_id&&
-      (rule.match!=='same_sources'||rule.source_count===undefined||record.sources.length===rule.source_count)&&
-      record.outputs.some(file=>file.path===rule.path&&file.available)).map(rule=>({extension,rule}));
-  });
-}
-
-export function matchingSourceIds(record:{attempt_id?:string}[],selection:({kind:'attempt';attempt_id:string}|{kind:'structure'})[]){
-  const actual=record.map(s=>s.attempt_id).sort();
-  const expected=selection.flatMap(s=>s.kind==='attempt'?[s.attempt_id]:[]).sort();
-  return actual.length===expected.length&&actual.every((id,i)=>id===expected[i]);
-}
-
 export function cardRunIds(current?:{resultId?:string;runIds?:string[]},next?:string){
   return [...new Set([...(current?.runIds||[]),current?.resultId,next].filter((id):id is string=>Boolean(id)))];
 }
 
-export type CompletedAnalysis={id:string;created:string;sources:(string|null)[];summary:string;name:string};
+export function removeAnalysisRun(workspace:Workspace,id:string){
+ let changed=false;
+ const projects=workspace.projects.map(project=>{
+  let removed=false;
+  const nodes=project.nodes.map(node=>{
+   const binding=node.data.analysisBinding;
+   if(node.data.kind!=='analysis'||!binding||!cardRunIds(binding).includes(id))return node;
+   removed=true;
+   const runIds=cardRunIds(binding).filter(key=>key!==id);
+   const resultId=binding.resultId===id?runIds.at(-1):binding.resultId;
+   return {...node,data:{...node.data,analysisBinding:{...binding,runIds,resultId}}};
+  });
+  if(!removed)return project;
+  changed=true;
+  return {...project,nodes,updatedAt:new Date().toISOString()};
+ });
+ return changed?{...workspace,projects}:workspace;
+}
+
+export type CompletedAnalysis={id:string;run_note?:string;created:string;sources:(string|null)[];summary:string;name:string};
 export function comparisonRuns(node:Step,completed:Map<string,CompletedAnalysis>){
   const binding=node.data.analysisBinding;
   const runs=cardRunIds(binding).flatMap(id=>completed.get(id)??[])

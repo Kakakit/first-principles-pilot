@@ -104,6 +104,27 @@ def catalog_record(record, kind):
             result['items'].append(_item(record, kind, fact, origin, locations, 'RECORDED'))
         else:
             result['warnings'].append(path + ' 的文件副本暂不可用')
+    # Include host receipts even when the extension only returns inline tables.
+    # Declared artifacts keep their IDs if a package uses a reserved filename.
+    used = {item['reference']['artifact_id'] for item in result['items']}
+    base = extension_runs.directory(record['id'])
+    for name, label in [('outputs/result.json', '结果摘要'), ('analysis.json', '来源与运行记录'),
+                        ('stdout.log', '标准输出'), ('stderr.log', '错误日志')]:
+        try:
+            local = extension_protocol.inside(base, name)
+            stamp = local.stat()
+        except (ValueError, OSError):
+            continue
+        if not stamp.st_size and name.endswith('.log'):
+            continue
+        path = local.name
+        while path in used:
+            path = 'host/' + path
+        used.add(path)
+        location = {'kind': 'local', 'path': str(local)}
+        fact = {'path': path, 'label': label, 'size_bytes': stamp.st_size, 'mtime_ns': stamp.st_mtime_ns,
+                'modified_at': datetime.fromtimestamp(stamp.st_mtime, timezone.utc).isoformat()}
+        result['items'].append(_item(record, kind, fact, location, [location], 'RECORDED'))
     return result
 
 

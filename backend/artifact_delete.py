@@ -13,9 +13,6 @@ from . import artifacts, execution as ex, recycle, remote_paths
 from .attempt_operations import locked
 from .storage import ROOT
 
-ACTIVE = {'SUBMITTED', 'QUEUED', 'RUNNING', 'HELD', 'DISPATCHING', 'EXITING'}
-
-
 def relative(value):
     if (not isinstance(value, str) or not value or len(value) > 4096 or '\x00' in value
             or '\n' in value or value.startswith('/') or any(p in ('', '.', '..') for p in value.split('/'))):
@@ -35,11 +32,6 @@ def target(project_id, key):
     if root != remote_paths.absolute_attempt_path(record['remote_workspace_root_abs'], ex.attempt_path(record)['relative']):
         raise ValueError('冻结目录与本机记录不符')
     return record
-
-
-def ensure_stoppable(record):
-    if record.get('state') in ACTIVE or record.get('state') not in ('COMPLETED', 'FAILED', 'CANCELLED', 'UNKNOWN'):
-        raise ValueError('任务仍在途或尚未形成可核验终态；禁止删除文件')
 
 
 def _bound_files(value, key, root):
@@ -132,7 +124,8 @@ def _remote(record, path, action, operation=None):
                'scheduler': ex.scheduler_name(record),
                'terminal_evidence': (record.get('evidence') or {}).get('scheduler_state')}
     if operation:
-        payload.update(file_identity=operation['file_identity'], root_identity=operation['root_identity'])
+        payload.update(file_identity=operation['file_identity'], root_identity=operation['root_identity'],
+                       reviewed_unverified=operation.get('scheduler_state')=='UNVERIFIED')
     source = Path(__file__).with_name('artifact_delete_remote.py').read_text()
     command = shlex.quote(_interpreter(record['config']['alias'])) + ' -c ' + shlex.quote(source) + ' ' + shlex.quote(json.dumps(payload))
     receipt = ex.ssh(record['config']['alias'], command, timeout=120, stdout_limit=16000)
@@ -149,7 +142,6 @@ def preview(project_id, key, path):
     path = relative(path)
     with locked({key}):
         record = target(project_id, key)
-        ensure_stoppable(record)
         # Recover an uncertain operation first; never create a fresh destructive retry.
         for file in (ROOT / 'artifact-deletions').glob('*.json'):
             previous = json.loads(file.read_text())
@@ -211,10 +203,9 @@ def remove(project_id, key, path, token, confirmed=False):
         if datetime.fromisoformat(operation['expires_at']) < datetime.now(timezone.utc):
             raise ValueError('删除预览已过期，请重新预览')
         record = target(project_id, key)
-        ensure_stoppable(record)
-        if (artifacts._identity(record) != operation['source_identity'] or record['state'] != operation['state']
+        if (artifacts._identity(record) != operation['source_identity']
                 or references(record, path) != operation['references']):
-            raise ValueError('任务身份、状态或下游引用发生变化，请重新预览')
+            raise ValueError('任务身份或下游引用发生变化，请重新预览')
         operation.update(result='IN_FLIGHT', started_at=ex.now())
         _save(operation)
         try:

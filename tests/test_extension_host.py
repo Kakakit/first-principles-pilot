@@ -34,6 +34,30 @@ class ExtensionHostTests(unittest.TestCase):
     def payload(self,key='structure-volume-statistics',**extra):return {'extension_id':key,'sources':[{'kind':'structure','poscar':SI}], 'options':{'include_elements':True},**extra}
     def execute(self,payload):
         result=runs.start(payload);runs._execute(result['analysis_id']);return runs.get(result['analysis_id'])
+    def test_run_note_is_per_record_and_does_not_change_analysis_inputs(self):
+        self.install()
+        record=self.execute(self.payload(run_note='  第一组参数  '))
+        key=record['id']
+        self.assertEqual(record['run_note'],'第一组参数')
+        path=runs.directory(key)
+        before=[p.read_bytes() for p in (path/'request.json',path/'outputs/result.json')]
+        self.assertNotIn('run_note',json.loads(before[0]))
+        payload=dict(project_id=record['project_id'],previous='第一组参数',run_note='复核')
+        with self.assertRaises(ValueError):runs.update_note(key,{**payload,'project_id':'other'})
+        with self.assertRaises(ValueError):runs.update_note(key,{**payload,'run_note':'x'*2001})
+        runs.update_note(key,payload)
+        self.assertEqual(runs.comparison_choices(record['project_id'])[0]['run_note'],'复核')
+        with self.assertRaisesRegex(ValueError,'其他窗口'):runs.update_note(key,payload)
+        self.assertEqual(before,[p.read_bytes() for p in (path/'request.json',path/'outputs/result.json')])
+        second=runs.start(self.payload())['analysis_id']
+        with self.assertRaisesRegex(ValueError,'结束后'):runs.update_note(second,{**payload,'previous':''})
+        raw=runs.get(second)
+        raw.update(state='FAILED')
+        runs.save(raw)
+        runs.update_note(second,{**payload,'previous':'','run_note':'失败样本'})
+        self.assertEqual(runs.get(second)['run_note'],'失败样本')
+        self.assertEqual(runs.get(key)['run_note'],'复核')
+
     def test_renamed_template_installs_runs_and_uninstalls_with_history(self):
         package=self.root/'copy';shutil.copytree(TEMPLATE,package)
         manifest=json.loads((package/'extension.manifest.json').read_text());manifest.update(id='my-volume',name='My volume');p.atomic_json(package/'extension.manifest.json',manifest)
@@ -46,6 +70,13 @@ class ExtensionHostTests(unittest.TestCase):
         self.assertEqual(runs.get(record['id'])['state'],'COMPLETED')
         self.assertTrue(runs.output(record['id'],'elements.csv')[0].is_file())
         self.assertEqual((package/'fixtures/POSCAR').read_text(),(TEMPLATE/'fixtures/POSCAR').read_text())
+    def test_remote_failure_includes_last_error(self):
+        receipt={'exit':{'exit_code':2},'logs':{'doctor.err':'warning','stderr.log':'[run] invalid kmesh\n'}}
+        with patch.object(remote,'inspect',return_value=receipt):
+            result=runs._refresh({'id':'a'*32,'location':'ssh','runtime':{'python':sys.executable}})
+        self.assertEqual(result['state'],'FAILED')
+        self.assertIn('invalid kmesh',result['error'])
+
     def test_remote_timeout_reports_the_stage_that_did_not_finish(self):
         doctor = {'schema':'fpilot.extension-doctor.v2','ready':True,'missing':[]}
         check = {'schema':'fpilot.extension-check.v2','status':'APPLICABLE','reason':'ready'}
@@ -75,10 +106,14 @@ class ExtensionHostTests(unittest.TestCase):
     def test_interrupted_input_preparation_resumes_same_frozen_analysis(self):
         self.install('sample-attempt');self.mock_attempts({'aa':{'POSCAR':SI.encode(),'OUTCAR':b'out'}})
         payload={'extension_id':'sample-attempt','project_id':'project','sources':[{'kind':'attempt','attempt_id':'aa'}],'options':{'tolerance':1e-8}}
-        with patch.object(remote,'source_pull',side_effect=ValueError('input transfer interrupted')):
+        def interrupted(source,name,target):
+            target.write_bytes(b'x'*len(SI.encode()))
+            raise ValueError('input transfer interrupted')
+        with patch.object(remote,'source_pull',side_effect=interrupted):
             record=self.execute(payload)
         self.assertEqual(record['preparation_state'],'FAILED');self.assertFalse(record.get('analysis_started'))
         key=record['id'];sources=copy.deepcopy(record['sources'])
+        self.assertFalse((runs.directory(key)/'inputs/source_01/POSCAR').exists())
         with patch.object(runs,'schedule') as schedule:
             refreshed=runs.refresh(key);schedule.assert_called_once_with(key)
         self.assertEqual(refreshed['state'],'QUEUED');self.assertEqual(refreshed['sources'],sources)
@@ -146,47 +181,61 @@ class ExtensionHostTests(unittest.TestCase):
         self.stack.enter_context(patch.object(artifacts,'refresh',side_effect=lambda key:{'files':[{'name':name,'path':name,'size_bytes':len(data),'modified_at':'2026-10-01T00:00:00+00:00'} for name,data in files[key].items()]}))
         def pull(source,name,target):raw=files[source['attempt_id']][name];target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(raw);return raw
         self.stack.enter_context(patch.object(remote,'source_pull',side_effect=pull))
-    def test_report_chain_rejects_stale_preview_and_runs_from_both_snapshots(self):
-        files={'aa':{'POSCAR':SI.encode(),'OUTCAR':b'synthetic'}}
-        self.mock_attempts(files)
-        common={'project_id':'project','sources':[{'kind':'attempt','attempt_id':'aa'}],'options':{'tolerance':0}}
-        rules=[]
-        refs={}
-        for role in ('occupation','centroid'):
-            self.install(role)
-            producer=self.execute({**common,'extension_id':role})
-            self.assertEqual(producer['state'],'COMPLETED',producer.get('error'))
-            filename='statistics.json'
-            refs[role]={'analysis_id':producer['id'],'path':filename}
-            rules.append(dict(field=role,title=role,producer=role,path=filename,match='same_sources'))
-        folder=attempt_package(self.root/'grouping-fixture','grouping-fixture')
+    def test_import_rejects_report_dependencies_without_replacing_installed_package(self):
+        original=self.install('sample-attempt')
+        folder=attempt_package(self.root/'update')
         path=folder/'extension.manifest.json'
         manifest=json.loads(path.read_text())
-        manifest['ui_schema']['ui:projectArtifacts']=rules
-        for rule in rules:
-            manifest['options_schema']['properties'][rule['field']]={'type':'string','format':'data-url'}
+        rule=dict(field='wf',title='WF',producer='other',path='wf.json',match='same_sources')
+        manifest['options_schema']['properties']['wf']={'type':'string','format':'data-url'}
+        for key,value in [('ui:projectArtifact',rule),('ui:projectArtifacts',[rule])]:
+            manifest['ui_schema']={key:value}
+            p.atomic_json(path,manifest)
+            # Frozen snapshots remain inspectable. New imports may not depend on them.
+            p.inspect_package(folder)
+            from jsonschema import Draft7Validator
+            schema=json.loads((BASE/'resources/extension-protocol/manifest.schema.json').read_text())
+            self.assertFalse(Draft7Validator(schema).is_valid(manifest))
+            with self.assertRaisesRegex(ValueError,'原始计算文件'):
+                p.install_directory(folder)
+            self.assertEqual(original['revision'],p.installed('sample-attempt')['revision'])
+
+    def test_already_installed_optional_report_package_uses_only_original_structure(self):
+        # Simulate an installation from before report input support was retired.
+        folder=self.root/'old-package'
+        shutil.copytree(TEMPLATE,folder)
+        path=folder/'extension.manifest.json'
+        manifest=json.loads(path.read_text())
+        manifest['options_schema']['properties']['reference']={'type':'string','format':'data-url'}
+        manifest['ui_schema']['ui:projectArtifact']=dict(field='reference',title='Reference',
+            producer='missing-producer',path='ref.json',match='project')
         p.atomic_json(path,manifest)
-        script=folder/'scripts/cli.py'
-        script.write_text(script.read_text().replace('def analyze(request):','''def analyze(request):
-    import json,base64
-    for role in ('occupation','centroid'):
-        assert json.loads(base64.b64decode(request['options'][role].split(',')[1]))['fixture'] is True'''))
-        p.install_directory(folder)
-        payload={**common,'extension_id':'grouping-fixture','upstream_artifacts':refs}
-        payload['preview_id']=runs.preview(payload)['preview_id']
-        path=runs.directory(refs['occupation']['analysis_id'])/'outputs/statistics.json'
-        original=path.read_bytes()
-        path.write_bytes(original.replace(b'true',b'null'))
-        with self.assertRaisesRegex(ValueError,'重新预览'):
-            runs.start(payload)
-        path.write_bytes(original)
-        payload['preview_id']=runs.preview(payload)['preview_id']
-        key=runs.start(payload)['analysis_id']
-        path.unlink()
-        runs._execute(key)
-        record=runs.get(key)
+        with patch.object(p,'require_independent_package'):
+            legacy=p.install_directory(folder)
+        with patch.object(runs,'project_artifacts',side_effect=AssertionError('no producer lookup')):
+            record=self.execute(self.payload())
         self.assertEqual(record['state'],'COMPLETED',record.get('error'))
-        self.assertEqual(set(record['upstream_artifacts']),set(refs))
+        self.assertEqual(record['result']['tables'][0]['rows'][0]['atoms'],2)
+        self.assertNotIn('reference',record['options'])
+        self.assertNotIn('upstream_artifact',record)
+        archive=io.BytesIO()
+        with zipfile.ZipFile(archive,'w') as z:
+            for file in folder.rglob('*'):
+                if file.is_file():z.write(file,file.relative_to(folder))
+        with self.assertRaisesRegex(ValueError,'原始计算文件'):
+            p.import_zip(base64.b64encode(archive.getvalue()))
+        self.assertEqual(p.installed(manifest['id'])['revision'],legacy['revision'])
+
+    def test_stale_report_clients_blocked_before_looking_up_any_files(self):
+        from backend.extension_preflight import preflight
+        self.install()
+        with patch.object(runs,'describe_sources') as describe, patch.object(runs,'get') as get:
+            for fn in (preflight,runs.preview,runs.check,runs.start):
+                for key in ('upstream_artifact','upstream_artifacts'):
+                    with self.subTest(fn=fn.__name__,key=key), self.assertRaisesRegex(ValueError,'上游报告'):
+                        fn(self.payload(**{key:{'analysis_id':'legacy'}}))
+            describe.assert_not_called()
+            get.assert_not_called()
 
     def test_two_sources_preserve_result_units_and_lineage(self):
         self.install('sample-attempt')
@@ -397,7 +446,7 @@ class ExtensionHostTests(unittest.TestCase):
             shutil.copytree(dest,remote_dir);request=copy.deepcopy(request)
             request['output_dir']=str(remote_dir/'outputs');request['result_file']=str(remote_dir/'outputs/result.json')
             for values in request['inputs'].values():
-                for item in values:item['path']=str(remote_dir/'inputs'/Path(item['path']).name)
+                for item in values:item['path']=str(remote_dir/Path(item['path']).relative_to(dest))
             p.atomic_json(remote_dir/'request.json',request);return str(remote_dir)
         def direct(record):
             response=subprocess.run(['bash',str(remote_dir/'launch.sh')],capture_output=True,text=True);return {'exit_code':response.returncode,'stdout':response.stdout,'stderr':response.stderr}
@@ -445,13 +494,44 @@ class ExtensionHostTests(unittest.TestCase):
         self.assertIn('cp --reflink=auto',ssh.call_args.args[1])
         text=ssh.call_args.args[1];self.assertIn('dest=/workspace/project/analyses/'+record['id'],text);self.assertIn('stat -c',text);self.assertIn('cp --',text);self.assertNotIn('sha256',text);self.assertNotIn('ln ',text)
 
+    def test_source_directories_preserve_original_names_and_sparse_roles(self):
+        from backend.extension_preflight import delivery_summary
+        self.install('sample-attempt')
+        files={k:{'POSCAR':SI.encode(),'OUTCAR':k.encode()} for k in ('aa','bb','cc')}
+        files['aa']['EXTRA']=b'a'
+        files['cc']['EXTRA']=b'c'
+        self.mock_attempts(files)
+        sources=runs.describe_sources([dict(kind='attempt',attempt_id=k) for k in files],'project')
+        manifest=copy.deepcopy(p.installed('sample-attempt')['manifest'])
+        manifest['sources']['max']=3
+        manifest['inputs'].append(dict(role='extra',title='Extra',names=['EXTRA'],required=False,max_bytes=50))
+        manifest['inputs'].append(dict(manifest['inputs'][1],role='again'))
+        record=dict(id='check',manifest=manifest,sources=sources,location='local',options={})
+        with patch.object(remote,'source_pull',wraps=remote.source_pull) as pull:
+            inputs=runs._input_request(record,self.root/'task')['inputs']
+            self.assertEqual(pull.call_count,8)
+        self.assertEqual(inputs['outcar'],inputs['again'])
+        for k,number in (('aa',1),('cc',3)):
+            item=next(r for r in inputs['extra'] if r['source_id']==k)
+            self.assertEqual(Path(item['path']),self.root/'task'/'inputs'/f'source_{number:02d}'/'EXTRA')
+            self.assertEqual(Path(item['path']).read_bytes(),files[k]['EXTRA'])
+        self.assertEqual([Path(i['path']).read_bytes() for i in inputs['outcar']],[b'aa',b'bb',b'cc'])
+        lines,size=delivery_summary(runs.preview_binding(record,manifest),manifest)
+        self.assertEqual(size,0)
+        self.assertTrue(any('来源 2 · Extra · 可选，未提供' in line for line in lines))
+        self.assertTrue(any('inputs/source_03/EXTRA' in line for line in lines))
+        sources[2]['chosen_files']={'extra':'missing'}
+        problems=runs.blockers(manifest,sources)
+        self.assertIn('来源 3',problems[0])
+        self.assertEqual(problems.issues[0]['target']['field'],'extension.input.3.extra')
+
     def test_large_input_staging_and_progress_are_read_only(self):
         payload=self.remote_payload('ssh')
         receipt=runs.start(payload);record=runs.get(receipt['analysis_id'])
         dest=runs.directory(record['id'])
         (dest/'launch.sh').write_text('fixture')
-        item={'name':'seed.mmn','remote_path':'/workspace/seed.mmn','size_bytes':2,'mtime_epoch':1}
-        request={'inputs':{'wf':[item],'duplicate':[dict(item)]}}
+        item={'source_id':'a','name':'seed.mmn','remote_path':'/workspace/seed.mmn','size_bytes':2,'mtime_epoch':1}
+        request={'sources':[{'id':'a'}],'inputs':{'wf':[item],'duplicate':[dict(item)]}}
         folder=remote.analysis_directory(record)
         with patch.object(ex,'ssh',return_value={'exit_code':0,'stdout':folder}) as ssh:
             remote.stage(record,dest,request)
@@ -467,6 +547,53 @@ class ExtensionHostTests(unittest.TestCase):
             self.assertIn('seed.mmn',runs.progress(record['id'])['label'])
             self.assertFalse(ssh.call_args.kwargs['mutating'])
             self.assertEqual(runs.get(record['id'])['state'],'DISPATCHING')
+
+    def test_wannier_staging_without_bwrap_or_clone(self):
+        dest=self.root/'local'
+        (dest/'package').mkdir(parents=True)
+        (dest/'launch.sh').write_text('fixture')
+        record={'runtime':{'alias':'fixture','python':sys.executable},'remote_analysis_root':str(self.root/'remote')}
+        # Simulate GNU cp on a filesystem without cloning, also on macOS.
+        shim = """
+bwrap() { return 1; }
+cp() {
+    test "$1" = --reflink=auto || return 1
+    shift 2
+    command cp "$1" "$2"
+}
+"""
+        if sys.platform == 'darwin':
+            shim += """
+stat() {
+    if test "$2" = '%s:%Y'; then command stat -f '%z:%m' "$4"; else command stat -f '%z' "$4"; fi
+}
+"""
+        def execute(alias,command,data,**kwargs):
+            proc=subprocess.run(['bash','-c',shim+command],input=data,capture_output=True)
+            return dict(exit_code=proc.returncode,stdout=proc.stdout.decode(),stderr=proc.stderr.decode())
+        for index,name in enumerate(('wannier90.2_hr.dat','wannier90.1_tb.dat')):
+            record['id']=str(index)*32
+            source=self.root/name
+            with source.open('wb') as stream:
+                stream.write(b'hamiltonian')
+                stream.truncate(artifacts.MAX_PULL_BYTES+1)
+            original=source.stat()
+            item=dict(source_id='third',name=name,remote_path=str(source),size_bytes=original.st_size,mtime_epoch=int(original.st_mtime))
+            with patch.object(ex,'ssh',side_effect=execute):
+                folder=remote.stage(record,dest,{'sources':[{'id':k} for k in ('a','b','third')],
+                    'options':{'note':'__WORKDIR__'},'inputs':{'hamiltonian':[item]}})
+            target=Path(folder)/'inputs'/'source_03'/name
+            delivered=json.loads((Path(folder)/'request.json').read_text())
+            self.assertEqual(delivered['inputs']['hamiltonian'][0]['path'],str(target))
+            self.assertEqual(delivered['options']['note'],'__WORKDIR__')
+            self.assertFalse(target.samefile(source))
+            self.assertEqual(target.stat().st_mode & 0o777,0o400)
+            self.assertEqual(source.stat().st_mode,original.st_mode)
+            self.assertEqual(target.read_bytes(),source.read_bytes())
+        record['id']='f'*32
+        item['mtime_epoch']-=1
+        with patch.object(ex,'ssh',side_effect=execute), self.assertRaisesRegex(ValueError,'来源 1.*修改时间'):
+            remote.stage(record,dest,{'sources':[{'id':'third'}],'inputs':{'hamiltonian':[item]}})
 
     def test_partial_staging_records_frozen_location_before_first_write(self):
         payload=self.remote_payload('ssh')
@@ -543,7 +670,7 @@ class ExtensionHostTests(unittest.TestCase):
             shutil.copytree(dest,remote_dir);request=copy.deepcopy(request);request['output_dir']=str(remote_dir/'outputs');request['result_file']=str(remote_dir/'outputs/result.json')
             for values in request['inputs'].values():
                 for item in values:
-                    target=remote_dir/'inputs'/Path(item['path']).name;target.parent.mkdir(exist_ok=True);target.write_bytes(files[item['source_id']][item['name']]);item['path']=str(target)
+                    target=remote_dir/Path(item['path']).relative_to(dest);target.parent.mkdir(exist_ok=True);target.write_bytes(files[item['source_id']][item['name']]);item['path']=str(target)
             p.atomic_json(remote_dir/'request.json',request);return str(remote_dir)
         def direct(record):
             response=subprocess.run(['bash',str(remote_dir/'launch.sh')],capture_output=True,text=True,timeout=35);return {'exit_code':response.returncode,'stdout':response.stdout,'stderr':response.stderr}

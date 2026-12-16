@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from isolated_settings import isolate_settings
 from backend import chain_runs as chains, execution as ex, inputs
 
 
@@ -13,6 +14,7 @@ class ChainRunTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        self.machine_settings = isolate_settings(self, self.root)
         self.ex_patch = patch.object(ex, 'ROOT', self.root)
         self.input_patch = patch.object(inputs, 'ROOT', self.root)
         self.ex_patch.start()
@@ -44,6 +46,7 @@ class ChainRunTests(unittest.TestCase):
                             'LDAU': 'false'}}}}
 
     def tearDown(self):
+        self.machine_settings.close()
         self.input_patch.stop()
         self.ex_patch.stop()
         self.temp.cleanup()

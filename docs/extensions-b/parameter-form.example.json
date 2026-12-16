@@ -8,8 +8,14 @@
         "items": {"type": "string", "minLength": 1}, "default": [],
         "description": "从来源选择元素。没有元素清单时，可逐个添加元素符号。"
       },
-      "energy_min": {"type": "number", "title": "能量下限 / eV", "default": -4},
-      "energy_max": {"type": "number", "title": "能量上限 / eV", "default": 4},
+      "energy_window": {
+        "type": "array", "title": "能量范围", "minItems": 2, "maxItems": 2,
+        "items": {"type": "number"}, "default": [-4, 4]
+      },
+      "axis": {
+        "type": "array", "title": "参考方向", "minItems": 3, "maxItems": 3,
+        "items": {"type": "number"}, "default": [0, 0, 1]
+      },
       "reference": {
         "type": "string", "title": "能量参考", "default": "source",
         "oneOf": [{"const": "source", "title": "读取来源"}, {"const": "manual", "title": "手动指定"}]
@@ -32,27 +38,29 @@
           "required": ["site", "label"]
         }
       },
-      "report": {"type": "string", "format": "data-url", "title": "补充报告（可选）"},
+      "user_parameters": {"type": "string", "format": "data-url", "title": "用户自定义参数表（可选）"},
       "caption": {"type": "string", "title": "图题"},
       "notes": {"type": "string", "title": "分析备注"}
     },
-    "required": ["energy_min", "energy_max", "reference", "mesh"],
+    "required": ["energy_window", "axis", "reference", "mesh"],
     "if": {"properties": {"reference": {"const": "manual"}}, "required": ["reference"]},
     "then": {"required": ["reference_ev"]}
   },
   "ui_schema": {
     "ui:groups": [
       {"title": "分析对象", "fields": ["elements"]},
-      {"title": "能量范围与采样", "fields": ["energy_min", "energy_max", "reference", "reference_ev", "mesh"]},
+      {"title": "能量范围与采样", "fields": ["energy_window", "axis", "reference", "reference_ev", "mesh"]},
       {"title": "输出设置", "fields": ["export_table", "precision", "caption", "notes"]},
-      {"title": "高级设置", "fields": ["mapping", "report"], "collapsed": true}
+      {"title": "高级设置", "fields": ["mapping", "user_parameters"], "collapsed": true}
     ],
     "ui:visibility": {"reference_ev": {"field": "reference", "equals": "manual"}},
     "elements": {"ui:widget": "checkboxes", "ui:options": {"source_enum": "elements", "orderable": false}},
     "reference": {"ui:widget": "radio"},
-    "mesh": {"ui:options": {"orderable": false, "addable": false, "removable": false}},
+    "energy_window": {"ui:options": {"control": "interval", "unit": "eV"}},
+    "axis": {"ui:options": {"control": "vector", "reuse": "reset"}},
+    "mesh": {"ui:options": {"control": "mesh", "labels": ["沿 a*", "沿 b*", "沿 c*"]}},
     "mapping": {"ui:options": {"orderable": false}},
-    "report": {"ui:options": {"accept": ".json"}},
+    "user_parameters": {"ui:options": {"accept": ".json"}},
     "caption": {"ui:options": {"fullWidth": true}},
     "notes": {"ui:widget": "textarea", "ui:options": {"rows": 3}}
   }

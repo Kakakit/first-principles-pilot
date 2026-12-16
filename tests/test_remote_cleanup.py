@@ -1,4 +1,4 @@
-"""Permanent remote deletion requires an exact, terminal, previewed attempt."""
+"""Permanent remote deletion requires an exact, previewed attempt."""
 import json
 import tempfile
 import unittest
@@ -42,10 +42,10 @@ class RemoteCleanupTest(unittest.TestCase):
                     ex.get(key)
                 self.assertTrue((Path(temporary) / 'deleted-attempts' / (key + '.json')).exists())
 
-    def test_nonterminal_and_unmaterialized_child_block_deletion(self):
+    def test_missing_path_blocks_deletion_and_pending_children_are_identified(self):
         key = 'a' * 32
         with patch.object(ex, 'get', return_value={'id':key,'project_id':'project','state':'RUNNING'}):
-            with self.assertRaisesRegex(ValueError, '仍显示此任务在途'):
+            with self.assertRaisesRegex(ValueError, '布局'):
                 remote_cleanup.preview('project',key)
         child = {'id':'c'*32,'state':'PREPARED','dependency_snapshot':{'upstream_attempt_id':key}}
         with patch.object(ex, 'db') as database:

@@ -335,7 +335,7 @@ def move(kind, key, project=None, project_id=None, cascade=None):
         if project_id is None and record.get('attempt_id'):
             from .execution import get
             project_id=get(record['attempt_id']).get('project_id')
-        label = (record.get('manifest') or {}).get('name') or record.get('title') or record.get('reason') or key[:12]
+        label = (record.get('run_note') or '')[:100] or (record.get('manifest') or {}).get('name') or record.get('title') or record.get('reason') or key[:12]
     else:
         if not isinstance(project, dict) or project.get('id') != key:
             raise ValueError('请提供完整项目备份')

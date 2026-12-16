@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 from pathlib import Path
+from isolated_settings import isolate_settings
 from backend import inputs, execution
 
 
@@ -16,6 +17,7 @@ class InputTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.old = inputs.ROOT
         inputs.ROOT = Path(self.temp.name)
+        self.machine_settings = isolate_settings(self, inputs.ROOT)
         structure = json.loads((Path(__file__).parent / 'fixtures/Si.structure.json').read_text())
         self.potcar = b'TITEL = PAW_PBE Si 05Jan2001\nLEXCH = PE\nENMAX = 245.0;\nEnd of Dataset\n'
         key = inputs.upload_potcar(base64.b64encode(self.potcar).decode())['id']
@@ -69,6 +71,7 @@ class InputTests(unittest.TestCase):
         self.assertTrue(any('尚未应用' in err for err in inputs.generate(self.project,'c')['errors']))
 
     def tearDown(self):
+        self.machine_settings.close()
         inputs.ROOT = self.old
         self.temp.cleanup()
 

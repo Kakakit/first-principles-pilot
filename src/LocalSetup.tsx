@@ -5,13 +5,6 @@ import {requestJson,errorMessage} from './apiClient';
 import {openSettings} from './submissionDefaults';
 import {useSettingsDraft} from './useSubmissionDraft';
 
-export function FirstRunNotice(){
- const [show,setShow]=useState(false);
- useEffect(()=>{void requestJson('/api/local-setup').then(v=>setShow(v.first_run&&!sessionStorage.getItem('fpilot-setup-later'))).catch(()=>{});const done=()=>setShow(false);window.addEventListener('fpilot:setup-completed',done);return()=>window.removeEventListener('fpilot:setup-completed',done);},[]);
- if(!show)return null;
- return <div className="first-run-notice" role="status"><div><strong>欢迎使用计算工作台</strong><span>先确认本机路径，再登记服务器与脚本。已有结构可直接导入。</span></div><button className="button primary" onClick={()=>openSettings('data')}>开始设置</button><button className="button" onClick={()=>{sessionStorage.setItem('fpilot-setup-later','1');setShow(false);}}>稍后设置</button></div>;
-}
-
 type Values={workspace:string;research_root:string;port:number;worker_enabled:boolean;worker_mode:'track'|'advance'};
 type Setup={current:Partial<Values>&{potcar_library?:string};saved:Partial<Values>;python:string;python_version:string};
 export default function LocalSetup({group='data'}:{group?:'data'|'worker'}){
