@@ -17,7 +17,7 @@ FAKE=BASE/'tests/fixtures/fake_tb2j'
 
 
 def options():
-    return {'mode':'auto','energy_source':'frozen','magnetic_elements':['Fe'],'magnetic_atoms':[],'kmesh':[5,5,5],'emin_ev':-14,'emax_ev':0,'nz':100,'nproc':1,'orb_decomposition':True,'groupby':'spin','basis_confirmed':True,'orbital_mapping':[],'description':'synthetic protocol acceptance'}
+    return {'mode':'auto','energy_source':'frozen','magnetic_elements':['Fe'],'magnetic_atoms':[],'kmesh':[5,5,5],'emin_ev':-14,'emax_ev':0,'nz':100,'nproc':1,'orb_decomposition':True,'groupby':'spin','basis_confirmed':True,'description':'synthetic protocol acceptance'}
 
 
 def request(root,mode='spinor',combination='hr'):
@@ -107,13 +107,6 @@ class TB2JV2Tests(unittest.TestCase):
     def test_mismatched_cell_atom_order_num_wann_and_completion_fail(self):
         for i,(role,old,new) in enumerate([('wannier-input','6 0 0','7 0 0'),('wannier-input','Fe 0 0 0','O 0 0 0'),('wannier-input','num_wann = 4','num_wann = 5'),('wannier-output','All done','unfinished')]):
             req=request(self.root/str(i),'collinear','tb');item=req['inputs'][role][1];p=Path(item['path']);p.write_text(p.read_text().replace(old,new));item['size_bytes']=p.stat().st_size;self.check_reason(req)
-    def test_mapping_group_sum_residual_and_raw_unmapped_ordinals(self):
-        req=request(self.root);req['options']['orbital_mapping']=[{'atom_index':1,'orbital_index':1,'label':'confirmed dxy','group':'user t2g'},{'atom_index':3,'orbital_index':1,'label':'confirmed dz2','group':'user eg'}];self.cli('run',req)
-        data=json.loads((self.root/'outputs/exchange.json').read_text());group=data['groups'][0];self.assertAlmostEqual(group['mapped_group_sum_meV'],0.5);self.assertAlmostEqual(group['mapped_minus_J_meV'],0.5-1.2345678901234567);self.assertEqual(data['orbital'][1]['label_j'],'orb_2');self.assertEqual(data['orbital_mapping'],req['options']['orbital_mapping'])
-    def test_duplicate_mapping_and_zero_atom_index_fail_before_run(self):
-        req=request(self.root);row={'atom_index':0,'orbital_index':1,'label':'test'};req['options']['orbital_mapping']=[row];self.assertIn('映射',self.check_reason(req));row['atom_index']=1;req['options']['orbital_mapping'].append(copy.deepcopy(row));self.assertIn('映射',self.check_reason(req))
-    def test_out_of_actual_matrix_mapping_keeps_raw_products(self):
-        req=request(self.root);req['options']['orbital_mapping']=[{'atom_index':1,'orbital_index':3,'label':'too large'}];path=self.root/'request.json';path.write_text(json.dumps(req));r=subprocess.run([sys.executable,str(BASE/'scripts/cli.py'),'run','--request',str(path)],capture_output=True,text=True,env={**os.environ,'PYTHONPATH':str(FAKE)},timeout=35);self.assertEqual(r.returncode,2);self.assertIn('实际',r.stderr);self.assertTrue((self.root/'outputs/TB2J_results/TB2J.pickle').is_file())
     def test_unknown_format_fails_and_preserves_native_outputs(self):
         req=request(self.root);path=self.root/'request.json';path.write_text(json.dumps(req));r=subprocess.run([sys.executable,str(BASE/'scripts/cli.py'),'run','--request',str(path)],capture_output=True,text=True,env={**os.environ,'PYTHONPATH':str(FAKE),'TB2J_TEST_FORMAT':'unknown'},timeout=35);self.assertEqual(r.returncode,2);self.assertIn('未知',r.stderr);self.assertTrue((self.root/'outputs/TB2J_results/exchange.out').exists());self.assertFalse((self.root/'outputs/result.json').exists())
     def test_missing_soc_tensor_fails_and_preserves_native_outputs(self):

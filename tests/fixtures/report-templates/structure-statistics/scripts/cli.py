@@ -2,7 +2,7 @@
 """Working, standard-library-only example. Copy this package and rename its ID."""
 import csv,math
 from pathlib import Path
-from protocol_cli import main,file,dump,artifact
+from protocol_cli import main,file,dump,artifact,NotApplicable
 
 def geometry(path):
     lines=path.read_text(encoding='utf-8-sig').splitlines()
@@ -23,7 +23,13 @@ def geometry(path):
     return volume,elements,counts
 
 def check(request):
-    geometry(file(request,'structure'));return '完整几何可用于统计'
+    try:
+        geometry(file(request,'structure'))
+        low,high=request['options'].get('volume_window',[0,100])
+        if low>high:raise ValueError('体积下限大于上限')
+    except ValueError as exc:
+        raise NotApplicable(str(exc)) from exc
+    return '完整几何可用于统计'
 
 def analyze(request):
     volume,elements,counts=geometry(file(request,'structure'))
@@ -35,6 +41,9 @@ def analyze(request):
         writer=csv.writer(stream);writer.writerow(['element','count']);writer.writerows(zip(elements,counts))
     tables=[{'title':'几何统计','columns':[{'key':'volume','label':'体积','unit':'Å³'},{'key':'atoms','label':'原子数','unit':''}], 'rows':[{'volume':volume,'atoms':sum(counts)}]}]
     if request['options'].get('include_elements',True): tables.append({'title':'元素明细','columns':[{'key':'element','label':'元素','unit':''},{'key':'count','label':'数量','unit':''}], 'rows':[{'element':e,'count':n} for e,n in zip(elements,counts)]})
-    return {'summary':f'体积 {volume:.6f} Å³；{sum(counts)} 个原子','tables':tables,'artifacts':[artifact(out/'statistics.json','统计 JSON'),artifact(out/'elements.csv','元素 CSV','text/csv')],'warnings':['几何统计不代表 DFT 输入合理或数值收敛。']}
+    low,high=request['options'].get('volume_window',[0,100])
+    warnings=['几何统计不代表 DFT 输入合理或数值收敛。']
+    if not low<=volume<=high:warnings.append('体积超出指定标记范围。')
+    return {'summary':f'体积 {volume:.6f} Å³，{sum(counts)} 个原子','tables':tables,'artifacts':[artifact(out/'statistics.json','统计 JSON'),artifact(out/'elements.csv','元素 CSV','text/csv')],'warnings':warnings}
 
 if __name__=='__main__':raise SystemExit(main(check,analyze))

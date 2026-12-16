@@ -12,8 +12,22 @@ def clean(value):
 def dump(path,value):
     Path(path).write_text(json.dumps(clean(value),ensure_ascii=False,indent=2,allow_nan=False)+'\n',encoding='utf-8')
 
-def file(request,role,index=0):
-    return Path(request['inputs'][role][index]['path'])
+class NotApplicable(ValueError):
+    pass
+
+
+def file(request,role,index=0,*,optional=False):
+    """Index addresses the full source list, never a sparse role array."""
+    if not 0<=index<len(request['sources']):
+        raise NotApplicable(f'缺少来源 {index+1}')
+    source=request['sources'][index]['id']
+    matches=[i for i in request['inputs'].get(role,[]) if i['source_id']==source]
+    if not matches and optional:
+        return None
+    if len(matches)!=1:
+        raise NotApplicable(f'来源 {index+1} 的 {role} 需要一个明确文件')
+    return Path(matches[0]['path'])
+
 
 def artifact(path,label,media_type='application/json'):
     return {'path':Path(path).name,'label':label,'media_type':media_type}
@@ -59,6 +73,6 @@ def main(check,analyze):
         dump(target,payload)
         print(json.dumps({'schema':'fpilot.extension-run.v2','result_file':str(target)},ensure_ascii=False));return 0
     except Exception as exc:
-        if args.action=='check':
+        if args.action=='check' and isinstance(exc,NotApplicable):
             print(json.dumps({'schema':'fpilot.extension-check.v2','status':'NOT_APPLICABLE','reason':str(exc)},ensure_ascii=False));return 0
         print(str(exc),file=sys.stderr);return 2

@@ -1,8 +1,8 @@
 {
   "schema": "fpilot.extension.v2",
   "id": "example-structure-statistics",
-  "name": "示例 · 结构统计报告",
-  "version": "2.0.0",
+  "name": "示例 · 结构统计",
+  "version": "2.1.0",
   "description": "统计当前几何的晶胞体积、原子数和元素数量，不判定计算收敛。",
   "entrypoint": "scripts/cli.py",
   "contexts": [
@@ -29,8 +29,7 @@
   "execution": {
     "locations": [
       "local",
-      "ssh",
-      "scheduler"
+      "ssh"
     ],
     "timeout_seconds": 300
   },
@@ -43,13 +42,45 @@
         "type": "boolean",
         "title": "显示元素明细",
         "default": true
+      },
+      "volume_window": {
+        "type": "array",
+        "title": "体积标记范围",
+        "description": "仅在体积超出区间时提示，保留全部原始结果。",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "number",
+          "minimum": 0
+        },
+        "default": [
+          0,
+          100
+        ]
       }
     },
     "required": [
       "include_elements"
     ]
   },
-  "ui_schema": {},
+  "ui_schema": {
+    "ui:groups": [
+      {
+        "title": "显示设置",
+        "fields": [
+          "include_elements",
+          "volume_window"
+        ]
+      }
+    ],
+    "volume_window": {
+      "ui:options": {
+        "control": "interval",
+        "unit": "Å³",
+        "reuse": "reset"
+      }
+    }
+  },
   "outputs": [
     "table",
     "file"

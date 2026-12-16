@@ -875,17 +875,17 @@
     {
       "id": "tb2j",
       "name": "TB2J 交换参数与轨道分解",
-      "version": "2.6.1",
+      "version": "2.7.0",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/tb2j",
-      "package": "extensions/packages/tb2j-2.6.1.zip",
-      "sha256": "3fb4f6c0eb529f57cd047e13a6d2afe546c67a6530f5b6883aa1730ea9fd5422",
-      "size_bytes": 332033,
+      "package": "extensions/packages/tb2j-2.7.0.zip",
+      "sha256": "ea4e63cdfef7aa80a3d46e4dda0bab02c36f6b243a959fb0916019bc13bd9d18",
+      "size_bytes": 304357,
       "files": [
         {
           "path": "README.md",
-          "sha256": "d251cf93866c2b53226193e6995297b1e7ffa22ba3a7e641e107cea5c0470f1e"
+          "sha256": "3d802b61c8e5cb25855cfb7acad8f75849d406d315961ca0489978910ce6da4d"
         },
         {
           "path": "examples/collinear.request.json",
@@ -901,7 +901,11 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "32890f76aecf073174b60a0094ef38de42fe3fff10697e7f37a1dbaf4ada9092"
+          "sha256": "4e0ae53ebef548ec36733385a189130cffba37a027ec28a0de51f78c96c7692c"
+        },
+        {
+          "path": "preflight.json",
+          "sha256": "eb25a106090eee867c6bba310aa24c506682f8c47010b7683dac4aa01dc0fb25"
         },
         {
           "path": "references/tb2j-wannier90.md",
@@ -909,7 +913,11 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "7a17a54a130d1c29537160feed9240bb27de8d37f67391d61a303d7830c3f8fd"
+          "sha256": "7051ae9cb5365b12320c8871d4a2a90f09ac05c4fbcaf04f8451b7a7ec29f3e1"
+        },
+        {
+          "path": "scripts/command_args.py",
+          "sha256": "202e4e1b8b01076164f2b1b1216f6fba49a869a574a256f3c625af6dd157673d"
         },
         {
           "path": "scripts/compact_output.py",
@@ -917,19 +925,23 @@
         },
         {
           "path": "scripts/inputs_v2.py",
-          "sha256": "4c2986de886e1089a3cb2678ead5c5b1d56c4652d5b2675f774aeacc07c6ab39"
+          "sha256": "aa3776a6e9580186e71e748616a6c5cfbe74ab9df1d16f06323b03be16d4c8b5"
         },
         {
           "path": "scripts/orbital_labels.py",
-          "sha256": "53055d0447a3d4aa861b197adb489eacfb1314900e5555e8fbb7040e371a237e"
+          "sha256": "317adc015da17fe03ab7b7452df0cd41162e23d3776b935ead1ff28cf41e4eb5"
+        },
+        {
+          "path": "scripts/preflight.py",
+          "sha256": "e5944b2785bd262169f53eac328ef1bf1b2fe7bd16c51b9c218a6ecaa556db2b"
         },
         {
           "path": "scripts/presentation.py",
-          "sha256": "0f9b3f1e576f7954007287a8e53b70dcdf80056e17169d64e0fb0cd53b110d88"
+          "sha256": "dc065b5e0381083cc7d9c511a84df88d45d10aac4b8ec4a9114752fee782b3b1"
         },
         {
           "path": "scripts/results_v2.py",
-          "sha256": "1b42abc464bc653dd50cc5be88dcf5685ecfc699fabea45266f8d4fc120a9d79"
+          "sha256": "0708d2c518b8e583c7fd5d3b3f69092a31c87b05759cc1010e57915affdbb45d"
         },
         {
           "path": "scripts/runtime_v1.py",
@@ -938,10 +950,6 @@
         {
           "path": "scripts/tb2j.py",
           "sha256": "b1066208544e8b4b91d0932387455678ac7daa3eb483fa1a48947dc246fe8b42"
-        },
-        {
-          "path": "scripts/wf_report.py",
-          "sha256": "989b10fca5adc7b9e362a4e9ec06eac5c50b322ed1088c4609b257465ca9fac8"
         },
         {
           "path": "tests/fixtures/collinear/POSCAR",
@@ -1077,11 +1085,11 @@
         },
         {
           "path": "tests/test_v2.py",
-          "sha256": "9929d7da9a0588a29f7b3b4a05272f5ff6c49aaf803ec8b3caabf291834a00b1"
+          "sha256": "f5e184777bced891dbc15d586f0e8e9ed9b9b7ca12d38242afbf0449829cf700"
         },
         {
           "path": "tests/test_wf_bridge.py",
-          "sha256": "bf63e29a03bfb01ea04d1ac60b3d0bde816b12ed645c2107d6d592b9b14aa0a0"
+          "sha256": "5c61bc846c3ec00ee588f0a5e891b066cbc8cecf5090a8dbd2411296baf098a4"
         },
         {
           "path": "viewer/ECHARTS-LICENSE.txt",
@@ -1093,19 +1101,15 @@
         },
         {
           "path": "viewer/build.mjs",
-          "sha256": "4d9993bbbc06132c66dddcf833dd0329771b29a28985f38b145a77767300975b"
+          "sha256": "525ccdf617cd97f9260dde361a39e0f2194899dc651a6694081da65cc6d17e8a"
         },
         {
           "path": "viewer/groups.js",
-          "sha256": "749b29c5c8775085a05af8341910a95e72cde793283f54ba52dfe929383db85b"
-        },
-        {
-          "path": "viewer/identity.js",
-          "sha256": "7645814c2031a4e69c87e6637a57d16ec965eb7de8f8adf9a3b10f4fb1bdbf10"
+          "sha256": "7da50f71998274596c13bebadb6c05bf7be22e429f233f93995932342b7c2d32"
         },
         {
           "path": "viewer/main.js",
-          "sha256": "0d56071fb173c52b0861dd2960405a3d3159ae7723b87d68e9e540176bcacb16"
+          "sha256": "579fdacc309be55667403a965936f1930d40d6594665b1f0d5e2913c56fb37a9"
         },
         {
           "path": "viewer/model.js",
@@ -1113,11 +1117,11 @@
         },
         {
           "path": "viewer/shell.html",
-          "sha256": "4026acd1f5deacd1b86fce38c408849feedecf7c6b88771978f379ea2d998cf6"
+          "sha256": "798f0c44718164da046a48badaa4eb819808b04e5302d90875322474adcfeb75"
         },
         {
           "path": "viewer/viewer.html",
-          "sha256": "a99c53339b76fdb45f5dea4338838df3db94056f5c264a392a95f2def2d72331"
+          "sha256": "747f29252a708a8337bd11771827908f7be48ab9ec03f5b3c4684745795ce5a4"
         }
       ]
     }

@@ -1,8 +1,8 @@
-# 开发夹具 · 报告生产端
+# 独立结构统计示例
 
 独立 Python CLI，仅依赖标准库，Python >=3.9。不导入主体模块、不访问数据库、不提交任务。
 
-1. 复制本目录；修改 `extension.manifest.json` 中的 `id`、名称、版本与说明。
+1. 在 extensions 仓库根目录用 `python scripts/extension_dev.py new ./demo-volume` 生成包，进入新目录修改清单中的名称、版本与说明。
 2. 根据输入角色修改 `scripts/cli.py` 的 `check` 和 `analyze`；参数由 `options_schema` 描述。
 3. 用已有 Python 执行 `python scripts/cli.py doctor`。
 4. 执行 `python tests/test_standalone.py`；它生成独立请求，调用 check/run 并核对 JSON/CSV、体积和原文件不变。
@@ -30,6 +30,8 @@ CLI 用法：`python scripts/cli.py check --request /absolute/request.json`，`r
 
 ### 从计算结果创建分析卡
 
-模板使用独立的 example-structure-statistics 标识，可与结构统计正式包同时安装。对已有计算，进入结果页的后处理入口，选择本扩展，可直接运行或创建分析卡。参数页确定结构文件，运行页检查和提交，结果页查看表格与 statistics.json。报告保留版本、体积单位和来源 attempt。结构草稿没有计算 attempt，仍可独立查看统计。
+对已有计算，进入结果页的后处理入口，选择本扩展，可直接运行或创建分析卡。参数页确定结构文件，运行页检查和提交，结果页查看表格与 statistics.json。报告保留版本、体积单位和来源 attempt。结构草稿没有计算 attempt，仍可独立查看统计。
 
-需要跨扩展交接时，安装同级 [比较示例](../compare-volumes/README.md)，按该示例分别指定两次计算的报告。
+### 测试样本
+
+`tests/case.json` 直接提供 `fixtures/POSCAR`，预期为 2 个 Si 原子、40.025752 Å³，产物为 statistics.json 和 elements.csv。体积区间 volume_window 只影响超范围提示。用 `file(request, role, index=0, optional=True)` 按来源顺序读取可选文件，缺项时不要借用另一来源的数据。扩展只读取本次交付的原始文件。

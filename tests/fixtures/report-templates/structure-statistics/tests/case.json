@@ -1,0 +1,21 @@
+{
+  "sources": [
+    {
+      "kind": "structure",
+      "stage": "structure",
+      "files": {
+        "structure": "fixtures/POSCAR"
+      }
+    }
+  ],
+  "options": {},
+  "expect": {
+    "artifacts": [
+      "statistics.json",
+      "elements.csv"
+    ],
+    "first_row": {
+      "atoms": 2
+    }
+  }
+}

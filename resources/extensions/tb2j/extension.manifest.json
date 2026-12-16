@@ -2,7 +2,7 @@
   "schema": "fpilot.extension.v2",
   "id": "tb2j",
   "name": "TB2J 交换参数与轨道分解",
-  "version": "2.6.1",
+  "version": "2.7.0",
   "description": "从完成的 Wannier 来源计算 J、SOC DMI/各向异性和可选轨道分解。在来源服务器直接执行 TB2J，原文件保留。",
   "entrypoint": "scripts/cli.py",
   "contexts": [
@@ -204,7 +204,7 @@
         "type": "boolean",
         "title": "输出轨道分解",
         "default": false,
-        "description": "同时保存每条交换作用的轨道贡献矩阵，便于点选查看热图；会增加结果体积。轨道标签自动读取已有投影，代表初始投影参考，不保证最终 WF 为纯原子轨道。"
+        "description": "传入 --orb_decomposition，保存原始分轨道 Jij。结果页按 orb 编号和可核对的 WF 编号手动分组。"
       },
       "groupby": {
         "type": "string",
@@ -227,57 +227,12 @@
         "default": false,
         "description": "仅 SOC 需要；基底顺序影响 spinor Hamiltonian 的解释，不能由轨道数量猜测。共线计算无需确认。"
       },
-      "orbital_mapping": {
-        "type": "array",
-        "title": "可选轨道标签与分组映射",
-        "default": [],
-        "description": "高级、可选。通常无需填写：结果页会自动显示有文件证据的初始投影名称。仅在确实知道实际基底含义时覆盖标签，不会重算或改变 J。",
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "atom_index",
-            "orbital_index",
-            "label"
-          ],
-          "properties": {
-            "atom_index": {
-              "type": "integer",
-              "title": "原子序号（1 起）",
-              "minimum": 1
-            },
-            "orbital_index": {
-              "type": "integer",
-              "title": "原子内轨道矩阵序号（1 起）",
-              "minimum": 1
-            },
-            "label": {
-              "type": "string",
-              "title": "用户确认标签",
-              "minLength": 1,
-              "maxLength": 80
-            },
-            "group": {
-              "type": "string",
-              "title": "可选分组",
-              "maxLength": 80
-            }
-          }
-        }
-      },
       "description": {
         "type": "string",
         "title": "分析说明",
         "default": "TB2J exchange analysis",
         "maxLength": 2000,
         "description": "可选备注，用于区分参数与用途；不影响 J 的数值。"
-      },
-      "wf_identity_report": {
-        "type": "string",
-        "format": "data-url",
-        "title": "轨道成分文件 wf-identity.json（可选）",
-        "description": "看轨道组 Jij 时，请同时打开「轨道分解」。在「轨道占据、能级与劈裂分析」中，选本次 TB2J 使用的同一对上、下自旋 Wannier 结果，点击「下载给 TB2J 用的文件」，再选入 wf-identity.json。VASP 占据页导出的 local-orbital-reference.json 用于 Wannier 能级分析的「VASP 局域坐标参考」。只看总 J 可留空。",
-        "maxLength": 12000000
       }
     },
     "required": [
@@ -289,8 +244,7 @@
       "nz",
       "nproc",
       "orb_decomposition",
-      "basis_confirmed",
-      "orbital_mapping"
+      "basis_confirmed"
     ],
     "allOf": [
       {
@@ -319,26 +273,11 @@
     ]
   },
   "ui_schema": {
-    "ui:projectArtifact": {
-      "field": "wf_identity_report",
-      "producer": "local-crystal-field-analysis",
-      "path": "wf-identity.json",
-      "title": "匹配项目中的 WF 成分报告（可选）",
-      "match": "same_sources",
-      "source_count": 2,
-      "auto_when": "orb_decomposition"
-    },
     "groupby": {
       "ui:placeholder": "选择并核对基底顺序"
     },
     "energy_note": {
       "ui:widget": "textarea"
-    },
-    "orbital_mapping": {
-      "ui:options": {
-        "orderable": false,
-        "addable": true
-      }
     },
     "magnetic_elements": {
       "ui:widget": "checkboxes",
@@ -364,12 +303,6 @@
         ]
       },
       {
-        "title": "WF身份衔接（可选）",
-        "fields": [
-          "wf_identity_report"
-        ]
-      },
-      {
         "title": "高级参数与来源解释",
         "collapsed": true,
         "fields": [
@@ -384,7 +317,6 @@
           "nproc",
           "groupby",
           "basis_confirmed",
-          "orbital_mapping",
           "description"
         ]
       }
@@ -407,10 +339,6 @@
       "energy_note": {
         "field": "energy_source",
         "equals": "manual"
-      },
-      "orbital_mapping": {
-        "field": "orb_decomposition",
-        "equals": true
       }
     },
     "ui:preview": [
@@ -421,13 +349,7 @@
       "emax_ev",
       "nz",
       "orb_decomposition"
-    ],
-    "wf_identity_report": {
-      "ui:widget": "file",
-      "ui:options": {
-        "accept": ".json,application/json"
-      }
-    }
+    ]
   },
   "outputs": [
     "table",

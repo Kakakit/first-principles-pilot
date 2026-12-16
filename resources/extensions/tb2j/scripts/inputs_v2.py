@@ -82,7 +82,7 @@ def centres_check(path,model):
         if not np.allclose(scaled@atoms.cell.array,0,atol=1e-5):raise InputNotApplicable('centres.xyz 原子位置与 .win 不符')
 
 
-def inspect(request,bind_identity=True):
+def inspect(request):
     options=request['options'];sources=request['sources'];models=[]
     if not 1<=len(sources)<=2 or len({s['id'] for s in sources})!=len(sources):raise InputNotApplicable('需要一个 SOC 或两个不同的共线来源')
     for source in sources:
@@ -144,32 +144,7 @@ def inspect(request,bind_identity=True):
         if not isinstance(options.get('energy_note'),str) or not options['energy_note'].strip():raise InputNotApplicable('手动费米能需填写来源说明')
         energy=finite(options['efermi_ev']);energy_ref={'mode':'manual','fermi_eV':energy,'note':options['energy_note'].strip()}
     else:raise InputNotApplicable('费米能来源无效')
-    mapping=options.get('orbital_mapping') or [];seen=set()
-    if mapping and not options.get('orb_decomposition'):raise InputNotApplicable('轨道映射需要开启轨道分解')
-    for row in mapping:
-        pair=(row['atom_index'],row['orbital_index'])
-        if any(type(x) is not int or x<1 for x in pair) or pair[0]>len(atoms) or pair[1]>models[0]['num_wann'] or pair in seen or not row['label'].strip():raise InputNotApplicable('轨道映射含重复、越界或空标签')
-        seen.add(pair)
-    from wf_report import read_report,bind_report,digest
-    try:report=read_report(options.get('wf_identity_report'))
-    except ValueError as exc:raise InputNotApplicable(str(exc)) from exc
-    identities=[]
-    if report:
-        if mode!='collinear':raise InputNotApplicable('最终WF身份衔接首版只支持无SOC共线')
-        for model in models:
-            if not model['ham']['name'].endswith('_hr.dat'):raise InputNotApplicable('WF身份报告首版绑定hr输入，请选择同一模型的hr与centres')
-            candidates=[m for m in report['models'] if m['channel']==model['seed'] and m['num_wann']==model['num_wann']]
-            if len(candidates)!=1:raise InputNotApplicable('WF身份报告的自旋通道或基底维数不匹配')
-    for model in models:
-        hr,win=model['ham'],model['win']
-        if not hr['name'].endswith('_hr.dat'):continue
-        if not bind_identity and (not report or hr.get('remote_path') and not hr.get('sha256')):continue
-        binding={'hr_sha256':hr.get('sha256') or digest(hr['path']),'win_sha256':win.get('sha256') or digest(win['path'])}
-        model['binding']=binding
-        if report:
-            try:identities.append(bind_report(report,hr['path'],win['path'],model['seed'],binding))
-            except ValueError as exc:raise InputNotApplicable(str(exc)) from exc
-    return {'models':models,'mode':mode,'atoms':atoms,'efermi_ev':energy,'energy_reference':energy_ref,'mapping':mapping,'wf_identity_models':identities,'wf_spin_alignment':report.get('spin_alignment') if report else None}
+    return {'models':models,'mode':mode,'atoms':atoms,'efermi_ev':energy,'energy_reference':energy_ref}
 
 
 def normalize(checked,output):
@@ -186,16 +161,3 @@ def normalize(checked,output):
                 target.symlink_to(source)
             else:shutil.copyfile(source,target)
     return model_dir,prefixes
-
-
-def argv(checked,options,model_dir,prefixes,raw):
-    import sys
-    args=[sys.executable,'-m','TB2J.scripts.wann2J','--path',str(model_dir),'--posfile','POSCAR','--efermi',str(checked['efermi_ev']),'--kmesh']+[str(i) for i in options['kmesh']]
-    if options.get('magnetic_elements'):args+=['--elements']+options['magnetic_elements']
-    else:args+=['--index_magnetic_atoms']+[str(i) for i in options['magnetic_atoms']]
-    if checked['mode']=='spinor':args+=['--spinor','--groupby',options['groupby'],'--prefix_spinor',prefixes[0]]
-    else:args+=['--prefix_up',prefixes[0],'--prefix_down',prefixes[1]]
-    for field,flag in [('emin_ev','--emin'),('emax_ev','--emax'),('nz','--nz'),('nproc','--np'),('rcut_angstrom','--rcut'),('description','--description')]:
-        if options.get(field) is not None:args+=[flag,str(options[field])]
-    if options.get('orb_decomposition'):args+=['--orb_decomposition']
-    return args+['--output_path',str(raw)]

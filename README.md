@@ -1,6 +1,6 @@
 # First Principles Pilot 扩展开发
 
-开发画布后处理扩展请从[三页分工与文件交接规范](docs/extensions-b/PROTOCOL.md#面向计算节点与分析卡的开发路径)开始。[六种扩展的验收索引](docs/extensions-b/ANALYSIS_CARD_PACKAGES.md)列出了各自的样例和科学边界。
+开发画布后处理扩展请从[原始文件输入与独立分析规范](docs/extensions-b/PROTOCOL.md#面向计算节点与分析卡的开发路径)开始。[六种扩展的验收索引](docs/extensions-b/ANALYSIS_CARD_PACKAGES.md)列出了各自的样例和科学边界。
 
 本分支 `extensions` 是独立扩展的唯一开发入口；主程序在 [main 分支](https://github.com/Kakakit/first-principles-pilot/tree/main)。本分支不包含主体 backend、React 应用、数据库、服务器配置或研究数据。
 
@@ -14,6 +14,21 @@
 git clone --single-branch --branch extensions https://github.com/Kakakit/first-principles-pilot.git fpilot-extensions
 cd fpilot-extensions
 ```
+
+### 创建并验证第一个扩展
+
+使用已安装 jsonschema 的 Python，在仓库根目录执行
+
+```sh
+python scripts/extension_dev.py new ./demo-volume
+python scripts/extension_dev.py check ./demo-volume
+```
+
+目录名用小写字母开头，允许小写字母、数字、连字符，共 2–80 个字符。已有目录不会覆盖。生成包的版本为 0.1.0。修改清单、scripts/cli.py 和 tests/case.json 后重复 check。用 `--case tests/another.json` 切换包内样本。参数声明见[表单示例](docs/extensions-b/parameter-form.example.json)。
+
+用例的 sources 按顺序提供 kind、stage 和 files（角色到包内相对路径），options 覆盖默认参数，expect.artifacts 列出预期文件，expect.first_row 指定首行需匹配的字段。检查器在临时副本执行 doctor、check、run，核对协议、输入和产物。请仅运行可信代码和小样本，临时目录不提供安全沙箱。无需安装到工作台或连接服务器。生成的示例不进入分发目录。
+
+### 已有扩展
 
 使用已有 Python。只运行所改扩展的独立测试，例如 TB2J：
 

@@ -11,7 +11,7 @@
 | 压力结构与 EOS 分析 | 1.1.2 | 工作台 ZIP 导入 | [ZIP](packages/pressure-structure-eos-1.1.2.zip) | [README](../resources/extensions/pressure-structure-eos/README.md) |
 | pyw90 | 0.5.1 | 旧版 CLI | [ZIP](packages/pyw90-0.5.1.zip) | [README](../resources/extensions/pyw90/README.md) |
 | 空间对称性 | 2.1.0 | 工作台 ZIP 导入 | [ZIP](packages/structure-symmetry-2.1.0.zip) | [README](../resources/extensions/structure-symmetry/README.md) |
-| TB2J 交换参数与轨道分解 | 2.6.1 | 工作台 ZIP 导入 | [ZIP](packages/tb2j-2.6.1.zip) | [README](../resources/extensions/tb2j/README.md) |
+| TB2J 交换参数与轨道分解 | 2.7.0 | 工作台 ZIP 导入 | [ZIP](packages/tb2j-2.7.0.zip) | [README](../resources/extensions/tb2j/README.md) |
 
 ## 安装与更新
 

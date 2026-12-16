@@ -2,20 +2,14 @@
 """Independent v2 CLI: selected Python → official TB2J CLI → native output reader."""
 import argparse
 import contextlib
-import importlib
-import io
+import importlib.util
 import json
 import os
-import re
-import runpy
 import shlex
 import subprocess
 import sys
 from pathlib import Path
 from runtime_v1 import InputNotApplicable,check_result,failure
-
-FLAGS=['--path','--posfile','--efermi','--kmesh','--elements','--index_magnetic_atoms','--spinor','--groupby','--prefix_spinor','--prefix_up','--prefix_down','--emin','--emax','--nz','--np','--rcut','--orb_decomposition','--output_path']
-
 
 def doctor():
     result={'schema':'fpilot.extension-doctor.v2','ready':False,'missing':[],'python':sys.executable,'version':None,'reason':''}
@@ -28,24 +22,8 @@ def doctor():
             module=importlib.import_module('TB2J.versioninfo');result['version']=str(module.__version__)
             reader=importlib.import_module('TB2J.io_exchange.io_exchange').SpinIO
             if not callable(getattr(reader,'load_pickle',None)):raise ValueError('TB2J 缺少 SpinIO.load_pickle 读取接口')
-        # Probe the official entrypoint in the same process to reuse imported modules.
-        help_output = io.StringIO()
-        original_argv = sys.argv
-        exit_code = 0
-        try:
-            sys.argv = ['wann2J', '--help']
-            with contextlib.redirect_stdout(help_output), contextlib.redirect_stderr(help_output):
-                runpy.run_module('TB2J.scripts.wann2J', run_name='__main__', alter_sys=True)
-        except SystemExit as exc:
-            exit_code = exc.code
-        finally:
-            sys.argv = original_argv
-        help_text = help_output.getvalue()
-        available_flags = set(re.findall(r'(?<![\w-])--[\w-]+', help_text))
-        result['unsupported_flags'] = [flag for flag in FLAGS if flag not in available_flags]
-        if exit_code or result['unsupported_flags']:
-            raise ValueError('TB2J CLI 参数能力不满足：'+', '.join(result['unsupported_flags'])+' '+help_text[-500:])
-        result.update(ready=True,reason='所选 Python 可实际导入 TB2J，版本与 CLI 能力已检查')
+        if importlib.util.find_spec('TB2J.scripts.wann2J') is None:raise ImportError('缺少 TB2J.scripts.wann2J')
+        result.update(ready=True,reason='已检查 TB2J 命令入口与结果读取接口')
     except Exception as exc:result['reason']=str(exc)
     return result
 
@@ -64,21 +42,24 @@ def request_read(path):
 
 
 def run(request,output,target):
-    from inputs_v2 import inspect,normalize,argv
+    from inputs_v2 import inspect,normalize
+    from command_args import argv
     from results_v2 import dump,parse
     checked=inspect(request)
     environment={'python':sys.executable,'version':str(importlib.import_module('TB2J.versioninfo').__version__)}
     dump(output/'environment.json',environment)
     model,prefixes=normalize(checked,output);raw=output/'TB2J_results';raw.mkdir()
     args=argv(checked,request['options'],model,prefixes,raw)
-    receipt={'python':sys.executable,'TB2J_version':environment['version'],'argv':args,'command_display':shlex.join(args),'options':{k:v for k,v in request['options'].items() if k!='wf_identity_report'},'energy_reference':checked['energy_reference'],'orbital_mapping':checked['mapping'],'sources':request['sources']}
-    receipt['model_bindings']=[{'prefix':prefixes[i],'channel':m['seed'],**m['binding']} for i,m in enumerate(checked['models']) if 'binding' in m]
-    receipt['wf_identity_models']=checked.get('wf_identity_models',[]);receipt['wf_spin_alignment']=checked.get('wf_spin_alignment')
+    receipt={'python':sys.executable,'TB2J_version':environment['version'],'argv':args,'command_display':shlex.join(args),'options':request['options'],'energy_reference':checked['energy_reference'],'sources':request['sources']}
     dump(output/'command.json',receipt)
     with (output/'tb2j.stdout.log').open('w') as stdout,(output/'tb2j.stderr.log').open('w') as stderr:
         response=subprocess.run(args,cwd=str(output),stdout=stdout,stderr=stderr,env={**os.environ,'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','MKL_NUM_THREADS':'1'})
     receipt['exit_code']=response.returncode;dump(output/'command.json',receipt)
-    if response.returncode:raise ValueError('TB2J 非零退出 '+str(response.returncode)+'；查看 tb2j.stderr.log，独立目录产物保留')
+    if response.returncode:
+        with (output/'tb2j.stderr.log').open('rb') as log:
+            log.seek(max(0,log.seek(0,2)-1200))
+            detail=log.read().decode(errors='replace').strip()
+        raise ValueError(f'TB2J 退出码 {response.returncode} · {detail or "查看 tb2j.stdout.log"}')
     with contextlib.redirect_stdout(sys.stderr):result=parse(raw,checked,request['options'],output)
     result.update(schema='fpilot.extension-result.v2',status='COMPLETED',scientific_validation='NOT_PERFORMED',sources=request['sources'])
     # Raw products are retained, including large artifacts that remain remote.
@@ -99,8 +80,8 @@ def main():
         if args.action=='check':
             from inputs_v2 import inspect
             request,_,_=request_read(args.request)
-            inspect(request,bind_identity=False)
-            return check_result('来源、文件组合和参数通过检查；完整模型绑定在运行阶段确认')
+            inspect(request)
+            return check_result('输入就绪，按所选参数执行 wann2J')
         request,output,target=request_read(args.request)
         run(request,output,target);print(json.dumps({'schema':'fpilot.extension-run.v2','result_file':str(target)}));return 0
     except Exception as exc:
