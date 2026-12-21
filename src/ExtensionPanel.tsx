@@ -1,4 +1,4 @@
-import {analysisRunTitle} from './extensionModel';
+import {analysisRunTitle,awaitingPresentation} from './extensionModel';
 import {optionIssue} from './extensionFormErrors';
 import DisclosureLabel from './DisclosureLabel';
 import validator from '@rjsf/validator-ajv8';
@@ -6,7 +6,7 @@ import {actionCheckKey,showActionIssues,issueFromError,runtimeIssueField} from '
 import type {ActionIssue} from './actionIssues';
 import {useActionCheck} from './useActionCheck';
 import {useSubmissionDraft} from './useSubmissionDraft';
-import {analysisRequest,analysisSources,analysisOptions,analysisFormSchema,reportRequirement,extensionDrafts,extensionDraftKey,type AnalysisPreset} from './analysisPreset';
+import {analysisChoices,choiceInputs,analysisRequest,analysisSources,analysisOptions,analysisFormSchema,reportRequirement,extensionDrafts,extensionDraftKey,type AnalysisPreset} from './analysisPreset';
 import HistoryList from './HistoryList';
 import {useVisibleRefresh} from './useVisibleRefresh';
 import {DeleteRecord,RecycleBin} from './RecordCleanup';
@@ -22,7 +22,7 @@ import {intervalIssues,manageExtensions,runningAnalysis,analysisLabel,supportedL
 import type {Analysis,ExtensionSource,ExtensionManifest,ResolvedSource,EnvironmentData,EnvironmentDoctor} from './extensionModel';
 const ExtensionForm=lazy(()=>import('./ExtensionForm'));
 const api=async(path:string,body?:unknown)=>readJson(await fetch('/api/extension-host'+path,body===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
-export default function ExtensionPanel({page,source,projectId,defaultNote='',title='运行后处理',contextVersion='',cardId,preset,initialExtension='',onResult,onExtensionChange}:{page?:'config'|'run';defaultNote?:string;cardId?:string;preset?:AnalysisPreset;initialExtension?:string;onResult?:(record:Analysis)=>void;onExtensionChange?:(id:string)=>void;contextVersion?:string;source:ExtensionSource;projectId?:string;title?:string}){
+export default function ExtensionPanel({page,cardRuns,source,projectId,defaultNote='',title='运行后处理',contextVersion='',cardId,preset,initialExtension='',onResult,onExtensionChange}:{cardRuns?:Analysis[];page?:'config'|'run';defaultNote?:string;cardId?:string;preset?:AnalysisPreset;initialExtension?:string;onResult?:(record:Analysis)=>void;onExtensionChange?:(id:string)=>void;contextVersion?:string;source:ExtensionSource;projectId?:string;title?:string}){
  const draftKey=extensionDraftKey(projectId,source,cardId,initialExtension);
  const [runNote,setRunNote]=useSubmissionDraft(draftKey+':note',defaultNote,extensionDrafts);
  const [savedOptions,saveOptions]=useSubmissionDraft<Record<string,Record<string,unknown>>>(draftKey,{},extensionDrafts);
@@ -40,6 +40,13 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
  const selected=cardId?initialExtension:draftExtension;
  const currentRequest=useRef('');
  const selectionKey=JSON.stringify(sources),manifest=extensions.find(e=>e.id===selected);
+ const choices=analysisChoices(manifest);
+ const choice=choices?.items.find(item=>item.value===options[choices.field]);
+ const chooseAnalysis=(next:string)=>{
+   if(!choices)return;
+   const value={...options,[choices.field]:next};
+   setOptions(value);saveOptions(old=>({...old,[selected]:value}));
+ };
  const chosenRuntime=runtimeChoice(selected,location,alias,environmentData);
  const formSchema=manifest?analysisFormSchema(manifest,resolved):{};
  const requirement=manifest?reportRequirement(manifest):'';
@@ -60,8 +67,8 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
  useEffect(()=>{let live=true;if(source.kind==='attempt'&&projectId)void api(`/sources?project_id=${encodeURIComponent(projectId)}`).then(data=>{if(live)setAttempts(data.attempts);}).catch(e=>{if(live)setError(errorMessage(e));});return()=>{live=false;};},[identity,projectId]);
  useEffect(()=>{let live=true;setLoading(extensions.length===0);void api('/context',{selection_only:true,project_id:projectId,sources,location,alias}).then(data=>{if(live){setExtensions(data.extensions);setResolved(data.sources);setSelected(old=>data.extensions.some((e:ExtensionManifest)=>e.id===old)?old:'');setError('');}}).catch(e=>{if(live)setError(errorMessage(e));}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[selectionKey,location,alias,projectId,contextVersion,environmentRevision]);
  useEffect(()=>{
-   setOptions(manifest?analysisOptions(manifest,preset,savedOptions[selected]):{});
- },[selected,manifest?.id,manifest?.version,preset]);
+   setOptions(manifest?analysisOptions(manifest,preset,savedOptions[selected],resolved[0]?.stage):{});
+ },[selected,manifest?.id,manifest?.version,preset,resolved[0]?.stage]);
  useEffect(()=>{if(manifest)setLocation(supportedLocation(manifest,locationPreference.current));},[selected,JSON.stringify(manifest?.execution)]);
  useEffect(()=>{setAlias(old=>old&&runtimes[old]?old:sourceRuntime(resolved[0]?.alias,runtimes));},[resolved[0]?.alias,JSON.stringify(Object.keys(runtimes))]);
  useEffect(()=>{void history().catch(e=>setError(errorMessage(e)));},[identity,projectId,JSON.stringify(resolved.map(s=>s.id))]);
@@ -88,8 +95,11 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
   }catch(e){if(before===currentRequest.current)setError(errorMessage(e));}
  };
  const {element:metadataElement,visible:panelVisible}=useVisibleRefresh(source.kind==='attempt',selectionKey+'|'+location+'|'+alias,refreshMetadata);
- const historyRunning=records.some(r=>runningAnalysis(r.state)||r.presentation?.status==='GENERATING');
- useEffect(()=>{if(!panelVisible||!historyRunning)return;return pollSerial(()=>historyCallback.current(),e=>setError(errorMessage(e)));},[historyRunning,panelVisible,identity,projectId]);
+ // The card already follows its visible runs. Only poll history for runs outside it.
+ const externalRun=records.some(r=>r.extension_id===selected&&runningAnalysis(r.state)&&!cardRuns?.some(row=>row.id===r.id));
+ const runningHere=externalRun||!!cardRuns?.some(r=>r.extension_id===selected&&runningAnalysis(r.state)&&r.sources.some(s=>s.attempt_id===identity));
+ const historyRunning=page==='run'?externalRun:!page&&records.some(r=>runningAnalysis(r.state)||r.presentation?.status==='GENERATING'||awaitingPresentation(r));
+ useEffect(()=>{if(!panelVisible||!historyRunning)return;return pollSerial(()=>historyCallback.current(),e=>setError(errorMessage(e)),page?8000:3000);},[historyRunning,panelVisible,identity,projectId,page]);
  const perform=async()=>{
   if(page==='config'||creating.current||uncertain||!ready)return;
   const signature=currentRequest.current;let receiptId='';
@@ -132,7 +142,7 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
  const [retry,setRetry]=useState(0);
  const sourceFacts=JSON.stringify(resolved.map(s=>[s.id,s.stage,s.state,s.host_state,s.files,s.input_summary]));
  const requestKey=JSON.stringify([currentRequest.current,sourceFacts,manifest?.revision,manifest?.version,contextVersion,environmentRevision,retry]);
- const canCheck=!!manifest&&!loading&&issues.length===0;
+ const canCheck=!!manifest&&!loading&&issues.length===0&&!(page==='run'&&runningHere);
  const activeCheck=check?.key===requestKey?check:null;
  const ready=canCheck&&!!activeCheck?.preview_id&&['APPLICABLE','BASIC'].includes(activeCheck.status);
  const inputReview=activeCheck?.files?.length?<details className="extension-help">
@@ -141,7 +151,7 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
  </details>:null;
  const forceNext=useRef(false);
  useEffect(()=>{
-  if(page==='config'||!canCheck||!panelVisible)return;
+  if(page==='config'||!canCheck||!panelVisible||activeCheck)return;
   let live=true;
   const controller=new AbortController();
   const timer=window.setTimeout(async()=>{
@@ -153,7 +163,7 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
    }catch(e){if(live)setCheck({key:requestKey,status:'CHECK_ERROR',reason:errorMessage(e)});}
   },450);
   return()=>{live=false;controller.abort();window.clearTimeout(timer);};
- },[page,canCheck,panelVisible,requestKey]);
+ },[page,canCheck,panelVisible,requestKey,activeCheck]);
  const noteField=<label className="field analysis-run-note">本次运行备注（选填）
   <textarea rows={2} maxLength={2000} placeholder="例如 k 网格 12 × 12 × 12，截断半径 8 Å" value={runNote}
    disabled={busy==='run'||!!uncertain} onChange={event=>setRunNote(event.target.value)}/>
@@ -163,17 +173,27 @@ export default function ExtensionPanel({page,source,projectId,defaultNote='',tit
  {page!=='config'&&location!=='local'&&!alias&&resolved[0]?.alias&&<div><button className="button" disabled={!!busy} onClick={()=>void inheritSite()}>使用 {resolved[0].alias} 已有 Python</button><button className="text-button" onClick={manageExtensions}>指定其他环境</button></div>}
  <div className="button-row"><button className="text-button" disabled={!!busy||loading} data-action-field="extension.source-refresh" onClick={()=>void refreshSources()}>{busy==='sources'?'正在刷新来源…':'刷新来源文件清单'}</button></div>{page!=='config'&&<details className="extension-runtime-choice"><DisclosureLabel>运行环境与检查</DisclosureLabel><p>{chosenRuntime?.python?'选定 Python：'+chosenRuntime.python+' · '+(chosenRuntime.inherited?'继承默认环境':'扩展单独指定'):'先登记来源服务器的已有 Python，填写参数不受影响。'}</p><div className="button-row"><button className="text-button" onClick={manageExtensions}>{location==='local'?'配置本地 Python':'登记服务器 Python'}</button><button className="text-button" disabled={!!busy||!manifest||!chosenRuntime?.python} onClick={()=>void inspectEnvironment()}>检查所选环境</button><button className="text-button" disabled={!!busy} onClick={()=>void refreshEnvironment()}>刷新环境设置</button></div>{environmentDoctor&&<p className={environmentDoctor.ready?'extension-notice':'handoff-warning'} role="status">所选环境：{environmentDoctor.ready?'可用':'不可用'}{environmentVersion(environmentDoctor)&&` · ${environmentVersion(environmentDoctor)}`} · {environmentDoctor.missing?.join('、')||environmentDoctor.reason}</p>}</details>}
  {loading&&<RemoteProgress label="正在读取来源文件和适用扩展"/>}{error&&<p className="structure-error" role="alert">{error}</p>}{!loading&&!extensions.length&&<p className="extension-empty">当前没有已启用且适用于此阶段的扩展。打开扩展管理，导入并启用所需工具。</p>}
- {uncertain&&<div className="action-error" role="alert"><strong>本次分析的创建回执未确认</strong><p>{uncertain.id?'已记录本次分析；再次读取该记录即可恢复。':'先核对分析历史与原任务，当前不会重复创建。'}</p><button className="button" disabled={!!busy} onClick={()=>void verifyReceipt()}>{uncertain.id?'读取原分析记录':'核对分析历史'}</button>{!uncertain.id&&<button className="text-button" disabled={!!busy} onClick={()=>{setUncertain(null);}}>已核对历史，允许另建分析</button>}</div>}{manifest&&page!=='run'&&<><details className="extension-help"><DisclosureLabel>扩展说明</DisclosureLabel><p>{manifest.description}</p></details><div className="extension-sources" data-action-field="extension.sources"><h4>{page?'输入文件':'1. 确认来源与输入文件'}</h4>{resolved.map((s,index)=><div key={s.id}><strong>来源 {index+1} · {attempts.find(a=>a.id===s.id)?sourceCaption(attempts.find(a=>a.id===s.id)!):readableSource(s.name)}</strong><span>{s.stage} · {s.alias||'结构草稿'}</span>{s.input_summary?.seed&&<p>通道：{s.input_summary.seed}{s.input_summary.seed.endsWith('.1')?' · 上自旋':s.input_summary.seed.endsWith('.2')?' · 下自旋':''} · num_wann：{s.input_summary.num_wann??'未记录'} · DFT 父来源：{readableSource(s.input_summary.parent_name,s.input_summary.parent_attempt_id?'DFT 来源已记录':'缺少来源')} · 冻结 E_F：{s.input_summary.energy_reference?.fermi_eV==null?'缺少；请在选项中填写手动参考':s.input_summary.energy_reference.fermi_eV+' eV'}</p>}<div className="extension-source-files">{manifest.inputs.map(role=><label key={role.role}>{role.title}<select data-action-field={`extension.input.${index+1}.${role.role}`} aria-label={`${role.title} · 来源 ${index+1}`} value={roleFiles[String(index)]?.[role.role]??role.names.find(n=>s.files.some(f=>f.name===n))??''} onChange={e=>setRoleFiles(old=>({...old,[String(index)]:{...old[String(index)],[role.role]:e.target.value}}))}><option value="">{role.required===false?'不提供（可选；组合由扩展检查）':(s.needs_refresh||s.files_incomplete)?'清单待更新':'缺少输入'}</option>{roleFiles[String(index)]?.[role.role]&&!s.files.some(f=>f.name===roleFiles[String(index)][role.role])&&<option disabled value={roleFiles[String(index)][role.role]}>{roleFiles[String(index)][role.role]} · 已不可用，请重选</option>}{role.names.filter(n=>s.files.some(f=>f.name===n)).map(n=><option key={n} value={n}>{n}{location==='ssh'&&(/\.(amn|mmn)$/i.test(n)||(s.files.find(f=>f.name===n)?.size_bytes||0)>10*1024*1024)?' · 在来源服务器准备':''}</option>)}</select></label>)}</div></div>)}</div>
+ {uncertain&&<div className="action-error" role="alert"><strong>本次分析的创建回执未确认</strong><p>{uncertain.id?'已记录本次分析；再次读取该记录即可恢复。':'先核对分析历史与原任务，当前不会重复创建。'}</p><button className="button" disabled={!!busy} onClick={()=>void verifyReceipt()}>{uncertain.id?'读取原分析记录':'核对分析历史'}</button>{!uncertain.id&&<button className="text-button" disabled={!!busy} onClick={()=>{setUncertain(null);}}>已核对历史，允许另建分析</button>}</div>}{manifest&&page!=='run'&&<><details className="extension-help"><DisclosureLabel>扩展说明</DisclosureLabel><p>{manifest.description}</p></details> {choices&&<fieldset className="analysis-choices" disabled={!!busy||loading||!!uncertain}>
+  <legend>选择分析内容</legend>
+  <div>{choices.items.map(item=>{
+   const disabled=resolved.some(source=>!item.stages.includes(source.stage));
+   return <button key={item.value} type="button" disabled={disabled} aria-pressed={choice===item}
+     onClick={()=>chooseAnalysis(item.value)}>
+     <strong>{item.title}</strong><span>{item.hint}</span>
+     <small>{disabled?'请从 '+item.stages.join(' / ')+' 节点打开':choice===item?'✓ 当前分析':item.stages.join(' / ')}</small>
+   </button>;
+  })}</div>
+ </fieldset>}<div className="extension-sources" data-action-field="extension.sources"><h4>{page?'输入文件':'1. 确认来源与输入文件'}</h4>{resolved.map((s,index)=><div key={s.id}><strong>来源 {index+1} · {attempts.find(a=>a.id===s.id)?sourceCaption(attempts.find(a=>a.id===s.id)!):readableSource(s.name)}</strong><span>{s.stage} · {s.alias||'结构草稿'}</span>{s.input_summary?.seed&&<p>通道：{s.input_summary.seed}{s.input_summary.seed.endsWith('.1')?' · 上自旋':s.input_summary.seed.endsWith('.2')?' · 下自旋':''} · num_wann：{s.input_summary.num_wann??'未记录'} · DFT 父来源：{readableSource(s.input_summary.parent_name,s.input_summary.parent_attempt_id?'DFT 来源已记录':'缺少来源')} · 冻结 E_F：{s.input_summary.energy_reference?.fermi_eV==null?'缺少；请在选项中填写手动参考':s.input_summary.energy_reference.fermi_eV+' eV'}</p>}<div className="extension-source-files">{choiceInputs(manifest,options).map(role=><label key={role.role}>{role.title}<select data-action-field={`extension.input.${index+1}.${role.role}`} aria-label={`${role.title} · 来源 ${index+1}`} value={roleFiles[String(index)]?.[role.role]??role.names.find(n=>s.files.some(f=>f.name===n))??''} onChange={e=>setRoleFiles(old=>({...old,[String(index)]:{...old[String(index)],[role.role]:e.target.value}}))}><option value="">{role.required===false?'不提供（可选；组合由扩展检查）':(s.needs_refresh||s.files_incomplete)?'清单待更新':'缺少输入'}</option>{roleFiles[String(index)]?.[role.role]&&!s.files.some(f=>f.name===roleFiles[String(index)][role.role])&&<option disabled value={roleFiles[String(index)][role.role]}>{roleFiles[String(index)][role.role]} · 已不可用，请重选</option>}{role.names.filter(n=>s.files.some(f=>f.name===n)).map(n=><option key={n} value={n}>{n}{location==='ssh'&&(/\.(amn|mmn)$/i.test(n)||(s.files.find(f=>f.name===n)?.size_bytes||0)>10*1024*1024)?' · 在来源服务器准备':''}</option>)}</select></label>)}</div></div>)}</div>
  {source.kind==='attempt'&&(manifest.sources.max>1||extra.length>0)&&<div className="extension-extra"><div data-action-field="extension.extra-sources"><ExtensionSourcePicker key={selected} attempts={attempts} primary={source.attempt_id} extra={extra} maximum={manifest.sources.max} stages={manifest.stages} alias={location==='ssh'?resolved[0]?.alias:undefined} disabled={!!busy||loading} onApply={ids=>{setRoleFiles(old=>retainedSourceFiles(source.attempt_id,extra,ids,old));setExtra(ids);}}/></div><details open={extra.length>0&&extra.length<8}><DisclosureLabel>附加来源 {extra.filter(Boolean).length} 个 · 查看或逐个调整</DisclosureLabel>{extra.map((value,i)=><label key={i}>来源 {i+2}<select aria-label={`来源 ${i+2}`} value={value} disabled={!!busy||loading} onChange={e=>{setExtra(old=>old.map((s,index)=>index===i?e.target.value:s));setRoleFiles({});}}><option value="">请选择</option>{attempts.filter(a=>a.id!==source.attempt_id&&(!extra.includes(a.id)||a.id===value)&&(!manifest.stages.length||manifest.stages.includes(a.stage))&&(location!=='ssh'||a.alias===resolved[0]?.alias)).map(a=><option value={a.id} key={a.id}>{sourceCaption(a)} · {a.alias} · {a.state}</option>)}</select><button className="text-button" disabled={!!busy||loading} onClick={()=>{setExtra(old=>old.filter((_,index)=>index!==i));setRoleFiles({});}}>移除此来源</button></label>)}{extra.length+1<manifest.sources.max&&<button className="button" disabled={!!busy||loading||extra.some(id=>!id)} onClick={()=>setExtra(old=>[...old,''])}>添加来源</button>}</details></div>}
 
  {!page&&<>{noteField}<h4>2. 分析参数</h4></>}{issues.length>0&&<div className="handoff-warning">{issues.map((issue,i)=><p key={issue.code+i}>{issue.message}</p>)}<button className="text-button" onClick={()=>showActionIssues(issues,checkKey)}>查看修改位置</button></div>}<div data-action-field="extension.options" className="extension-options"><Suspense fallback={<p>正在载入参数表单…</p>}><ExtensionForm parametersOnly={page==='config'} actionKey={checkKey} locked={Boolean(uncertain)||loading} manifest={manifest} schema={formSchema} sourceSpinors={resolved.some(s=>s.input_summary?.spinors===true||s.input_summary?.spinors==='true')} value={options} onChange={value=>{setOptions(value);saveOptions(old=>({...old,[selected]:value}));}} onBlocked={issues=>showActionIssues(contextual(issues),checkKey)} onSubmit={()=>void perform()} onCheck={()=>{forceNext.current=true;setRetry(v=>v+1);}} checkResult={canCheck?(activeCheck||{status:'CHECKING',reason:'正在核对环境和所选来源…'}):null} running={records.some(r=>r.extension_id===selected&&runningAnalysis(r.state))} busy={!!busy} blocked={!ready} label="运行分析"/></Suspense></div>
  {inputReview}{activeCheck?.script&&<details><DisclosureLabel>查看远端运行脚本</DisclosureLabel><pre className="input-text">{activeCheck.script}</pre></details>}{busy&&<RemoteProgress label={busy==='environment'?'正在检查所选 Python 环境':busy==='receipt'?'正在核对原分析记录':busy==='run'?'正在创建独立分析记录':busy==='preview'?'正在生成服务器运行脚本':'正在检查来源与选项'}/>}</>}
- {page==='run'&&<><h4>{manifest?.name||'请先在参数页选择扩展'}</h4>{noteField}
+ {page==='run'&&<><h4>{choice?.title||manifest?.name||'请先在参数页选择扩展'}</h4>{noteField}
  {issues.map((issue,i)=><p role="status" key={i}>{issue.message}</p>)}
  {issues.length>0&&<button className="text-button" onClick={()=>showActionIssues(issues,checkKey)}>查看修改位置</button>}
- <p role="status">{activeCheck?.reason||(canCheck?'正在检查运行条件…':'请核对来源、参数及运行环境。')}</p>
+ <p role="status">{runningHere?'正在分析，进度见上方运行记录。':activeCheck?.reason||(canCheck?'正在检查运行条件…':'请核对来源、参数及运行环境。')}</p>
  {inputReview}{activeCheck?.script&&<details><summary>运行脚本</summary><pre>{activeCheck.script}</pre></details>}
  <div className="action-row"><button className="button" disabled={!canCheck||!!busy} onClick={()=>{forceNext.current=true;setRetry(v=>v+1);}}>重新检查</button>
- <button className="button primary" disabled={!ready||!!busy||!!uncertain||records.some(r=>r.extension_id===selected&&runningAnalysis(r.state))} onClick={()=>void perform()}>{busy==='run'?'正在创建分析…':'按当前参数运行分析'}</button></div></>}
- {!page&&<div className="extension-history"><div className="extension-heading"><h3>分析历史</h3><button className="text-button" onClick={()=>void history().catch(e=>setError(errorMessage(e)))}>刷新记录</button></div><div className="filter-bar"><label>搜索分析<input value={historySearch} onChange={e=>setHistorySearch(e.target.value)} placeholder="名称、作业号"/></label><label>分析状态<select value={historyState} onChange={e=>setHistoryState(e.target.value)}><option value="all">全部状态</option>{[...new Set(records.map(r=>r.state))].map(state=><option key={state} value={state}>{analysisLabel(state)}</option>)}</select></label><span>{shownRecords.length} / {records.length} 条</span></div>{shownRecords.length===0?<p>暂无匹配的分析记录。</p>:<HistoryList rows={shownRecords} context={identity+projectId+historySearch+historyState} render={(record,index)=><div className="history-row" key={record.id}><DeleteRecord kind="analyses" id={record.id} state={record.state} label={analysisRunTitle(record)} onChanged={history}/><details open={index===0} className="analysis-history-record"><DisclosureLabel>{analysisRunTitle(record)} · {analysisLabel(record.state)} · {new Date(record.created_at).toLocaleString()}</DisclosureLabel>{record.state==='PAUSED'&&<button className="button" disabled={!!busy} onClick={()=>void api('/analyses/'+record.id+'/resume',{}).then(history).catch(e=>setError(errorMessage(e)))}>继续此暂停分析</button>}{cardId&&record.state==='COMPLETED'&&record.extension_id===selected&&<button className="button" onClick={()=>onResult?.(record)}>关联这次结果到当前卡片</button>}<ExtensionResult key={record.id} record={record} onChanged={history} onRefresh={async()=>{const updated=await api('/analyses/'+record.id+'/refresh',{});await history();return updated;}}/></details></div>}/>}<RecycleBin key={projectId||identity} kind="analyses" projectId={projectId||'geometry'} title="分析回收区" onChanged={history}/></div>}</section>;
+ <button className="button primary" disabled={!ready||!!busy||!!uncertain||runningHere} onClick={()=>void perform()}>{busy==='run'?'正在创建分析…':'按当前参数运行分析'}</button></div></>}
+ {!page&&<div className="extension-history"><div className="extension-heading"><h3>分析历史</h3><button className="text-button" onClick={()=>void history().catch(e=>setError(errorMessage(e)))}>刷新记录</button></div><div className="filter-bar"><label>搜索分析<input value={historySearch} onChange={e=>setHistorySearch(e.target.value)} placeholder="名称、作业号"/></label><label>分析状态<select value={historyState} onChange={e=>setHistoryState(e.target.value)}><option value="all">全部状态</option>{[...new Set(records.map(r=>r.state))].map(state=><option key={state} value={state}>{analysisLabel(state)}</option>)}</select></label><span>{shownRecords.length} / {records.length} 条</span></div>{shownRecords.length===0?<p>暂无匹配的分析记录。</p>:<HistoryList rows={shownRecords} context={identity+projectId+historySearch+historyState} render={(record,index)=><div className="history-row" key={record.id}><DeleteRecord kind="analyses" id={record.id} state={record.state} label={analysisRunTitle(record)} onChanged={history}/><details open={index===0} className="analysis-history-record"><DisclosureLabel>{analysisRunTitle(record)} · {analysisLabel(record.state)} · {new Date(record.created_at).toLocaleString()}</DisclosureLabel>{record.state==='PAUSED'&&<button className="button" disabled={!!busy} onClick={()=>void api('/analyses/'+record.id+'/resume',{}).then(history).catch(e=>setError(errorMessage(e)))}>继续此暂停分析</button>}{cardId&&record.state==='COMPLETED'&&record.extension_id===selected&&<button className="button" onClick={()=>onResult?.(record)}>关联这次结果到当前卡片</button>}<ExtensionResult inHistory key={record.id} record={record} onChanged={history} onRefresh={async()=>{const updated=await api('/analyses/'+record.id+'/refresh',{});await history();return updated;}}/></details></div>}/>}<RecycleBin key={projectId||identity} kind="analyses" projectId={projectId||'geometry'} title="分析回收区" onChanged={history}/></div>}</section>;
 }

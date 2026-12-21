@@ -102,10 +102,6 @@
   grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;
 }
 .green-workbench .run-record-heading h2 {margin:0;font-size:var(--ui-title);line-height:1.4;flex:1 1 280px}
-.green-workbench .run-record-heading>label {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;margin:0}
-.green-workbench .run-record-heading .run-state {
-  margin:0;font-size:var(--ui-control);padding:4px 10px;border-radius:var(--radius);background:var(--color-surface-raised);
-}
 .green-workbench .run-record-heading>.button {min-width:8em}
 .run-record-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .green-workbench .simple-submit>.input-submit-card>.workbench-disclosure:first-child {margin-top:0}
@@ -113,7 +109,8 @@
 .green-workbench .simple-submit>.input-submit-card>.workbench-disclosure>a {display:inline-block;margin:4px 12px 6px 0}
 
 @container workflow (max-width:520px) {
-  .green-workbench .run-record-heading>label {grid-template-columns:minmax(0,1fr);gap:4px}
+  .green-workbench .run-record-heading {grid-template-columns:minmax(0,1fr)}
+  .green-workbench .run-record-heading>.button {justify-self:start}
 }
 .green-workbench .run-record-overview .workflow-evidence {padding:12px 16px;border-radius:8px}
 .green-workbench .result-mode {width:fit-content;max-width:100%}
@@ -153,16 +150,6 @@
 .workspace-tab-line {
   position:absolute;left:0;bottom:0;height:2px;background:var(--color-accent);pointer-events:none;
 }
-.record-placeholder {
-  min-height:112px;display:grid;gap:12px;align-content:start;padding:16px 0;
-}
-.record-placeholder>span {
-  display:block;width:min(384px,85%);height:12px;border-radius:var(--radius);
-  background:var(--color-surface-raised);animation:record-placeholder-in 1ms 150ms backwards;
-}
-.record-placeholder>span:first-child {width:min(192px,60%)}
-.record-placeholder>span:last-child {width:min(256px,75%)}
-.node-results>.record-placeholder {min-height:288px}
 @keyframes record-placeholder-in {from {visibility:hidden} to {visibility:visible}}
 /* Fast lazy imports should finish before their loading message becomes visible. */
 .canvas-column > .remote-progress,
@@ -218,8 +205,6 @@
 .disclosure-action .when-open,.workbench-disclosure[open]>summary .when-closed {display:none}
 .workbench-disclosure[open]>summary .when-open {display:inline}
 .workbench-disclosure[open]>summary svg {transform:rotate(180deg)}
-.run-state {font-size:var(--ui-section);font-weight:600;margin:12px 0}
-.run-state span {color:var(--color-muted-text)}
 .green-workbench .simple-submit>.task-preparation {max-width:960px}
 .green-workbench .task-preparation>.input-submit-card {margin:0;padding:16px;border:0;border-top:1px solid var(--ui-divider);background:none}
 .disclosure-body {padding:12px 16px}
@@ -238,8 +223,6 @@
 }
 .monitor-events {list-style:none;padding:0;margin:12px 0}
 .monitor-events li {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;padding-block:3px;font-size:var(--ui-control)}
-.run-state[data-state=RUNNING] span {color:var(--color-accent)}
-.run-state[data-state=FAILED] span {color:var(--color-danger)}
 .workbench-disclosure .workflow-evidence {margin:0}
 
 /* Line up the identifier, translated name and disclosure across parameter rows. */
@@ -454,8 +437,8 @@
   --context-fill:color-mix(in srgb,var(--color-surface),var(--color-text) 1%);
   --field-base:var(--color-surface);
   --field-ink:var(--color-text);
-  --field-tint:3%;
-  --field-depth:0 1px 2px rgb(0 0 0 / 6%), inset 0 0 2px 1px color-mix(in srgb,var(--field-ink) 12%,transparent);
+  --field-tint:1%;
+  --field-depth:inset 0 0 0 1px color-mix(in srgb,var(--field-ink) 30%,transparent);
 }
 .green-workbench .workflow-context {
   background-color:var(--context-fill);
@@ -479,7 +462,6 @@
 .green-workbench .search:focus-within {
   --field-tint:1%;
   --field-depth:0 0 0 3px color-mix(in srgb,var(--color-accent) 10%,transparent),
-    0 2px 6px color-mix(in srgb,var(--field-ink) 12%,transparent),
     inset 0 0 0 1.5px color-mix(in srgb,var(--color-accent) 80%,var(--field-ink));
   outline:none;
 }

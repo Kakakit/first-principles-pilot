@@ -5,7 +5,7 @@ import {requestJson,errorMessage} from './apiClient';
 import {openSettings} from './submissionDefaults';
 import {useSettingsDraft} from './useSubmissionDraft';
 
-type Values={workspace:string;research_root:string;port:number;worker_enabled:boolean;worker_mode:'track'|'advance'};
+type Values={workspace:string;research_root:string;port:number|'';worker_enabled:boolean;worker_mode:'track'|'advance'};
 type Setup={current:Partial<Values>&{potcar_library?:string};saved:Partial<Values>;python:string;python_version:string};
 export default function LocalSetup({group='data'}:{group?:'data'|'worker'}){
  const [info,setInfo]=useState<Setup|null>(null),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -43,7 +43,7 @@ export default function LocalSetup({group='data'}:{group?:'data'|'worker'}){
     <p>POTCAR 库 · <code>{info.current.potcar_library||'尚未设置'}</code> <button className="text-button" onClick={()=>openSettings('config')}>管理 POTCAR 库</button></p>
     <details data-visit-detail="local-runtime" id="local-runtime"><DisclosureLabel>高级运行环境</DisclosureLabel>
      <p>当前 Python <code>{info.python}</code> · {info.python_version}</p>
-     <label>网页端口<input type="number" min={1024} max={65535} value={form.port??''} onChange={e=>update({port:Number(e.target.value)})}/></label>
+     <label>网页端口<input type="number" min={1024} max={65535} value={form.port??''} onChange={e=>update({port:e.target.value===''?'':Number(e.target.value)})}/></label>
      <p>当前端口 {info.current.port}{info.saved.port&&info.saved.port!==info.current.port?' · 已保存 '+info.saved.port+'，待重启':''}</p>
      <label>研究数据目录<input value={form.research_root||''} onChange={e=>update({research_root:e.target.value})}/></label>
      <p>供数据集工具定位研究文件。当前配置 <code>{info.current.research_root||'使用工作区旁的 research-data'}</code>{info.saved.research_root!==undefined&&info.saved.research_root!==info.current.research_root?' · 已保存新值，待重启':''}</p>

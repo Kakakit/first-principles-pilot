@@ -57,7 +57,7 @@ export function prepareCard(project:Project,card:Step,catalog:Catalog,choice:Cho
   if(new Set(selected).size!==selected.length||extra.some(k=>!catalog.attempts.some(r=>r.id===k&&r.state==='COMPLETED')))
     return blocked('附加来源重复或已不可用');
   const draft=extensionDrafts.get<Record<string,Record<string,unknown>>>(key,{})[id];
-  const options=analysisOptions(manifest,card.data.analysisPreset,draft);
+  const options=analysisOptions(manifest,card.data.analysisPreset,draft,primary.stage);
   const location=choice.location||supportedLocation(manifest,extensionDrafts.get(key+':location','ssh'));
   if(!location||!manifest.execution.locations.includes(location))return blocked('请检查扩展的运行位置');
   const alias=location==='ssh'?extensionDrafts.get(key+':alias','')||primary.alias:'';

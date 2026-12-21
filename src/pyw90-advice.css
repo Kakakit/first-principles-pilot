@@ -1,4 +1,5 @@
 .pyw90-advice{font-size:16px;line-height:1.6;color:var(--color-text)}
+details.pyw90-advice>summary{cursor:pointer;font-weight:600;padding:8px 0}
 .pyw90-advice h4{font-size:20px;margin-top:1.5rem}
 .pyw90-advice h5{font-size:18px;margin:.9rem 0 .4rem}
 .pyw90-actions{display:flex;gap:.5rem;flex-wrap:wrap}
@@ -40,3 +41,26 @@
 .pyw90-cutoff-value{font-size:18px;font-weight:650}
 .pyw90-cutoff-value strong{font-size:22px;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.pyw90-summary,.pyw90-window-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pyw90-report,.pyw90-result,.pyw90-preview{padding:.65rem}.pyw90-metric,.pyw90-window{padding:.65rem}}
+
+.pw-chart{margin:14px 0;font-size:14px;font-variant-numeric:tabular-nums;line-height:1.5}
+.pw-legend,.pw-line,.pw-gap-list{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.pw-legend:first-child{justify-content:space-between;font-size:16px;margin-bottom:4px}
+.pw-gap-key:before{content:'';display:inline-block;width:10px;height:12px;background:#bea2f6;border-inline:1px solid #6949aa;margin-right:5px;vertical-align:middle}
+.pw-scroll{max-height:410px;overflow:auto;margin:6px 0;scroll-padding-top:32px}
+.pw-axis{position:sticky;top:0;height:24px;background:var(--color-surface);z-index:2;font-size:12px;margin:0 2px}
+.pw-axis span{position:absolute;transform:translateX(-50%)}
+.pw-axis span:first-child{transform:none}
+.pw-axis span:last-child{transform:translateX(-100%)}
+.pw-row{--bar:#157550;padding:6px 2px 10px;border-bottom:1px solid var(--color-border)}
+.pw-row[data-valid=false]{--bar:#b53b34}
+.pw-line b{margin-left:auto}
+.pw-line .text-button{font-size:14px;min-height:24px;padding:0 4px}
+.pw-verdict{background:var(--bar);color:white;padding:1px 7px;border-radius:5px;font-size:13px;font-weight:600}
+.pw-track{position:relative;height:14px;border-radius:4px;background:color-mix(in srgb,currentColor 9%,transparent);margin:6px 0 2px}
+.pw-track i{position:absolute;display:block;inset-block:0;min-width:2px}
+.pw-block{background:var(--bar);border-radius:4px}
+.pw-track .pw-fermi{border-left:2px dashed currentColor;inset-block:-3px;transform:translateX(-1px);z-index:1;filter:drop-shadow(1px 0 0 white)}
+.pw-track .pw-gap{background:#ceb7ffdb;border-inline:1px solid #6949aa;inset-block:-2px;box-sizing:border-box}
+.pw-gap-list{max-height:100px;overflow:auto;margin:8px 0;font-size:13px}
+.pw-gap-list span{border-left:3px solid #a27ee0;padding-left:6px}
+.pw-chart small{display:block;font-size:13px;overflow-wrap:anywhere}

@@ -72,6 +72,28 @@ class PresentationHostTests(unittest.TestCase):
     def execute(self):
         payload={'extension_id':'different-viewer-name','sources':[{'kind':'structure','poscar':(BASE/'tests/fixtures/Si.POSCAR').read_text()}],'options':{'include_elements':True}}
         key=runs.start(payload)['analysis_id'];runs._execute(key);return runs.get(key)
+    def test_auto_view_waits_for_collection_lock_in_worker(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from backend import attempt_operations
+        self.package()
+        started=Event()
+        original=attempt_operations.exclusive_lock
+        @contextmanager
+        def observe(path, **kwargs):
+            started.set()
+            with original(path, **kwargs) as owned:
+                yield owned
+        with ThreadPoolExecutor(max_workers=1) as worker, patch.object(views,'_executor',worker):
+            with patch.object(views,'schedule') as schedule:
+                key=self.execute()['id']
+                schedule.assert_called_once_with(key,frozen=True)
+            with attempt_operations.locked({key}), patch.object(attempt_operations,'exclusive_lock',observe):
+                views.schedule(key,frozen=True)
+                self.assertTrue(started.wait(3))
+        view=runs.get(key)['presentation']
+        self.assertEqual(view['status'],'READY',view.get('error'))
+
     def test_generic_view_snapshot_survives_uninstall_and_state_versions_preserve_data(self):
         self.package();record=self.execute();self.assertEqual(record['state'],'COMPLETED');view=record['presentation'];self.assertEqual(view['status'],'READY')
         before=runs.output(record['id'],'elements.csv')[0].read_bytes();saved=views.save_state(record['id'],view['id'],{'labels':['confirmed']});self.assertEqual(saved['revision'],1)
@@ -111,6 +133,23 @@ class PresentationHostTests(unittest.TestCase):
         self.assertEqual(views.current(record['id'])['status'],'READY')
         self.assertEqual(views.current(record['id'])['location'],'local')
         self.assertEqual(views.state(record['id'],views.current(record['id'])['id']),old_state)
+    def test_source_render_checks_sizes_in_same_session_before_pull(self):
+        from contextlib import nullcontext
+        self.package();record=self.execute()
+        dest=self.root/'view';dest.mkdir();(dest/'outputs').mkdir()
+        shutil.copytree(self.root/'package',dest/'package')
+        record.update(remote_dir=str(self.root/'remote'),runtime={'python':sys.executable,'alias':'fixture'})
+        def ssh(alias,command,data,**kwargs):
+            result=subprocess.run(['sh','-c',command],input=data,capture_output=True)
+            return {'exit_code':result.returncode,'stdout':result.stdout.decode(),'stderr':result.stderr.decode()}
+        def pull(alias,files,**kwargs):
+            for item in files:shutil.copyfile(item['remote_path'],item['destination'])
+        with patch.object(ex,'ssh',side_effect=ssh) as session, patch('backend.analysis_queue.slot',return_value=nullcontext()), patch('backend.safe_files.pull_many',side_effect=pull):
+            manifest=views.remote_generate(record,{'id':'test','python':sys.executable},dest,'scripts/view.py',{})
+        self.assertEqual(session.call_count,1)
+        self.assertEqual(manifest['entry_html'],'view.html')
+        self.assertIn('independent',(dest/'outputs/view.html').read_text())
+
     def test_source_renderer_uses_actual_ssh_argument_contract(self):
         from contextlib import nullcontext
         self.package();record=self.execute();view=record['presentation'];dest=views.root(record['id'])/view['id'];record.update(remote_dir='/remote/original',runtime={'python':'/remote/python','alias':'fixture'})

@@ -15,7 +15,7 @@ export function setupItems(profile:RegisteredProfile|undefined,base:ServerConfig
  const registered=!!profile?.selectable&&runtime?.runtime_source==='registered'&&profile.runtime_complete;
  return [
   {id:'connection',name:'连接计算服务器',done:connected,action:profile?'验证连接':'添加服务器',
-   detail:connected?alias+' · 上次验证通过 '+new Date(proof.checkedAt).toLocaleDateString():profile?alias+' · 已登记，请验证连接':'使用已有 SSH 别名，或添加新连接'},
+   detail:connected?alias+' · 上次验证通过 '+new Date(proof.checkedAt).toLocaleDateString():profile?alias+' · 已登记，请验证连接':'首次使用请配置免密登录，已有 SSH 连接可直接验证'},
   {id:'directory',name:'设置计算文件保存位置',done:verified,action:'设置目录',
    detail:verified?root:root?root+' · 待在所选服务器上检查':'确认新项目的远端默认目录，例如 $HOME/fpilot'},
   {id:'scripts',name:'配置 VASP 常规运行方式',done:!!selected||registered,action:'配置脚本',

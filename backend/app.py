@@ -1689,7 +1689,11 @@ def preview_project_directory(project_id: str, payload: dict):
 
 
 @app.get('/api/execution')
-def execution_history(project_id: Optional[str]=None, view: str='full', limit: int=50, cursor: Optional[str]=None, node_id: Optional[str]=None):
+def execution_history(project_id: Optional[str]=None, view: str='full', limit: int=50, cursor: Optional[str]=None, node_id: Optional[str]=None, job_id: Optional[str]=None):
+    if view=='jobs':
+        from . import task_summary
+        try:return task_summary.jobs(job_id,limit,cursor)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     if view=='summary':
         from . import task_summary
         try:return task_summary.page(project_id,limit,cursor,node_id)
@@ -2339,12 +2343,9 @@ def site_register(payload:dict):
     except (OSError,ValueError) as exc:raise HTTPException(422,str(exc)) from exc
 
 
-@app.post('/api/sites/first-login')
-def site_first_login(request: Request, payload: dict):
+def _local_login_request(request: Request):
     import os
-    import subprocess
     from urllib.parse import urlsplit
-    from .ssh_onboarding import native_command
     origin = request.headers.get('origin')
     if (not request.client or request.client.host not in ('127.0.0.1', '::1')
             or request.url.hostname not in ('127.0.0.1', 'localhost', '::1')
@@ -2352,10 +2353,24 @@ def site_first_login(request: Request, payload: dict):
         raise HTTPException(403, '请在本机工作台打开首次登录助手')
     if os.environ.get('FPILOT_REMOTE_DISABLED') == '1':
         raise HTTPException(403, '当前工作区已禁用远端连接')
-    try:
-        return native_command(payload)
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
-        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/sites/first-login')
+def site_first_login(request: Request, payload: dict):
+    from .ssh_onboarding import native_command
+    _local_login_request(request)
+    try:return native_command(payload)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    except OSError as exc:raise HTTPException(422,'无法准备登录助手，请检查本机临时目录和 SSH 配置权限。') from exc
+
+
+@app.get('/api/sites/first-login/{session}')
+def site_login_progress(request: Request,session: str):
+    from .ssh_onboarding import progress
+    _local_login_request(request)
+    try:return progress(session)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    except OSError as exc:raise HTTPException(422,'无法读取登录进度，请回到终端确认后再验证。') from exc
 
 
 @app.post('/api/sites/check-ssh')

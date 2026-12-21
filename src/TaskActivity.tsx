@@ -1,3 +1,4 @@
+import RecordPlaceholder from './RecordPlaceholder';
 import {calculationKind} from './scanNodes';
 import {useEffect,useState} from 'react';
 import {Bell} from 'lucide-react';
@@ -19,7 +20,7 @@ export default function TaskActivity({projects,navigate}:{projects:Project[];nav
  return <div className="activity-anchor" onKeyDown={e=>{if(e.key==='Escape')setOpen(false);}}>
  <button className="appearance-shortcut" aria-expanded={open} onClick={()=>setOpen(!open)}><Bell size={15}/>最近动态</button>
  {open&&<section className="activity-popover" aria-label="最近动态"><div className="server-detail-heading"><strong>最近动态</strong><button className="text-button" onClick={()=>setOpen(false)}>关闭</button></div>
- {error&&<p role="alert">{error}</p>}{!error&&!rows.length&&<p>{loaded?'暂无任务动态':'正在读取…'}</p>}
+ {error&&<p role="alert">{error}</p>}{!error&&!rows.length&&(loaded?<p>暂无任务动态</p>:<RecordPlaceholder layout="list" label="正在读取任务动态"/>)}
  {rows.map(row=>{const project=projects.find(p=>p.id===row.project_id),node=project?.nodes.find(n=>n.id===row.node_id);
  const dos=!!project&&calculationKind(node,project)==='dos'&&row.action==='查看结果';
  const chain=!!row.chain_id&&row.action==='查看计算链',result=['查看结果','查看收敛摘要'].includes(row.action);

@@ -7,6 +7,19 @@ from backend import pyw90_remote
 
 
 class Pyw90RemoteTest(unittest.TestCase):
+    def test_source_list_skips_completed_records_without_a_vasp_bundle(self):
+        project={'id':'p','nodes':[{'id':'w','data':{'kind':'vasp-wannier'}}],
+                 'edges':[{'source':'scf','target':'w'}]}
+        rows=[{'id':'other','state':'COMPLETED','bundle_id':None},
+              {'id':'s','state':'COMPLETED','node_id':'scf','bundle_id':'input','config':{'alias':'host'}}]
+        with patch('backend.storage.validate_workspace'), patch('backend.execution.history',return_value=rows), \
+             patch('backend.execution.bundle',return_value=({'stage':'scf'},{'INCAR':b'ISPIN = 2'})) as bundle, \
+             patch.object(pyw90_remote,'available',return_value=True), patch('backend.execution.ssh') as ssh:
+            sources=pyw90_remote.pre_dos_sources(project,'w')
+        self.assertEqual([(r['id'],r['analysis_channels']) for r in sources],[('s',['up','down'])])
+        self.assertTrue(all(call.args[0]=='input' for call in bundle.call_args_list))
+        ssh.assert_not_called()
+
     def test_projection_only_links_xml_and_never_requests_eigenvalues(self):
         out='FPILOT_DOS_REPORT='+json.dumps({'dos_selection':{'channel':'charge','spinors':True},'projections':['Fe:d']})
         with patch.object(pyw90_remote,'_run',return_value={'stdout':out}) as run:
@@ -31,6 +44,12 @@ class Pyw90RemoteTest(unittest.TestCase):
             self.assertEqual(result['source_hashes'],hashes)
             with self.assertRaisesRegex(ValueError,'SOC'):
                 pyw90_remote.pre_dos({'id':'p'},'interface','s',channel='down')
+
+    def test_projection_error_reports_the_cause_without_the_remote_stack(self):
+        receipt={'exit_code':1,'stdout':'','stderr':'Traceback (most recent call last):\nValueError: 所选通道没有可用的轨道投影。\n'}
+        with patch.object(pyw90_remote,'runtime',return_value={'python':'/configured/python'}), patch.object(pyw90_remote.execution,'ssh',return_value=receipt):
+            with self.assertRaisesRegex(ValueError,'^所选通道没有可用的轨道投影。$'):
+                pyw90_remote._dos_projection('jutai-1','/example',-9,5,'charge','gauss300')
 
     def test_analysis_uses_temporary_directory_and_only_links_selected_inputs(self):
         receipt = {'exit_code': 0, 'stdout': 'analysis complete', 'stderr': ''}
@@ -104,7 +123,7 @@ class PreAdviceContractTest(unittest.TestCase):
              patch.object(pyw90_remote,'_run',return_value={'stdout':output,'stderr':'warning'}) as run, \
              patch.object(pyw90_remote,'_interface_check',return_value={'basis':{'num_wann':3},'candidates':{'outer':[{}],'frozen':[{}]}}), \
              patch.object(pyw90_remote,'_file_hashes',return_value=hashes):
-            result=pyw90_remote.recommend({'id':'p'},'w','parent','jutai-1','wannier90','eig',-2,3,{'fermi_eV':5.5})
+            result=pyw90_remote.recommend({'id':'p'},'w','parent','jutai-1','wannier90','eig',-2,3,{'fermi_eV':5.5},relative_windows={'dis_win_min':-80,'dis_win_max':90,'dis_froz_min':-60,'dis_froz_max':70})
         args=run.call_args.args[2]
         self.assertNotIn('--rm-fermi',args)
         self.assertEqual(args[args.index('-e')+1:args.index('-e')+3],['3.5','8.5'])

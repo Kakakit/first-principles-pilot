@@ -1,5 +1,6 @@
 import {Fragment,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import ParameterQuickLinks from './ParameterQuickLinks';
 import ParameterMatches from './ParameterMatches';
 import {indexWin,searchParameters} from './parameterSearch';
 import {normalizedParameterValue,windowTags} from './wannierDraft';
@@ -19,6 +20,7 @@ export default function WannierParameters({catalog,draft,applied,onChange,fermi,
  const [mode,setMode]=useState<'find'|'add'>('find'),[term,setTerm]=useState(''),[open,setOpen]=useState(false);
  const form=useRef<HTMLDivElement>(null),editor=useRef<HTMLTextAreaElement>(null),search=useRef<HTMLInputElement>(null);
  const fields=catalog.map(p=>({...p,context:groups[p.group]}));
+ const frequent=[...windowTags,'dis_num_iter','num_iter'].filter(tag=>catalog.some(p=>p.tag===tag&&groups[p.group]));
  const matches=query.trim()?searchParameters(fields,query):[];
  const disabled=busy||rawDirty;
  const locate=(tag:string)=>{
@@ -77,10 +79,11 @@ export default function WannierParameters({catalog,draft,applied,onChange,fermi,
    <label className="parameter-search"><input type="search" aria-label="搜索 Wannier90 表单参数" placeholder="定位表单参数 · dis_win、收敛…" value={query}
     onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==='Enter'&&matches.length){e.preventDefault();locate(matches[0].tag);}}}/></label>
    <button type="button" className="text-button" onClick={()=>openFile('find',query)}>.win 原文</button>
+   {!query.trim()&&!disabled&&<ParameterQuickLinks tags={frequent} onLocate={locate}/>}
   </div>
-  <div className="parameter-search-guide"><span>{query.trim()?'表单中找到 '+matches.length+' 项。':'表单里找不到参数？'}可在右侧栏的 .win 中搜索或编辑原文。</span>
+  {query.trim()&&<div className="parameter-search-guide"><span>{matches.length?'表单中找到 '+matches.length+' 项。':'表单中没有匹配项，可在 .win 原文中查找。'}</span>
    {filename&&<button type="button" className="text-button" onClick={()=>openFile('add',query)}>去新增参数</button>}
-  </div>
+  </div>}
   {matches.length>0&&<ParameterMatches key={query} items={matches} action="定位" onSelect={locate}/>}
   {Object.entries(groups).map(([id,title])=>{
    const items=catalog.filter(p=>p.group===id);
@@ -92,7 +95,7 @@ export default function WannierParameters({catalog,draft,applied,onChange,fermi,
       const {tag,label}=item,value=draft[tag]||'',window=windowTags.has(tag);
       const changed=normalizedParameterValue(value)!==normalizedParameterValue(applied[tag]||'');
       const expanded=tag===detail;
-      return <Fragment key={tag}><tr data-win-field={tag}>
+      return <Fragment key={tag}><tr data-win-field={tag} data-common={frequent.includes(tag)||undefined}>
        <th scope="row"><button type="button" className="parameter-detail-trigger" aria-expanded={expanded} onClick={()=>setDetail(expanded?'':tag)}>
         <code>{tag}</code><span>{label}{window?'（相对 E_F）':''}</span><span className="parameter-chevron" aria-hidden="true"/>
        </button></th>

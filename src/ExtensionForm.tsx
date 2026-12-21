@@ -75,6 +75,8 @@ const templates={
 export default function ExtensionForm({parametersOnly=false,actionKey,manifest,value,onChange,onSubmit,onCheck,checkResult,busy,blocked=false,running,label,schema=manifest.options_schema,sourceSpinors=false,onBlocked,locked=false}:{parametersOnly?:boolean;actionKey?:string;locked?:boolean;onBlocked?:(issues:ActionIssue[])=>void;manifest:ExtensionManifest;value:Record<string,unknown>;onChange:(v:Record<string,unknown>)=>void;onSubmit:()=>void;onCheck:()=>void;checkResult:{status:string;reason:string}|null;busy:boolean;blocked?:boolean;running:boolean;label:string;schema?:Record<string,any>;sourceSpinors?:boolean}){
  const state=formAvailability(busy,false,running||locked);
  const uiSchema:UiSchema=parameterLayout(manifest.ui_schema,schema);
+ const choiceField=manifest.ui_schema['ui:analysisChoices']?.field;
+ if(choiceField)uiSchema[choiceField]={'ui:widget':'hidden'};
  const retiredFlag=manifest.ui_schema['ui:projectArtifact']?.auto_when;
  if(retiredFlag)uiSchema[retiredFlag]={'ui:widget':'hidden'};
  if(Array.isArray(uiSchema['ui:order']))uiSchema['ui:order']=uiSchema['ui:order'].filter((key:string)=>key==='*'||key in (schema.properties||{}));
@@ -86,7 +88,7 @@ export default function ExtensionForm({parametersOnly=false,actionKey,manifest,v
  }
  const visibility=uiSchema['ui:visibility'] as Record<string,{field:string;equals:unknown;source_spinors?:boolean}>|undefined;
  for(const [name,rule] of Object.entries(visibility||{})){
-  const visible=value[rule.field]===rule.equals||(rule.source_spinors&&value[rule.field]==='auto'&&sourceSpinors);
+  const visible=(Array.isArray(rule.equals)?rule.equals.includes(value[rule.field]):value[rule.field]===rule.equals)||(rule.source_spinors&&value[rule.field]==='auto'&&sourceSpinors);
   if(!visible)uiSchema[name]={...(uiSchema[name]||{}),'ui:widget':'hidden','ui:options':{...(uiSchema[name]?.['ui:options']||{}),label:false}};
  }
  return <Form key={manifest.id} schema={schema} uiSchema={uiSchema} validator={validator} formData={value} disabled={state.editingDisabled} experimental_defaultFormStateBehavior={{arrayMinItems:{populate:'never'}}} templates={templates} onChange={event=>onChange(event.formData||{})} onError={errors=>onBlocked?.(errors.map(error=>optionIssue(error,schema)))} onSubmit={()=>{if(!parametersOnly&&!state.submitDisabled&&!blocked)onSubmit();}} transformErrors={translateOptionErrors} noHtml5Validate liveValidate showErrorList={false} focusOnFirstError>{parametersOnly?<span/>:<><h4>3. 适用性与运行</h4><div className="extension-check-actions">{checkResult&&<p role="status">{{APPLICABLE:'适用',BASIC:'基础检查通过',NOT_APPLICABLE:'不适用',CHECK_ERROR:'检查未完成',BLOCKED:'需补全',CHECKING:'检查中'}[checkResult.status]} · {checkResult.reason}</p>}{checkResult&&checkResult.status!=='CHECKING'&&<button className="text-button" type="button" disabled={state.actionsDisabled} onClick={onCheck}>重新检查</button>}</div><button data-action-check={actionKey} className="button primary" type="submit" disabled={state.submitDisabled||blocked}>{running?'当前分析执行中…':label}</button></>}</Form>;

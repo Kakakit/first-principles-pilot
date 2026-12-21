@@ -1,0 +1,28 @@
+.green-workbench .flow-surface .step-card .step-foot{align-items:center}
+.green-workbench .flow-surface .step-foot>span.canvas-status:first-child::before{content:none}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status{
+ --ink:var(--color-muted-text);
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;
+ color:var(--ink);background:color-mix(in srgb,var(--ink) 9%,var(--color-surface));
+ border:1px solid color-mix(in srgb,var(--ink) 24%,var(--color-surface));
+ border-radius:16px;font-size:var(--ui-caption);font-weight:600;line-height:1.25;
+ padding:3px 8px;min-height:26px;max-width:100%;overflow-wrap:anywhere;
+}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status svg{flex:none}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status.compact{padding:3px;min-height:0;flex:none}
+.green-workbench .step-card button.canvas-status{cursor:pointer}
+.green-workbench .step-card button.canvas-status:is(:hover,:focus-visible){border-color:currentColor;background:color-mix(in srgb,var(--ink) 15%,var(--color-surface))}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=running]{--ink:#125eb6}
+[data-appearance=dark] .green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=running]{--ink:#88c9ff}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=done]{--ink:var(--color-success)}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=failed]{--ink:var(--color-danger)}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status:is([data-tone=waiting],[data-tone=paused],[data-tone=check],[data-tone=unavailable]){--ink:var(--color-warning)}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=ready]{--ink:var(--color-accent)}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=draft]{border-style:dashed}
+.green-workbench :is(.step-card,.record-picker,.run-record-title,.job-options,.recent-project-tasks) .canvas-status[data-tone=check]{background:var(--color-warning-soft);border-color:currentColor}
+.green-workbench .step-card>.canvas-status{margin-top:6px;align-self:flex-start}
+.green-workbench .step-card.analysis-chip>.canvas-status{margin-top:0;align-self:center}
+@keyframes canvas-running{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:no-preference){
+ .green-workbench .canvas-status[data-tone=running]>svg:first-child{animation:canvas-running 1.6s linear infinite}
+}

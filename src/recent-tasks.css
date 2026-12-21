@@ -1,0 +1,38 @@
+.green-workbench .workflow-task-strip{gap:4px 8px;padding:5px 12px}
+.green-workbench :is(.workflow-task-strip,.inspector-tabs)>button{
+ display:inline-flex;align-items:center;gap:6px;padding:4px 9px;
+ background:transparent;border:1px solid transparent;border-radius:7px;
+ color:var(--color-muted-text);font-size:var(--ui-caption);line-height:1.4;white-space:nowrap
+}
+.green-workbench .workflow-task-strip button[data-group=failed]{color:var(--color-danger)}
+.green-workbench .workflow-task-strip button[data-group=review]{color:var(--color-warning)}
+.green-workbench .workflow-task-strip button[data-group=active]{color:var(--color-accent)}
+.green-workbench .workflow-task-strip button b{color:inherit;font-weight:700}
+.green-workbench :is(.workflow-task-strip,.inspector-tabs)>button:hover{background:var(--panel-tint);color:var(--color-text)}
+.green-workbench :is(.workflow-task-strip,.inspector-tabs)>button[aria-pressed=true]{
+ color:var(--color-accent);background:color-mix(in srgb,currentColor 9%,var(--color-surface));
+ border-color:color-mix(in srgb,currentColor 24%,transparent);font-weight:600
+}
+.inspector-tabs{display:flex;gap:4px;margin-right:auto}
+.green-workbench .inspector-tabs>button{font-size:var(--ui-control)}
+.recent-project-tasks{padding:4px 10px 16px;min-width:0}
+.recent-tasks-heading,.recent-task>span{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.recent-tasks-heading{padding:6px 6px 8px;color:var(--color-muted-text);font-size:var(--ui-caption);flex-wrap:wrap}
+.recent-tasks-heading>strong{margin-right:auto;font-weight:500}
+.green-workbench .recent-task{
+ width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;text-align:left;
+ padding:11px 9px;border:1px solid var(--ui-divider);border-radius:10px;
+ background:var(--color-surface);margin-bottom:7px;color:var(--color-text);
+ font-size:var(--ui-control);line-height:1.45
+}
+.recent-task strong,.recent-task small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.recent-task small,.recent-task time{font-size:var(--ui-caption);color:var(--color-muted-text);font-weight:400}
+.recent-task small>b{color:var(--color-accent);margin-right:8px}
+.recent-task time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.recent-task .canvas-status{flex-shrink:0}
+.green-workbench .recent-task:is(:enabled:hover,:focus-visible,[aria-current=true]){
+ border-color:color-mix(in srgb,var(--color-accent) 54%,var(--color-surface));
+ background:color-mix(in srgb,var(--color-accent) 5%,var(--color-surface))
+}
+.green-workbench .recent-task[aria-current=true]{box-shadow:inset 3px 0 var(--color-accent)}
+.green-workbench .recent-task:disabled{opacity:.62;cursor:default}

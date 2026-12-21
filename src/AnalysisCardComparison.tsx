@@ -1,3 +1,4 @@
+import RecordPlaceholder from './RecordPlaceholder';
 import AnalysisComparisonPanes from "./AnalysisComparisonPanes";
 import {useEffect,useState} from 'react';
 import {comparisonRuns,type CompletedAnalysis} from './analysisCards';
@@ -64,7 +65,7 @@ export default function AnalysisCardComparison({project,ids,open,back}:Props){
     <button type="button" className="button" onClick={back}>返回画布</button></div>
   </div>
   {error&&<p className="structure-error" role="alert">{error}</p>}
-  {!choices&&!error&&<p role="status">正在读取分析版本…</p>}
+  {!choices&&!error&&<RecordPlaceholder layout="list" label="正在读取分析版本"/>}
   {choices&&<AnalysisComparisonPanes count={rows.length}>
    {rows.map(({card,runs,current,selected},index)=>{
     const record=selected&&records.get(selected.id);

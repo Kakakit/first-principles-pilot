@@ -1,3 +1,4 @@
+import RecordPlaceholder from './RecordPlaceholder';
 import {useContext,useEffect,useState} from 'react';
 import {NewAnalysisContext,PinAnalysisContext} from './analysisCards';
 import {requestJson,errorMessage} from './apiClient';
@@ -19,7 +20,7 @@ export default function AttemptAnalyses({projectId,nodeId,attemptId,stage,comple
   },[projectId,attemptId,revision]);
   const applicable=packages.filter(p=>p.enabled&&p.contexts.includes('attempt')&&(!p.stages.length||p.stages.includes(stage||'')));
   return <section className="workspace-card"><div className="handoff-heading"><h3>相关分析</h3><button className="text-button" onClick={()=>refresh(v=>v+1)}>刷新</button></div>
-    {error&&<p role="alert">{error}</p>}{!loaded&&!error&&<p>正在读取本次运行的分析记录…</p>}
+    {error&&<p role="alert">{error}</p>}{!loaded&&!error&&<RecordPlaceholder layout="list" label="正在读取本次运行的分析记录"/>}
     {loaded&&!records.length&&<p>这次运行还没有分析记录。</p>}
     {loaded&&records.map(r=><p key={r.id}><button className="button" disabled={!open} onClick={()=>open?.(r)}>{r.manifest.name} · {new Date(r.created_at).toLocaleString()} · {analysisLabel(r.state)}</button>
       {r.sources.filter(s=>s.attempt_id!==attemptId).map(s=>readableSource(s.name)).join('、')}</p>)}

@@ -122,6 +122,9 @@ def progress(key:str):return call(runs.progress,key)
 @router.put('/analyses/{key}/note')
 def update_note(key:str,payload:dict):return call(runs.update_note,key,payload)
 
+@router.post('/analyses/{key}/observe')
+def observe(key:str):return call(runs.observe,key)
+
 @router.post('/analyses/{key}/refresh')
 def refresh(key:str):return call(runs.refresh,key)
 

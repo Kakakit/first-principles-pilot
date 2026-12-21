@@ -1,0 +1,192 @@
+/* Use the active theme for quiet borders, selected headers and skeletons. */
+.green-workbench {
+  --panel-line:color-mix(in srgb,var(--ui-text) 15%,var(--color-surface));
+  --panel-tint:color-mix(in srgb,var(--color-accent) 8%,var(--color-surface));
+  --panel-soft:color-mix(in srgb,var(--ui-text) 3%,var(--color-surface));
+  --panel-radius:max(8px,var(--radius));
+}
+
+/* Preserve native summary keyboard behaviour. Menus keep their own trigger geometry. */
+.green-workbench.app-shell details:not(.project-menu,.recent-visits,.workflow-templates)>summary,
+.green-workbench .node-results button.result-disclosure {
+  display:flex;align-items:center;gap:12px;list-style:none;cursor:pointer;
+  box-sizing:border-box;min-height:44px;padding:9px 14px;margin:0;
+  border:1px solid var(--panel-line);border-radius:var(--panel-radius);
+  font-size:var(--ui-control);line-height:1.5;font-weight:600;
+  overflow-wrap:anywhere;text-align:start;color:var(--ui-text);background:var(--panel-soft);
+}
+.green-workbench details:not(.project-menu,.recent-visits,.workflow-templates)>summary::-webkit-details-marker {display:none}
+.green-workbench details:not(.project-menu,.recent-visits,.workflow-templates)>summary:not(.disclosure-heading)::after,
+.green-workbench .node-results button.result-disclosure::after {
+  content:"";margin-inline-start:auto;flex:none;width:8px;height:8px;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+  color:var(--ui-muted);transform:translateY(-2px) rotate(45deg);
+}
+.green-workbench.app-shell details:not(.project-menu,.recent-visits,.workflow-templates)>summary:hover,
+.green-workbench .node-results button.result-disclosure:hover {
+  background:var(--panel-tint);border-color:color-mix(in srgb,var(--color-accent) 45%,var(--panel-line));
+}
+.green-workbench.app-shell details[open]:not(.project-menu,.recent-visits,.workflow-templates)>summary,
+.green-workbench .node-results button.result-disclosure[aria-expanded=true] {
+  color:var(--color-accent);background:var(--panel-tint);
+  box-shadow:inset 3px 0 var(--color-accent);
+  border-end-start-radius:3px;border-end-end-radius:3px;
+}
+.green-workbench details[open]:not(.project-menu,.recent-visits,.workflow-templates)>summary:not(.disclosure-heading)::after,
+.green-workbench .node-results button.result-disclosure[aria-expanded=true]::after {
+  transform:translateY(2px) rotate(225deg);color:var(--color-accent);
+}
+.green-workbench.app-shell details>.disclosure-heading .disclosure-action {
+  margin-inline-start:auto;gap:5px;background:transparent;padding:0;color:var(--ui-muted);font-weight:500;
+}
+.green-workbench.app-shell details[open]>.disclosure-heading .disclosure-action {color:var(--color-accent)}
+.green-workbench.app-shell details.workbench-disclosure>summary.disclosure-heading,
+.green-workbench.app-shell details.workbench-disclosure>summary:not(.disclosure-heading) {border:0}
+.green-workbench.app-shell details.workbench-disclosure[open]>summary {border-bottom:1px solid var(--panel-line)}
+.green-workbench.app-shell details.workbench-disclosure {border:1px solid var(--panel-line);border-radius:var(--panel-radius)}
+.green-workbench.app-shell :is(details:not([class]),details.pyw90-advice,details.pyw90-method,
+  details.technical-details,details.run-history,details.extension-runtime-choice,details.extension-lineage,
+  details.evidence-details,details.result-record-tools,details.result-record-history,details.extension-help) {
+  margin-block:10px;min-width:0;max-width:100%;box-sizing:border-box;
+}
+.green-workbench.app-shell :is(details:not([class]),details.pyw90-advice,details.pyw90-method,
+  details.technical-details,details.run-history,details.extension-runtime-choice,details.extension-lineage,
+  details.evidence-details,details.result-record-tools,details.result-record-history,details.extension-help)[open] {
+  padding-inline:14px;box-shadow:inset 1px 0 var(--panel-line);
+}
+.green-workbench.app-shell :is(details:not([class]),details.pyw90-advice,details.pyw90-method,
+  details.technical-details,details.run-history,details.extension-runtime-choice,details.extension-lineage,
+  details.evidence-details,details.result-record-tools,details.result-record-history,details.extension-help)[open]>summary {
+  margin-inline:-14px;margin-bottom:10px;
+}
+.green-workbench.app-shell :is(td,.parameter-heading,.parameter-shortcuts,.parameter-card) details>summary:not(.button) {
+  min-height:32px;padding:5px 10px;font-size:var(--ui-control);
+}
+.green-workbench.app-shell details details:not(.project-menu,.recent-visits,.workflow-templates)>summary {
+  min-height:38px;padding:7px 12px;font-weight:500;
+}
+
+/* Use short controls for scalars, more space for paths and record names. */
+.green-workbench.app-shell :where(.input-workspace,.settings-content,.parameter-workspace,.node-results,.extension-workspace) :is(label,fieldset,.field,.parameter-grid>*,.submit-grid>*) {min-width:0}
+.green-workbench.app-shell :is(.input-workspace,.parameter-workspace,.node-results,.settings-content,.project-properties,
+  .extension-workspace,.pyw90-advice,.chain-panel,.window-scan-panel,.modal,.result-catalog,.structure-controls)
+  :is(select:not([multiple],[size]),input:not([type],[hidden]),input:is([type=text],[type=number],[type=search],[type=url],[type=password]),textarea) {
+  box-sizing:border-box;min-width:0;border-radius:7px;
+  border-color:color-mix(in srgb,var(--ui-control-border) 65%,var(--color-surface));
+  background-color:var(--color-surface);color:var(--ui-text);
+}
+.green-workbench :where(label,fieldset)>:where(input,select,textarea) {max-width:100%}
+.green-workbench.app-shell select:not([multiple],[size]) {text-overflow:ellipsis}
+.green-workbench.app-shell :is(.field,.workbench-field-line,.input-submit-card>label,.settings-field-row,.submit-grid>label,
+  .extension-selection>label,.filter-bar>label,.extension-source-files>label,.result-context>label)
+  >:is(select:not([multiple],[size]),input:not([type]),input[type=text],input[type=search]) {
+  max-width:min(100%,30rem);
+}
+.green-workbench.app-shell :is(.workbench-field-line,.project-path-preview label,.settings-field-row,.run-record-heading>label,
+  .result-context>label,.analysis-card label)>:is(input:not([type]),input[type=text],select) {max-width:min(100%,40rem)}
+.green-workbench.app-shell :is(.field,.submit-grid>label,.workbench-field-line,.settings-field-row,.input-submit-card>label,
+  .extension-options label,.pyw90-advice label)>input[type=number] {
+  max-width:min(100%,14rem);font-variant-numeric:tabular-nums;
+}
+.green-workbench.app-shell .pyw90-advice .parameter-grid {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
+  max-width:29rem;gap:12px 16px;margin-block:12px;align-items:end;
+}
+.green-workbench.app-shell .pyw90-advice .parameter-grid>.field {margin:0;line-height:1.45}
+.green-workbench.app-shell .pyw90-advice .parameter-grid>.field>select {width:100%}
+.green-workbench.app-shell .pyw90-advice .parameter-grid:has(>label:nth-child(3))>label:last-child {grid-column:1/-1}
+.green-workbench.app-shell .pyw90-advice .parameter-grid:has(>label:nth-child(3)) {max-width:33rem}
+.green-workbench.app-shell :is(.field,.workbench-field-line,.submit-grid>label,.settings-field-row,.input-submit-card>label)
+  >:is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea):enabled:hover {
+  border-color:var(--color-accent);
+}
+.green-workbench.app-shell :is(input:not([type=checkbox],[type=radio],[type=file],[type=range]),textarea,select):focus-visible {
+  border-color:var(--color-accent);outline:2px solid color-mix(in srgb,var(--color-accent) 35%,transparent);outline-offset:1px;
+}
+.green-workbench.app-shell :is(.field,.workbench-field-line,.submit-grid>label,.settings-field-row)
+  >:is(input,select,textarea):disabled {background-color:var(--panel-soft);color:var(--ui-muted);cursor:not-allowed}
+
+.green-workbench .settings-layout .settings-search {grid-template-columns:minmax(0,1fr);width:100%;min-width:0;flex:none}
+.green-workbench .settings-layout .settings-search input {padding-inline:10px;box-sizing:border-box}
+.green-workbench .settings-nav-group>button {overflow-wrap:anywhere;line-height:1.5}
+.green-workbench.app-shell .setup-list>label {display:flex;flex-flow:row wrap;justify-content:flex-start;align-items:center;gap:8px 16px}
+.green-workbench.app-shell .settings-content .setup-list>label select {width:min(100%,22rem);max-width:100%;height:var(--field-height);flex:none}
+.green-workbench.app-shell :is(.script-picker,.resource-note) label>:is(select,input:not([type])) {max-width:min(100%,32rem);display:block;margin-top:5px}
+.green-workbench.app-shell .workflow-context.workflow-context-compact select {max-width:min(100%,15rem)}
+.green-workbench.app-shell .analysis-card .handoff-heading {flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.green-workbench.app-shell .analysis-card .handoff-heading>input.node-title-input {flex:1 1 14rem;max-width:min(100%,28rem);min-width:0}
+.green-workbench .run-record-actions .task-cancel {margin-inline-start:auto}
+.green-workbench .run-record-actions .task-cancel>.text-button {color:var(--color-danger)}
+.green-workbench.app-shell .simple-submit>.input-submit-card:has(.run-record-actions) {padding-top:8px}
+.green-workbench .run-record-heading {grid-template-columns:minmax(0,44rem) auto;justify-content:start}
+.green-workbench .run-record-heading .run-record-title {justify-content:flex-start}
+.green-workbench .run-record-heading .run-record-title>h2 {flex:0 1 auto}
+.green-workbench .simple-submit details.workbench-disclosure>:is(p,ol,pre) {margin-inline:14px}
+.green-workbench .simple-submit details.workbench-disclosure>ol {padding-left:0}
+.green-workbench.app-shell :is(.input-workspace,.settings-content,.node-results) :is(.handoff-heading,.page-heading)>.button {align-self:flex-start}
+@media(max-width:700px) {
+  .green-workbench .settings-layout .settings-search {grid-template-columns:auto minmax(0,1fr)}
+  .green-workbench .settings-layout .settings-nav-group {min-width:0}
+  .green-workbench .settings-column .settings-workbench .settings-layout>nav {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:32vh}
+  .green-workbench .workflow-context.workflow-context-compact>label {flex-wrap:wrap;white-space:normal;gap:4px}
+  .green-workbench .workflow-context.workflow-context-compact .workflow-source {max-width:100%}
+}
+
+/* Reserve the slot immediately. A quick local response never paints a flashing skeleton. */
+.record-placeholder {
+  --bone:color-mix(in srgb,var(--ui-text) 10%,var(--color-surface));
+  min-width:0;box-sizing:border-box;padding:12px 0;width:100%;
+}
+.record-placeholder[data-layout=workspace] {padding:24px;max-width:1080px;align-self:start}
+.record-placeholder>div {animation:record-placeholder-in 1ms 150ms backwards}
+.record-placeholder i {display:block;height:11px;border-radius:5px;background:var(--bone)}
+.placeholder-heading {display:flex;justify-content:space-between;align-items:center;padding:6px 0 18px}
+.placeholder-heading i:first-child {width:min(36%,14rem);height:18px}
+.placeholder-heading i:last-child {width:min(18%,7rem)}
+.placeholder-metrics,.placeholder-row {display:grid;gap:12px;align-items:center}
+.placeholder-metrics {grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}
+.placeholder-metrics>div {padding:14px;border:1px solid var(--panel-line);border-radius:var(--panel-radius)}
+.placeholder-metrics i:first-child {width:54%}
+.placeholder-metrics i+i {margin-top:12px;width:78%;height:18px}
+.placeholder-row {grid-template-columns:2fr 1fr .6fr;padding:16px 0;border-top:1px solid var(--panel-line)}
+.placeholder-row i:first-child {width:80%}
+.placeholder-row:nth-child(even) i:first-child {width:58%}
+.placeholder-row i:last-child {width:65%;justify-self:end;height:16px}
+.record-placeholder[data-layout=compact] .placeholder-metrics {gap:8px;margin:0}
+.record-placeholder[data-layout=compact] .placeholder-metrics>div {padding:8px;border:0;background:var(--panel-soft)}
+@media (prefers-reduced-motion:no-preference) {
+  .record-placeholder>div {animation:record-placeholder-in 1ms 150ms backwards,placeholder-breathe 1.45s 150ms ease-in-out 3}
+  .green-workbench details>summary::after,.green-workbench .node-results .result-disclosure::after {
+    transition:transform var(--motion-panel) var(--motion-ease);
+  }
+  .green-workbench details>summary,.green-workbench .node-results .result-disclosure {
+    transition:background-color var(--motion-control),color var(--motion-control),box-shadow var(--motion-panel),border-color var(--motion-control);
+  }
+  .green-workbench .node-results .result-disclosure[aria-expanded=true]+.workspace-card {
+    animation:workbench-enter var(--motion-panel) var(--motion-ease);
+  }
+}
+@keyframes placeholder-breathe {0%,100%{opacity:1}50%{opacity:.5}}
+
+/* Keep the expanded description and its parameter visually connected. */
+.green-workbench .physical-parameter-table tr:has(.parameter-detail-trigger[aria-expanded=true]) {
+  background:var(--panel-tint);box-shadow:inset 3px 0 var(--color-accent);
+}
+.green-workbench .physical-parameter-table .parameter-detail td {
+  box-shadow:inset 3px 0 var(--panel-line);background:var(--panel-soft);line-height:1.65;
+}
+.green-workbench .physical-parameter-table .parameter-detail-trigger[aria-expanded=true] .parameter-chevron {color:var(--color-accent)}
+.green-workbench .personal-active dl {grid-template-columns:fit-content(48%) minmax(0,1fr);margin:10px 12px}
+.green-workbench .personal-active dt {overflow-wrap:anywhere}
+.green-workbench .history-list>.history-more {
+  display:inline-flex;gap:10px;align-items:center;justify-content:center;padding:6px 12px;
+  margin-block:8px;min-height:34px;border-radius:var(--panel-radius);background:var(--panel-soft);
+}
+.green-workbench .history-more::after {
+  content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);
+}
+.green-workbench .history-more[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+.green-workbench .history-list>.history-more:hover {background:var(--panel-tint)}
+@media(prefers-reduced-motion:no-preference){
+ .green-workbench .history-more::after {transition:transform var(--motion-panel) var(--motion-ease)}
+}

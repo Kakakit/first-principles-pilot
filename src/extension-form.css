@@ -136,3 +136,13 @@
 .green-workbench .analysis-run-row .analysis-run-title {min-width:0;max-width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
 .green-workbench .analysis-run-note textarea {width:100%;resize:vertical;min-height:4rem;box-sizing:border-box}
 .green-workbench .analysis-record .extension-heading h3 {overflow-wrap:anywhere}
+
+.analysis-choices{border:0;padding:0;margin:12px 0 16px;min-width:0}
+.analysis-choices legend{font-weight:700;padding:0;margin-bottom:8px}
+.analysis-choices>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.analysis-choices button{display:flex;flex-direction:column;gap:6px;text-align:left;padding:12px;font:inherit;cursor:pointer;border:1px solid #a4bbaf;border-radius:10px;background:#fff;color:#213f35}
+.analysis-choices button span{font-size:.86em;line-height:1.45}
+.analysis-choices button small{margin-top:auto;font-weight:600}
+.analysis-choices button[aria-pressed=true]{background:#e3f6ec;color:#095338;box-shadow:inset 0 0 0 1px #167451;border-color:#167451}
+.analysis-choices button:disabled{cursor:default;background:#f3f5f4;color:#65726d;border-color:#d6dfdb}
+.analysis-choices button:focus-visible{outline:3px solid #348462;outline-offset:2px}

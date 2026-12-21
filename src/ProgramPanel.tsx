@@ -11,7 +11,7 @@ import ProgramSources from './ProgramSources';
 import type {SourceInput,FrozenSource} from './ProgramSources';
 
 type InputFile={name:string;text:string};
-type Batch={queue?:string;node?:string;cores?:number;walltime?:string};
+type Batch={queue?:string;node?:string;cores?:number|'';walltime?:string};
 type Draft={sources?:SourceInput[];batch?:Batch;alias:string;command:string;files:InputFile[];outputs:string[]};
 type Snapshot={sources?:FrozenSource[];batch_script?:string;command:string;files:Record<string,string>;outputs:string[]};
 type Run={id:string;created_at:string;state:string;config:{alias:string;scheduler?:string};job_id?:string;remote_path_absolute:string;script:string;
@@ -129,8 +129,8 @@ export default function ProgramPanel({project,node,view,initialId,onChange,onPre
  }
  return <section className="input-workspace program-editor"><h2>{node.data.label}</h2><fieldset disabled={busy}>
   <label className="workbench-field-line"><span className="field-line-name">运行服务器</span><select value={draft.alias} onChange={e=>change({alias:e.target.value})}><option value="">选择服务器</option>{hosts.map(h=><option key={h.alias} value={h.alias}>{h.alias} · {h.command_mode==='direct'?'直接运行':h.scheduler?.toUpperCase()}</option>)}</select></label>
-  {host&&host.command_mode!=='direct'&&<details><DisclosureLabel>调度资源 · 单节点 {batch.cores||1} 核 · {batch.walltime||'00:10:00'}</DisclosureLabel>
-   <label>核数<input type="number" min={1} max={4096} value={batch.cores??1} onChange={e=>updateBatch({cores:Number(e.target.value)})}/></label>
+  {host&&host.command_mode!=='direct'&&<details><DisclosureLabel>调度资源 · 单节点 {batch.cores===''?'—':batch.cores??1} 核 · {batch.walltime||'00:10:00'}</DisclosureLabel>
+   <label>核数<input type="number" min={1} max={4096} value={batch.cores??1} onChange={e=>updateBatch({cores:e.target.value===''?'':Number(e.target.value)})}/></label>
    <label>运行时限<input value={batch.walltime??'00:10:00'} onChange={e=>updateBatch({walltime:e.target.value})}/></label>
    <label>队列 / 分区<input placeholder="站点默认" value={batch.queue||''} onChange={e=>updateBatch({queue:e.target.value})}/></label>
    <label>计算节点<input placeholder="由调度器分配" value={batch.node||''} onChange={e=>updateBatch({node:e.target.value})}/></label></details>}

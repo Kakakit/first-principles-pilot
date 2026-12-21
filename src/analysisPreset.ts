@@ -34,9 +34,33 @@ export function reportRequirement(manifest:ExtensionManifest){
   return ui['ui:projectArtifacts']||manifest.options_schema.required?.includes(ui['ui:projectArtifact']?.field)
     ?'此旧版扩展需要分析报告，请安装直接读取原始计算文件的版本。':'';
 }
-export function analysisOptions(manifest:ExtensionManifest,prior?:AnalysisPreset,draft?:Record<string,unknown>){
+type RoleSet={include?:string[];require?:string[]};
+type AnalysisChoice=RoleSet&{value:string;title:string;hint:string;stages:string[];defaultStages?:string[];extras?:(RoleSet&{field:string})[]};
+export type AnalysisChoices={field:string;items:AnalysisChoice[]};
+export function analysisChoices(manifest?:ExtensionManifest):AnalysisChoices|undefined{
+  return manifest?.ui_schema['ui:analysisChoices'];
+}
+export function choiceInputs(manifest:ExtensionManifest,options:Record<string,unknown>){
+  const rule=analysisChoices(manifest);
+  if(!rule)return manifest.inputs;
+  const item=rule.items.find(c=>c.value===options[rule.field]);
+  const groups=item?[item,...(item.extras||[]).filter(g=>options[g.field]===true)]:[];
+  const required=new Set(groups.flatMap(g=>g.require||[]));
+  const visible=new Set(groups.flatMap(g=>g.include||[]));
+  return manifest.inputs.filter(r=>r.required!==false||required.has(r.role)||visible.has(r.role))
+    .map(r=>required.has(r.role)?{...r,required:true}:r);
+}
+
+export function analysisOptions(manifest:ExtensionManifest,prior?:AnalysisPreset,draft?:Record<string,unknown>,stage?:string){
   const copied=prior?.extensionId===manifest.id&&prior.version===manifest.version?analysisPreset(manifest,prior.options).options:{};
   const options:Record<string,unknown>=structuredClone(draft??{...defaults(manifest.options_schema),...copied});
+  const rule=analysisChoices(manifest);
+  if(rule&&stage){
+    const requested=draft?.[rule.field]??copied[rule.field];
+    const choice=rule.items.find(c=>c.value===requested&&c.stages.includes(stage))
+      ||rule.items.find(c=>c.defaultStages?.includes(stage))||rule.items.find(c=>c.stages.includes(stage));
+    if(choice)options[rule.field]=choice.value;
+  }
   for(const field of retiredFields(manifest))delete options[field];
   const flag=manifest.ui_schema['ui:projectArtifact']?.auto_when;
   if(flag&&manifest.options_schema.properties?.[flag]?.type==='boolean')options[flag]=false;

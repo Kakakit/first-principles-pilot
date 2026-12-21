@@ -1,3 +1,4 @@
+import RecordPlaceholder from './RecordPlaceholder';
 import SetupChecklist,{checkedHost,rememberCheck,forgetCheck,useSetupData} from './SetupChecklist';
 import type {Verification,SetupStep} from './setupProgress';
 import PersonalModuleSettings from './PersonalModuleSettings';
@@ -13,6 +14,7 @@ import CommonWorkspacePath from './CommonWorkspacePath';
 import AppearancePanel from './AppearancePanel';
 import RemotePerformance from './RemotePerformance';
 import LocalSetup from './LocalSetup';
+import {useSshAssistant} from './SshAssistant';
 import SiteRegistration from './SiteRegistration';
 import ServerRegistrationActions from './ServerRegistrationActions';
 import ExtensionManager from './ExtensionManager';
@@ -138,14 +140,17 @@ export default function SettingsWorkbench({workspacePath,onGuide,onNewProject,se
   const next={...paths,[key]:value};if(value===(profile?.[key]??''))delete next[key];
   settingsDrafts.set(pathsKey,next);redraw();setMessage('');
  };
+ const login=useSshAssistant(alias=>{if(config?.alias===alias)void test('connect');});
  async function test(action:'parse'|'connect'){
-  if(!config)return;const host=config.alias;setBusy(true);setError('');
+  if(!config)return;const host=config.alias;login.clear();setBusy(true);setError('');
   try{const result:Connection=await requestJson(action==='parse'?'/api/sites/check-ssh':'/api/sites/test-connection',
    action==='parse'?{alias:host}:{alias:host,remote_workspace_root:settings.workspace_root||config.remote_workspace_root,fresh:true});
    if(result.connected)verified(host,result.workspace?.ready?settings.workspace_root||config.remote_workspace_root:undefined);
    if(action==='connect'&&!result.connected)forget(host);
    setConnections(old=>({...old,[host]:result}));}
-  catch(e){if(action==='connect')forget(host);setError(errorMessage(e));}finally{setBusy(false);}
+  catch(e){if(action==='connect'){
+    forget(host);setConnections(old=>{const next={...old};delete next[host];return next;});
+   }setError(errorMessage(e));}finally{setBusy(false);}
  }
  async function save(config:ServerConfig){
   if(!config)return;setBusy(true);setMessage('');setError('');
@@ -200,8 +205,11 @@ export default function SettingsWorkbench({workspacePath,onGuide,onNewProject,se
  {section==='data'&&<><nav className="settings-jump" aria-label="数据与恢复分区"><button className="text-button" onClick={()=>onSection('data','data-directories')}>目录</button><button className="text-button" onClick={()=>onSection('data','backup-recovery')}>备份恢复</button><button className="text-button" onClick={()=>onSection('data','data-diagnostics')}>诊断</button></nav><div id="data-directories"><LocalSetup/>{defaultsLoaded?<p>新项目默认计算目录 · <code>{settings.workspace_root||'尚未设置'}</code> <button className="text-button" onClick={()=>guide(profile?'directory':'connection')}>前往服务器设置</button></p>:defaultsFeedback}</div><section className="input-submit-card" id="backup-recovery"><h3>工作区备份与恢复</h3>{backup}<button className="button" onClick={openRecycleBin}>打开回收站</button></section><details id="data-diagnostics" className="workbench-disclosure"><DisclosureLabel title="诊断和缓存"/><RemotePerformance/></details></>}
  {section==='parameter-modules'&&<PersonalModuleSettings key={focus} initialStage={focus?.replace(/^modules-/,'')}/>}
  {section==='config'&&<section className="input-submit-card" id="potcar-settings"><div id="setup-potcar"><h3>POTCAR 库</h3><PotcarLibrary maintenance species={[]} functional={null} onApply={()=>{}}/></div></section>}
- {section==='server'&&<>{defaultsFeedback}<div className="server-detail-heading"><div><h3>服务器与脚本</h3><p>选择服务器，依次检查连接、默认计算目录和运行脚本。</p></div></div><div data-action-field="settings.server" className="server-settings-layout"><aside className="server-list" aria-label="服务器列表">{profiles.map(p=><button className={config?.alias===p.alias?'selected':''} key={p.alias} disabled={busy} aria-pressed={config?.alias===p.alias} onClick={()=>select(p.alias,program)}><strong>{p.alias}</strong><span>{p.scheduler.toUpperCase()} · {p.runtime_complete?'已有登记方式':'使用导入脚本'}</span></button>)}<button className="button" disabled={busy} onClick={()=>setAdding(true)}>添加服务器</button><ServerRegistrationActions alias={config?.alias} disabled={busy} onChanged={value=>{if(config)forget(config.alias);requests.cancel('servers');setProfiles(value.registered_profiles);setBase(value.config);setLoaded(true);setServerError('');setMessage('服务器登记已更新；已有任务和脚本保留');}}/></aside><div className="server-detail">{serverError?<div><p role="alert" className="structure-error">服务器登记读取失败。{serverError}</p><button className="button" onClick={()=>void loadServers()}>重试读取服务器</button></div>:!loaded&&<p role="status">正在读取服务器登记…</p>}{missingServer?<p role="status">原服务器 <strong>{context?.alias}</strong> 已不在登记列表中。请选择另一台服务器，或恢复原登记。</p>:loaded&&!config&&<p>尚未登记服务器，请点击“添加服务器”，或恢复已移除的登记。</p>}{config&&<>
- <section id="setup-connection" className="input-submit-card"><h3>1 · 连接</h3><p>当前 SSH 别名：<strong>{config.alias}</strong> · {config.scheduler==='custom'?(profile?.command_mode==='direct'?'无调度器 · 直接运行':'自定义命令'):config.scheduler.toUpperCase()}</p><div className="action-row"><button className="button" disabled={busy} onClick={()=>void test('parse')}>查看 SSH 配置</button><button className="button primary" data-setup-control disabled={busy} onClick={()=>void test('connect')}>测试免交互连接</button></div>{connection?<><p role="status">{connection.connected?'免交互连接已通过':'已解析本机配置，尚未验证连接'} · {connection.resolved.user}@{connection.resolved.hostname}:{connection.resolved.port}</p><p>{connection.note}</p>{connection.python&&<p>服务器 Python {connection.python.version.join('.')} · {connection.python.path}</p>}</>:<p>连接测试仅读取服务器信息，不提交任务。</p>}</section>
+ {section==='server'&&<>{defaultsFeedback}<div className="server-detail-heading"><div><h3>服务器与脚本</h3><p>选择服务器，依次检查连接、默认计算目录和运行脚本。</p></div></div><div data-action-field="settings.server" className="server-settings-layout"><aside className="server-list" aria-label="服务器列表">{profiles.map(p=><button className={config?.alias===p.alias?'selected':''} key={p.alias} disabled={busy} aria-pressed={config?.alias===p.alias} onClick={()=>select(p.alias,program)}><strong>{p.alias}</strong><span>{p.scheduler.toUpperCase()} · {p.runtime_complete?'已有登记方式':'使用导入脚本'}</span></button>)}<button className="button" disabled={busy} onClick={()=>setAdding(true)}>添加服务器</button><ServerRegistrationActions alias={config?.alias} disabled={busy} onChanged={value=>{if(config)forget(config.alias);requests.cancel('servers');setProfiles(value.registered_profiles);setBase(value.config);setLoaded(true);setServerError('');setMessage('服务器登记已更新；已有任务和脚本保留');}}/></aside><div className="server-detail">{serverError?<div><p role="alert" className="structure-error">服务器登记读取失败。{serverError}</p><button className="button" onClick={()=>void loadServers()}>重试读取服务器</button></div>:!loaded&&<RecordPlaceholder layout="list" label="正在读取服务器登记"/>}{missingServer?<p role="status">原服务器 <strong>{context?.alias}</strong> 已不在登记列表中。请选择另一台服务器，或恢复原登记。</p>:loaded&&!config&&<p>尚未登记服务器，请点击“添加服务器”，或恢复已移除的登记。</p>}{config&&<>
+ <section id="setup-connection" className="input-submit-card"><h3>1 · 连接</h3><p>当前 SSH 别名：<strong>{config.alias}</strong> · {config.scheduler==='custom'?(profile?.command_mode==='direct'?'无调度器 · 直接运行':'自定义命令'):config.scheduler.toUpperCase()}</p><div className="action-row"><button className="button" disabled={busy||login.waiting} onClick={()=>void test('parse')}>查看 SSH 配置</button>
+ <button className="button primary" data-setup-control disabled={busy||login.waiting} onClick={()=>void test('connect')}>测试免交互连接</button>
+ <button className="button" disabled={busy||login.waiting} onClick={()=>{setError('');void login.start({setup:config.alias});}}>配置免密登录</button></div>
+ {login.feedback}{connection?<><p role="status">{connection.connected?'免交互连接已通过':'已解析本机配置，尚未验证连接'} · {connection.resolved.user}@{connection.resolved.hostname}:{connection.resolved.port}</p><p>{connection.note}</p>{connection.python&&<p>服务器 Python {connection.python.version.join('.')} · {connection.python.path}</p>}</>:<p>连接测试仅读取服务器信息，不提交任务。</p>}</section>
  {config.scheduler!=='custom'&&<label className="settings-field-row">此服务器的默认提交方式<select disabled={busy} value={profile?.resource_policy||baseline?.resource_policy||'scheduler_queue'} onChange={async e=>{
   const resource_policy=e.target.value;setBusy(true);setError('');
   try{const site=await requestJson('/api/sites/'+encodeURIComponent(config.alias)+'/paths',{resource_policy},'PUT');setProfiles(site.registered_profiles);setBase(site.config);setMessage('已保存 '+config.alias+' 的默认提交方式');window.dispatchEvent(new Event('fpilot:settings-changed'));}

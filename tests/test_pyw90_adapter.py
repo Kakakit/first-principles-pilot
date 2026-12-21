@@ -78,6 +78,33 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(obj.ir_ebands.shape, (1, 2, 3))
         self.assertIn('"channel": "single"', receipt)
 
+    def test_strict_monty_requires_explicit_text_mode(self):
+        from pymatgen.io.vasp import outputs
+        self.eigenval(1)
+        def strict(name,mode):
+            if 't' not in mode:raise RuntimeError('Implicit text/binary mode is not allowed')
+            return open(name,mode)
+        with patch.object(outputs,'zopen',strict):
+            obj,_=self.read()
+            self.assertIs(outputs.zopen,strict)
+        np.testing.assert_allclose(obj.ir_ebands[0],[[1,2,3],[1.1,2.1,3.1]])
+
+    def test_distinguishes_missing_projection_from_empty_range_and_zero_integral(self):
+        from pymatgen.electronic_structure.core import Orbital
+        adapter.install(integration_method='gauss300')
+        site=SimpleNamespace(species_string='Fe')
+        dos=SimpleNamespace(energies=np.linspace(-10,6,101),structure=[site],pdos={})
+        with self.assertRaisesRegex(ValueError,'没有站点轨道投影'):DOS.get_dos_df(dos,-9,5)
+        class Site:
+            species_string='Fe'
+        atom=Site();dos.structure=[atom]
+        densities={Spin.up:np.zeros(101),Spin.down:np.ones(101)}
+        dos.pdos={atom:{Orbital.s:densities}}
+        with self.assertRaisesRegex(ValueError,'没有重叠'):DOS.get_dos_df(dos,9,12)
+        with self.assertRaisesRegex(ValueError,'均不为正'):DOS.get_dos_df(dos,-9,5)
+        densities[Spin.up]=np.ones(101)
+        self.assertAlmostEqual(DOS.get_dos_df(dos,-9,5)['integral'].iloc[0],14)
+
     def test_single_channel_rejects_down(self):
         self.eigenval(1)
         with self.assertRaisesRegex(ValueError, '单通道'):

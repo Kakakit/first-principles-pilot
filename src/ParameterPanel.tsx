@@ -3,6 +3,7 @@ import PersonalModuleSettings,{PersonalInput} from './PersonalModuleSettings';
 import {useModuleLibrary,stageModules} from './parameterModules';
 import LocprojPicker from './LocprojPicker';
 import InputFilePreview from './InputFilePreview';
+import ParameterQuickLinks from './ParameterQuickLinks';
 import ParameterMatches from './ParameterMatches';
 import {parameterLabel,searchParameters,tableTags} from './parameterSearch';
 import type {FileReport,OpenIncar} from './InputFilePreview';
@@ -102,7 +103,7 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
     const open=detailTag===rowKey;
     const localSource=scope==='node'&&resolved.source!=='未设置'?resolved.source:'';
     const showFinal=(fromText||scope==='shared')&&resolved.value!==value;
-    return <Fragment key={d.tag}><tr className={open?'parameter-selected':undefined}>
+    return <Fragment key={d.tag}><tr data-common={frequent.includes(d.tag)||undefined} className={open?'parameter-selected':undefined}>
      <th scope="row"><button type="button" className="parameter-detail-trigger" aria-expanded={open} aria-controls={open?detailId:undefined} onClick={()=>setDetailTag(open?'':rowKey)}><code>{d.tag}</code><span>{d.label}</span><span className="parameter-chevron" aria-hidden="true"/></button></th>
      <td data-action-field={'parameter.'+d.tag}>{fileEditing&&!rawValues?<span>{value??"未设置"} · 在 INCAR 原文编辑</span>:library.fields[d.tag]?<PersonalInput field={library.fields[d.tag]} value={value} onChange={v=>set(d.tag,v)}/>:d.tag==='LOCPROJ'?<LocprojPicker poscar={caseReport?.files?.POSCAR??caseReport?.files?.['POSCAR.reference']} structure={structure} value={value} onChange={v=>set(d.tag,v)}/>:<Input definition={fileEditing&&d.tag==='XC_FUNCTIONAL'?{...d,choices:d.choices?.filter(([v])=>v!=='LDA')}:d} value={value} onChange={v=>set(d.tag,v)}/>}{showFinal&&<small>节点最终值 {resolved.value??'未设置'}</small>}</td>
      <td>{d.unit||'—'}</td><td>{localSource&&<span className={overridden(d.tag)?'override-label':undefined}>{localSource}</span>}{explicit&&!fileEditing&&<button className="text-button" onClick={()=>clear(d.tag)}>{scope==='shared'?'清除共享值':'恢复继承'}</button>}</td>
@@ -116,6 +117,8 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
   const field=library.fields[tag];
   if(field)return {tag,label:field.label,type:'number',help:'个人参数。选项对应的值写入 INCAR。',url:''};
  };
+ const frequent=['ENCUT','EDIFF',...(stage==='relax'?['NSW','EDIFFG']:['ISMEAR','SIGMA']),'ISPIN','NBANDS']
+  .filter(tag=>shown.some(m=>m.tags.includes(tag))&&moduleDefinition(tag));
  const term=search.trim();
  const tableGroup=(tag:string)=>tag==='MAGMOM'?'system:3':'system:2';
  const formMatches=continuous&&term?searchParameters(groups.flatMap(m=>{
@@ -137,16 +140,24 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  const hubbardTable=()=>(<section><h3>DFT+U 元素表 · LDAUL / LDAUU / LDAUJ</h3><p>当前 LDAU = {effective.LDAU.value??'未设置'}。{effective.LDAUTYPE.value==='3'?'LDAUU 和 LDAUJ 分别为作用于自旋向上、向下的微扰势，可取负值。':'U、J 单位 eV；Dudarev 使用 U−J。'}不同 U/J 的能量不能直接作为同一模型比较。</p>{structure?<div className="atoms-scroll"><table><thead><tr><th>元素</th><th>轨道</th><th>{effective.LDAUTYPE.value==='3'?'↑ 微扰势':'U'} / eV</th><th>{effective.LDAUTYPE.value==='3'?'↓ 微扰势':'J'} / eV</th><th>来源</th><th/></tr></thead><tbody>{[...new Set(structure.atoms.map(a=>a.element))].map(symbol=>{const r=(scope==='shared'?layer.hubbard?.[symbol]:tables.hubbard[symbol])||{l:'',u:'',j:''};return <tr key={symbol}><td>{symbol}</td><td data-action-field="parameter.LDAUL"><select aria-label={`${symbol} LDAUL`} value={r.l} onChange={e=>hubbard(symbol,'l',e.target.value)}><option value="">未设置</option>{[['-1','不加 U'],['0','s'],['1','p'],['2','d'],['3','f']].map(([v,t])=><option key={v} value={v}>{v} · {t}</option>)}</select></td><td data-action-field="parameter.LDAUU"><input aria-label={`${symbol} U`} disabled={r.l==='-1'} value={r.u} onChange={e=>hubbard(symbol,'u',e.target.value)}/></td><td data-action-field="parameter.LDAUJ"><input aria-label={`${symbol} J`} disabled={r.l==='-1'} value={r.j} onChange={e=>hubbard(symbol,'j',e.target.value)}/></td><td>{node.data.parameters?.hubbard?.[symbol]?'节点覆盖':caseReport?.parameter_source?.hubbard[symbol]?'继承 case 实际 U/J':project.parameters?.shared.hubbard?.[symbol]?'共享设置':'未设置'}</td><td><button className="text-button" onClick={()=>{const h={...layer.hubbard};delete h[symbol];edit({...layer,hubbard:h});}}>恢复继承</button></td></tr>;})}</tbody></table></div>:<p>需要唯一已导入结构。相同元素暂用一组 U/J，按物种区分的复杂模型留待扩展。</p>}</section>);
  const jumpToParameter=(tag:string)=>{
   setOnlyOverrides(false);
-  requestAnimationFrame(()=>{
+  const locate=()=>{
    const area=groupBody.current;
    const el=area?.querySelector<HTMLElement>('[data-action-field="parameter.'+CSS.escape(tag)+'"]');
    if(!el){if(['MAGMOM','LDAUL','LDAUU','LDAUJ'].includes(tag)){const detail=area?.querySelector<HTMLDetailsElement>(tag==='MAGMOM'?'[data-magmom-table]':'[data-hubbard-table]');if(detail){detail.open=true;detail.scrollIntoView({block:'center'});}}return;}
+   // Measure the final row position even when its parent disclosure was folded.
+   const opening:HTMLDetailsElement[]=[];
    for(let parent:HTMLElement|null=el;parent&&parent!==area;parent=parent.parentElement){
-    if(parent instanceof HTMLDetailsElement)parent.open=true;
+    if(parent instanceof HTMLDetailsElement&&!parent.open){
+     parent.dataset.locating='true';
+     parent.open=true;
+     opening.push(parent);
+    }
    }
    el.scrollIntoView({block:'center',behavior:'instant'});
-   el.querySelector<HTMLElement>('input:not(:disabled),select,textarea,button,summary')?.focus({preventScroll:true});
-  });
+   opening.forEach(panel=>delete panel.dataset.locating);
+   (el.querySelector<HTMLElement>('button[aria-pressed=true]:enabled')??el.querySelector<HTMLElement>('input:enabled,select:enabled,textarea:enabled,button:enabled,summary'))?.focus({preventScroll:true});
+  };
+  if(overrideFilter)requestAnimationFrame(locate);else locate();
  };
  const presets=<div> <details className="configuration-presets workbench-disclosure"><DisclosureLabel title="阶段预设与个人模板"/><div className="parameter-presets"><label>此节点的阶段预设<select value={node.data.parameters?.preset||'none'} onChange={e=>onLayer(node.id,{...(node.data.parameters||emptyLayer()),preset:e.target.value as 'none'|'basic'})}><option value="none">不启用预设</option><option value="basic">{calculationKind(node,project)==='relax'?'固定晶胞优化：IBRION=2、ISIF=2':'静态阶段：NSW=0、IBRION=−1'}</option></select></label><p>预设不填写 ENCUT、磁矩、U/J，也不设置 ICHARG 或选择电荷文件。</p></div>
  <details className="personal-templates"><summary>个人参数模板</summary><p>保存当前编辑范围的明确值；应用会替换该范围，可撤销。磁矩按原子 ID 保存，不按位置重用。</p><label>模板名称<input maxLength={80} value={templateName} onChange={e=>setTemplateName(e.target.value)}/></label><button className="button" disabled={!templateName.trim()||(project.parameters?.templates?.length||0)>=20} onClick={()=>{onTemplates([...(project.parameters?.templates||[]),{name:templateName.trim(),layer:structuredClone(layer)}]);setTemplateName('');}}>保存为模板</button>{project.parameters?.templates?.map((t,i)=><span key={i}><button className="button" onClick={()=>edit(structuredClone(t.layer))}>应用：{t.name}</button><button className="text-button" onClick={()=>onTemplates((project.parameters?.templates||[]).filter((_,j)=>j!==i))}>删除</button></span>)}</details>
@@ -163,7 +174,9 @@ export default function ParameterPanel({project,initialNodeId,onLayer,onTemplate
  if(maintenance)return presets;
  if(layoutEditor?.open||editingLayout)return <PersonalModuleSettings initialStage={stage} values={effective} structure={structure} poscar={caseReport?.files?.POSCAR??caseReport?.files?.['POSCAR.reference']} onClose={layoutEditor?.close??(()=>setEditingLayout(false))}/>;
  return <section className={`parameter-workspace ${embedded?'parameter-embedded':''}`}><div className="parameter-heading"><div><h2>{embedded?"物理参数与继承":"参数与继承 · "+project.name}</h2><details><summary>参数继承</summary><p>共享设置 → 所选 case → 阶段默认／预设 → 节点覆盖。“恢复继承”重新使用下层值。</p></details></div>{!embedded&&<label className="prominent-node-choice"><strong>当前参数节点：{node.data.label}</strong><select value={node.id} onChange={e=>setId(e.target.value)}>{nodes.map(n=><option key={n.id} value={n.id}>{n.data.label}</option>)}</select></label>}<label>编辑范围<select value={scope} onChange={e=>{if(e.target.value==='shared')setSharedBaseline(project.parameters?.shared??emptyLayer());setScope(e.target.value as typeof scope);}}><option value="node">仅此节点</option><option value="shared">项目共享设置</option></select></label></div>{scope==='shared'&&<SharedParameterImpact project={project} baseline={sharedBaseline}/>}
-{node.data.parameters?.incarMode==='complete'&&<p className="handoff-warning" role="status">当前使用节点 INCAR 原文。可在文件预览中切回表单生成。</p>}<div className="parameter-tools">{!layoutEditor&&<button className="button" onClick={()=>setEditingLayout(true)}>编辑参数布局</button>}<label className="parameter-search"><input type="search" aria-label="搜索已支持参数" value={search} placeholder={continuous?"定位表单参数 · ENCUT、截断能…":"搜索参数 · ENCUT、截断能…"} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==='Enter'&&formMatches.length){e.preventDefault();jumpToParameter(formMatches[0].tag);}}}/></label><button type="button" className="text-button" onClick={()=>{if(scope==='node'&&onShowFiles&&openIncar.current){onShowFiles();openIncar.current();}else if(continuous)jumpToParameter('incar');else setGroup(6);setSearch('');}}>INCAR 文本／导入</button></div>
+{node.data.parameters?.incarMode==='complete'&&<p className="handoff-warning" role="status">当前使用节点 INCAR 原文。可在文件预览中切回表单生成。</p>}<div className="parameter-tools">{!layoutEditor&&<button className="button" onClick={()=>setEditingLayout(true)}>编辑参数布局</button>}<label className="parameter-search"><input type="search" aria-label="搜索已支持参数" value={search} placeholder={continuous?"定位表单参数 · ENCUT、截断能…":"搜索参数 · ENCUT、截断能…"} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==='Enter'&&formMatches.length){e.preventDefault();jumpToParameter(formMatches[0].tag);}}}/></label><button type="button" className="text-button" onClick={()=>{if(scope==='node'&&onShowFiles&&openIncar.current){onShowFiles();openIncar.current();}else if(continuous)jumpToParameter('incar');else setGroup(6);setSearch('');}}>INCAR 文本／导入</button>
+{continuous&&!term&&!overrideFilter&&(!fileEditing||rawValues)&&<ParameterQuickLinks tags={frequent} onLocate={jumpToParameter}/>}
+</div>
 {canOpenFileSearch&&term&&!formMatches.length&&<div className="parameter-search-guide">
  <span>表单中没有匹配项，可以在 INCAR 中手动添加。</span>
  <button type="button" className="text-button" onClick={openFileSearch}>去新增参数</button>

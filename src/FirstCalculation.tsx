@@ -71,7 +71,8 @@ export function RunGuide({open,input,alias,node,probe,busy,confirmation,record,u
  if(!guide)return null;
  if(confirmation)return <Hint step={8} title="核对最终提交内容" text="检查输入版本、主机、资源、目录和脚本。确认无误后再点击弹窗底部的提交按钮。"/>;
  if(busy)return <Hint step={7} title="正在处理" text="请等待本次操作返回，不要重复点击。"/>;
- if(uncertain||record?.state==='UNKNOWN')return <Hint step={8} title="先核查原任务" text="提交结果尚未确认。查看原运行记录和服务器回执，请勿重复提交。"/>;
+ if(uncertain&&(!record||record.state==='PREPARED'))return <Hint step={8} title="先核对提交回执" text="请刷新记录并核对服务器回执，确认提交结果前请勿重复提交。"/>;
+ if(record?.state==='UNKNOWN')return <Hint step={8} title="先核查原任务" text="提交结果尚未确认。点击「刷新任务状态」核查原作业，请勿重复提交。"/>;
  if(historyError)return <Hint step={8} title="先读取运行记录" text="运行记录读取失败。请查看页面提示并重试读取，核实是否已有任务。"/>;
  if(record&&record.state!=='PREPARED')return <Hint step={8} title="查看运行记录" text={(record.job_id?'作业号 '+record.job_id+' · ':'')+'当前状态 '+statusLabel(record.state)+'。在「运行与监控」查看进度和日志。'} action="结束引导" go={guide.exit}/>;
  if(!open)return <Hint step={6} title="打开任务准备区" text="展开「准备新任务」，核对本次使用的冻结版本。" target=".task-preparation > summary"/>;

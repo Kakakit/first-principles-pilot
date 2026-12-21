@@ -145,6 +145,24 @@ def inspect_package(root):
     except Exception as exc:raise ValueError('参数 JSON Schema 无效：'+str(exc)[:1000]) from exc
     if schema.get('type') != 'object' or not isinstance(manifest['ui_schema'],dict): raise ValueError('选项需为 object JSON Schema')
     report_rules(manifest)
+    rule=manifest['ui_schema'].get('ui:analysisChoices')
+    if rule is not None:
+        props=schema.get('properties',{})
+        if not isinstance(rule,dict) or not isinstance(rule.get('items'),list) or not rule['items'] or rule.get('field') not in props:
+            raise ValueError('分析入口声明无效')
+        values=set()
+        for item in rule['items']:
+            if (not isinstance(item,dict) or not isinstance(item.get('value'),str) or item['value'] in values
+                    or not isinstance(item.get('title'),str) or not isinstance(item.get('stages'),list)
+                    or not item['stages'] or not set(item['stages'])<=set(manifest['stages'])):
+                raise ValueError('分析入口名称、值或阶段无效')
+            values.add(item['value'])
+            for group in [item,*item.get('extras',[])]:
+                if group is not item and props.get(group.get('field'),{}).get('type')!='boolean':
+                    raise ValueError('附加文件需要布尔开关')
+                for key in ('include','require','needs'):
+                    if not isinstance(group.get(key,[]),list) or not set(group.get(key,[]))<=role_names:
+                        raise ValueError('分析入口引用了无效的输入角色')
     if not isinstance(manifest['outputs'],list) or not set(manifest['outputs']) <= {'table','curve','image','file'}: raise ValueError('输出类型无效')
     revision = hashlib.sha256(b''.join(str(p.relative_to(root)).encode() + b'\0' + hashlib.sha256(p.read_bytes()).digest() for p in files)).hexdigest()
     result = {'manifest':manifest,'revision':revision,'root':root}
@@ -199,6 +217,36 @@ def mode_manifest(manifest,sources):
     result['stages']=mode['stages']
     result['analysis_modes']=[copy.deepcopy(mode)]
     return result
+
+
+def selected_manifest(manifest, sources, options):
+    """A choice can add stage-optional inputs, never remove mandatory ones."""
+    active=mode_manifest(manifest,sources)
+    rule=active.get('ui_schema',{}).get('ui:analysisChoices')
+    if not rule:return active
+    allowed=set()
+    required=set()
+    prerequisites={}
+    if options is not None:
+        choice=next((c for c in rule['items'] if c['value']==options.get(rule['field'])),None)
+        if not choice or any(s['stage'] not in choice['stages'] for s in sources):
+            raise ValueError('分析内容与计算阶段不匹配，请重新选择分析入口')
+        allowed.update(choice.get('include',[]))
+        required.update(choice.get('require',[]))
+        for group in choice.get('extras',[]):
+            if options.get(group['field']) is True:
+                if group.get('needs'):
+                    roles={r['role']:r for r in active['inputs']}
+                    if not set(group['needs'])<=roles.keys():raise ValueError('附加输入不属于当前计算阶段')
+                    for name in group.get('include',[]):
+                        prerequisites[name]=[roles[key] for key in group['needs']]
+                allowed.update(group.get('include',[]))
+                required.update(group.get('require',[]))
+    inputs=[{**role,'required':True} if role['role'] in required else role
+            for role in active['inputs'] if role.get('required',True) or role['role'] in allowed|required]
+    inputs=[{**role,'_needs':prerequisites[role['role']]} if role['role'] in prerequisites and not role.get('required',True)
+            else role for role in inputs]
+    return {**active,'inputs':inputs}
 
 
 def options_for(manifest, options):

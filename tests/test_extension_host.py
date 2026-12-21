@@ -92,6 +92,34 @@ class ExtensionHostTests(unittest.TestCase):
                     refreshed = runs._refresh(record)
                 self.assertEqual(refreshed['state'],'FAILED')
                 self.assertIn(expected,refreshed['error'])
+    def test_observe_tracks_original_receipt_and_never_resumes_preparation(self):
+        key='a'*32
+        row=dict(id=key,state='RUNNING',location='ssh',remote_dir='/work/analysis',submission_started=True)
+        def collect(record):
+            record.update(state='COMPLETED',progress_detail='收到结果')
+        with patch.object(runs,'get',return_value=row),patch.object(runs,'save'),patch.object(runs,'_collect',side_effect=collect) as pull,patch.object(remote,'inspect',return_value={'exit':{'exit_code':0}}) as inspect,patch.object(remote,'direct') as dispatch:
+            self.assertEqual(runs.observe(key)['state'],'COMPLETED')
+            runs.observe(key)
+            row.update(state='FAILED',preparation_state='FAILED')
+            runs.observe(key)
+            self.assertEqual(row['state'],'FAILED')
+            runs.schedule.assert_not_called()
+            pull.assert_called_once()
+            inspect.assert_called_once()
+            dispatch.assert_not_called()
+
+    def test_observe_skips_recent_checks_removed_and_busy_runs(self):
+        key='a'*32
+        row=dict(id=key,state='RUNNING',location='ssh',remote_dir='/work/analysis',submission_started=True)
+        with patch.object(runs,'get',return_value=row),patch.object(remote,'inspect') as inspect:
+            for changes in [dict(last_checked_at=runs.now()),dict(remote_cleanup_state='deleted'),dict(submission_started=False),dict(location='local')]:
+                with patch.dict(row,changes):runs.observe(key)
+            with patch.object(runs,'inactive',return_value=True):runs.observe(key)
+            from backend.attempt_operations import AttemptBusy
+            with patch('backend.attempt_operations.locked',side_effect=AttemptBusy):
+                self.assertEqual(runs.observe(key)['state'],'RUNNING')
+            inspect.assert_not_called()
+
     def test_completed_remote_run_can_retry_collection_without_dispatch(self):
         key='a'*32
         record={'id':key,'state':'FAILED','location':'ssh','exit_code':0,'remote_dir':'/work/analysis'}

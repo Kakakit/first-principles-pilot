@@ -37,7 +37,7 @@ def probe(receipt, sources, options, python, runtime_python=None):
     if not config.is_file():
         return {'status':'BASIC','reason':'已核对环境和输入清单。此版本将在运行时检查文件内容。'}
     role_name = json.loads(config.read_text())['sample_role']
-    manifest = runs.p.mode_manifest(receipt['manifest'], sources)
+    manifest = runs.p.selected_manifest(receipt['manifest'], sources, options)
     role = next((r for r in manifest['inputs'] if r['role'] == role_name), None)
     samples = []
     remaining = TOTAL_LIMIT
@@ -79,7 +79,7 @@ def preflight(payload):
     for source in sources:
         if source.get('host_state') in ('COOLDOWN','PAUSED'):
             return {'status':'CHECK_ERROR','reason':'来源服务器连接已暂停或正在冷却。请在服务器设置中恢复连接后重新检查。'}
-    reasons = runs.blockers(manifest, sources, location)
+    reasons = runs.blockers(manifest, sources, location, options)
     if reasons:
         return {'status':'BLOCKED','reason':'；'.join(reasons)}
     runtime = runs.environments.resolve(manifest['id'], location, payload.get('alias',''))

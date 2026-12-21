@@ -195,20 +195,42 @@ def ssh_aliases():
     return sorted(set(aliases))
 
 
+def ssh_failure(error):
+    """Only show actionable diagnoses. OpenSSH may octal-escape localized output."""
+    text=(error or '').lower()
+    if 'remote host identification has changed' in text or 'offending ' in text or 'host key has changed' in text:
+        return '服务器主机指纹已变化。请先让管理员核对新指纹，确认前不要继续连接或删除原记录。'
+    if 'host key verification failed' in text or 'no host key is known' in text:
+        return '主机指纹尚未通过验证。请打开登录助手，在终端与管理员提供的指纹核对后再确认。'
+    if 'bad permissions' in text or 'bad owner' in text or 'unprotected private key' in text:
+        return '本机 SSH 文件权限不符合要求，请检查配置和私钥是否仅允许当前用户写入。'
+    if 'could not resolve' in text or 'name or service not known' in text:
+        return '找不到服务器地址。请核对主机名或 IP，并确认已连接校园网或 VPN。'
+    if 'connection refused' in text:
+        return '服务器拒绝连接。请核对 SSH 端口，并确认服务器已开放登录。'
+    if any(word in text for word in ('timed out','timeout','no route','network is unreachable')):
+        return '无法连通服务器。请检查校园网或 VPN、端口以及是否需要跳板机。'
+    if 'permission denied' in text or 'authentication failed' in text or 'no such identity' in text:
+        return '软件进程无法免交互登录。请核对用户名，使用免密助手登记公钥，或将带口令的私钥载入 ssh-agent。需要动态码时可使用临时会话。'
+    if '隔离验收' in text or '禁用远端' in text:
+        return '当前工作区已禁用远端连接。'
+    return 'SSH 连接未通过。请核对地址、端口和跳板机设置，再在系统终端检查登录提示。'
+
+
 def check_ssh(alias):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',str(alias)):raise ValueError('SSH 别名无效')
     argv=['ssh','-G',alias]
     path=Path.home()/'.ssh/config'
     if path.is_file():argv[1:1]=['-F',str(path)]
-    try:result=subprocess.run(argv,capture_output=True,text=True,timeout=10)
+    try:result=subprocess.run(argv,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=10)
     except (OSError,subprocess.TimeoutExpired) as exc:raise ValueError('无法读取 OpenSSH 配置，请启用 Windows OpenSSH Client 并确认 ssh 在 PATH 中') from exc
-    if result.returncode:raise ValueError('SSH 配置解析失败：'+result.stderr[-500:])
+    if result.returncode:raise ValueError('无法解析本机 SSH 配置。请检查 ~/.ssh/config 的语法、文件权限和 OpenSSH 版本。')
     fields={}
     for line in result.stdout.splitlines():
         parts=line.split(None,1)
         if len(parts)==2 and parts[0] in ('hostname','user','port','proxyjump','proxycommand','identityfile','controlpath','controlmaster','controlpersist'):
             fields[parts[0]]=parts[1] if parts[0] not in fields else fields[parts[0]]+';'+parts[1]
-    return {'alias':alias,'resolved':fields,'evidence':'LOCAL_CONFIG_ONLY','note':'本机配置已解析，未连接服务器。首次连接请在终端执行 ssh '+alias+' exit，核对主机指纹并完成认证。'}
+    return {'alias':alias,'resolved':fields,'evidence':'LOCAL_CONFIG_ONLY','note':'本机配置已解析，未连接服务器。首次使用可选择「配置免密登录」，已有密钥可直接验证。'}
 
 
 @contextmanager
@@ -254,11 +276,7 @@ def test_connection(alias, python='', remote_workspace_root=None, *, fresh=False
     result=SimpleNamespace(returncode=receipt['exit_code'] if receipt['exit_code'] is not None else 255,
                            stdout=receipt['stdout'],stderr=receipt['stderr'])
     if result.returncode or not re.search(r'^FPILOT_SSH_OK$',result.stdout,re.M):
-        error=result.stderr[-1200:]
-        if 'Host key verification failed' in error:note='首次主机指纹尚未确认，请先在终端执行 ssh '+alias+' exit'
-        elif 'Permission denied' in error:note='认证失败，请检查公钥安装、私钥或 ssh-agent；软件进程需能免交互连接'
-        else:note='连接未通过，请检查网络、端口和 SSH 配置'
-        raise ValueError(note+'。'+error[-500:])
+        raise ValueError(ssh_failure(result.stderr))
     interpreters=[]
     for line in result.stdout.splitlines():
         if line.startswith('FPILOT_PYTHON='):

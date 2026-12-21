@@ -1,0 +1,55 @@
+.green-workbench .topbar .global-job-search {
+ display:flex;align-items:center;gap:7px;flex:0 1 clamp(175px,22vw,360px);min-width:125px;
+ margin-inline:12px 20px;padding:0 9px;height:33px;box-sizing:border-box;
+ color:var(--ui-muted);background:var(--panel-soft);border:1px solid var(--panel-line);border-radius:8px
+}
+.green-workbench .topbar .global-job-search:focus-within {
+ border-color:var(--color-accent);background:var(--color-surface);box-shadow:0 0 0 3px var(--panel-tint)
+}
+.green-workbench .global-job-search>svg {flex:none}
+.green-workbench.app-shell .topbar .global-job-search>input[type=search] {
+ flex:1;min-width:0;width:100%;padding:0!important;outline:0;box-shadow:none;
+ background:transparent!important;border:none;height:29px;font-size:var(--ui-control)
+}
+.green-workbench .global-job-search kbd {
+ font:inherit;font-size:var(--ui-caption);padding:1px 5px;white-space:nowrap;
+ border:1px solid var(--panel-line);border-radius:5px;background:var(--color-surface)
+}
+.green-workbench .job-results {
+ position:fixed;inset:auto;z-index:1000;margin:0;box-sizing:border-box;display:flex;flex-direction:column;
+ padding:6px;line-height:1.5;font-size:var(--ui-control);text-align:left;overflow:auto;white-space:normal;
+ border-radius:12px;border:1px solid var(--panel-line);background:var(--color-surface);color:var(--ui-text);
+ box-shadow:0 12px 36px #0002,0 2px 6px #0001;overflow-wrap:anywhere
+}
+.green-workbench .job-summary,.green-workbench .job-keytips {
+ display:flex;align-items:center;justify-content:space-between;padding:7px 11px;
+ color:var(--ui-muted);font-size:var(--ui-caption)
+}
+.green-workbench .job-summary {border-bottom:1px solid var(--panel-line)}
+.green-workbench .job-keytips {border-top:1px solid var(--panel-line);justify-content:flex-end}
+.green-workbench .job-results .job-guide {padding:14px 11px}
+.green-workbench .job-results p {margin:4px 0}
+.green-workbench .job-results>p {padding:12px}
+.green-workbench .job-guide>div,.green-workbench .job-destination {display:flex;gap:6px;align-items:center;color:var(--ui-muted);font-size:var(--ui-caption)}
+.green-workbench .job-guide>div {margin-top:12px;flex-wrap:wrap}
+.green-workbench .job-guide button {max-width:100%;overflow-wrap:anywhere;color:var(--color-accent);background:var(--panel-tint);border:0;border-radius:6px;cursor:pointer;padding:4px 8px}
+.green-workbench .job-options {overflow:auto;overscroll-behavior:contain;min-height:0}
+.green-workbench .job-options>[role=option] {
+ display:grid;grid-template-columns:fit-content(55%) auto 1fr;align-items:center;
+ gap:4px 10px;padding:11px 13px;margin-block:3px;border-radius:7px;cursor:pointer
+}
+.green-workbench .job-options>[role=option]:hover {background:var(--panel-soft)}
+.green-workbench .job-options>[aria-selected=true] {background:var(--panel-tint);box-shadow:inset 3px 0 var(--color-accent)}
+.green-workbench .job-options strong {font:650 var(--ui-body) ui-monospace,monospace;color:var(--color-accent)}
+.green-workbench .job-options .job-destination {justify-self:end}
+.green-workbench .job-options .job-path,.green-workbench .job-options small {grid-column:1/-1}
+.green-workbench .job-options .job-path {font-weight:600}
+.green-workbench .job-results small {color:var(--ui-muted);font-size:var(--ui-caption)}
+@media(max-width:1050px){
+ .green-workbench .global-job-search kbd {display:none}
+ .green-workbench .topbar .global-job-search {flex-basis:154px;margin-inline:6px 10px}
+}
+@media(max-width:780px){
+ .green-workbench .topbar .activity-anchor>.appearance-shortcut {font-size:0;gap:0;padding-inline:5px}
+ .green-workbench .topbar .global-job-search {flex-basis:132px}
+}

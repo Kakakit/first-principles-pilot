@@ -13,3 +13,11 @@ export function casePage(cases:ScanCase[],query:string,state:string,page:number)
  return {items:filtered.slice(index*CASE_PAGE_SIZE,(index+1)*CASE_PAGE_SIZE),total:filtered.length,pages,page:index};
 }
 import {statusLabel} from './statusLabels';
+
+// A batch can stay ACTIVE while every case is queued or waiting for resources.
+export function scanCanvasState(batch:Parameters<typeof scanBatchProgress>[0]){
+ if(batch.state!=='ACTIVE')return batch.state;
+ if(batch.last_worker_error||batch.cases.some(c=>c.state==='UNKNOWN'))return 'UNKNOWN';
+ if(batch.cases.some(c=>['RUNNING','DISPATCHING','EXITING'].includes(c.state)))return 'RUNNING';
+ return batch.cases.some(c=>c.state==='HELD')?'HELD':'PENDING';
+}

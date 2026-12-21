@@ -283,6 +283,8 @@ def describe_sources(raw,project_id=None,refresh_files=False):
 
 def selected_input(role,source):
     """Absent optional roles stay absent; explicit invalid names never fall back."""
+    if any(selected_input(needed,source) is None for needed in role.get('_needs',[])):
+        return None
     files={f['name']:f for f in source['files']};chosen=source.get('chosen_files') or {}
     if role['role'] in chosen:
         name=chosen[role['role']]
@@ -292,10 +294,10 @@ def selected_input(role,source):
     return next((files[n] for n in role['names'] if n in files),None)
 
 
-def blockers(manifest,sources,location='local'):
+def blockers(manifest,sources,location='local',options=None):
     from .action_issues import IssueMessages
     reasons=IssueMessages()
-    try:manifest=p.mode_manifest(manifest,sources)
+    try:manifest=p.selected_manifest(manifest,sources,options)
     except ValueError as exc:
         reasons.add('extension.mode',str(exc),'extension.sources',page='results',subpage='post');return reasons
     if location not in ('local','ssh'):
@@ -356,7 +358,7 @@ def context(payload):
 
 
 def _input_request(record,dest,*,report_progress=False):
-    manifest=p.mode_manifest(record['manifest'],record['sources'])
+    manifest=p.selected_manifest(record['manifest'],record['sources'],record['options'])
     inputs={r['role']:[] for r in manifest['inputs']};local_copies={}
     for index,source in enumerate(record['sources']):
         for role in manifest['inputs']:
@@ -406,7 +408,7 @@ def preview_binding(binding, manifest):
     sources = binding['sources']
     mode_manifest = getattr(p, 'mode_manifest', None)
     if mode_manifest is not None:
-        manifest = mode_manifest(manifest, sources)
+        manifest = p.selected_manifest(manifest, sources, binding.get('options'))
     normalized = []
     for source in sources:
         item = {k: source[k] for k in ('id','kind','attempt_id','alias','remote_root','poscar','sha256') if k in source}
@@ -530,7 +532,7 @@ def _start(payload, *, before_save=None):
     if not receipt['enabled']:raise ValueError('扩展已停用')
     options=independent_options(payload,manifest)
     location=payload.get('location','local');sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=location=='local' and not payload.get('preview_id'))
-    reasons=blockers(manifest,sources,location)
+    reasons=blockers(manifest,sources,location,options)
     if reasons:raise ValueError('；'.join(reasons))
     runtime=environments.resolve(manifest['id'],location,payload.get('alias',''))
     environments.expected(runtime,payload)
@@ -604,7 +606,7 @@ def check(payload):
     if not receipt['enabled']:raise ValueError('扩展已停用')
     options=independent_options(payload,manifest)
     sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=True)
-    reasons=blockers(manifest,sources,payload.get('location','local'))
+    reasons=blockers(manifest,sources,payload.get('location','local'),options)
     if reasons:return {'status':'NOT_APPLICABLE','reason':'；'.join(reasons)}
     runtime=environments.resolve(manifest['id'],payload.get('location','local'),payload.get('alias',''));environments.expected(runtime,payload)
     if payload.get('location','local')!='local':return {'status':'PENDING_REMOTE','reason':'文件清单适用；远端环境和内容检查将在独立分析目录执行'}
@@ -818,11 +820,40 @@ def _execute(key):
             save(record)
 
 
-def refresh(key):
+def observe(key):
+    """Follow an existing remote receipt without ever resuming preparation or dispatching."""
+    from .attempt_operations import AttemptBusy
+    try:
+        record=refresh(key,observe_only=True)
+    except AttemptBusy:
+        record=get(key)  # Another owner is already collecting this result.
+    return {'state':record['state'],'label':record.get('progress_detail')}
+
+
+def _can_observe(record):
+    from .project_sync import locally_executable
+    from .site_registration import connection_identity
+    if (record['state'] not in ACTIVE_REMOTE or record['location']=='local' or
+            not record.get('submission_started') or not record.get('remote_dir') or
+            inactive('analyses',record['id'],record) or not locally_executable(record.get('project_id'))):
+        return False
+    if record.get('last_checked_at'):
+        try:
+            age=(datetime.now(timezone.utc)-datetime.fromisoformat(record['last_checked_at'])).total_seconds()
+            if 0<=age<(60 if record['state']=='UNKNOWN' else 8):return False
+        except (ValueError,TypeError):pass
+    if record.get('remote_connection') and record['remote_connection']!=connection_identity(record['runtime']['alias']):
+        raise ValueError('来源服务器连接已变化')
+    return True
+
+
+def refresh(key,*,observe_only=False):
     from . import attempt_operations, file_lifecycle
     with attempt_operations.locked({key}), lock(key) as owned:
         record=get(key)
         if not owned:return {**record,'refresh_busy':True,'refresh_message':'后台正在核对或收集这条分析，请稍后查看记录'}
+        if observe_only and (record.get('remote_cleanup_state') in file_lifecycle.RETRY|file_lifecycle.DONE or not _can_observe(record)):
+            return record
         if record.get('remote_cleanup_state') in file_lifecycle.RETRY|file_lifecycle.DONE:
             raise ValueError('远端分析目录已清理或正在清理，无法继续原任务')
         if record['state']=='FAILED' and record.get('preparation_state')=='FAILED' and not record.get('analysis_started'):
@@ -843,13 +874,15 @@ def refresh(key):
 
 def tick():
     count=0
+    from .attempt_operations import AttemptBusy
     from . import file_lifecycle
     for record in history(include_recycled=True):
         if record.get('remote_cleanup_state') in file_lifecycle.RETRY|file_lifecycle.DONE:continue
         if record['state'] in ('QUEUED','WAIT_RESOURCE'):
             if not inactive('analyses',record['id'],record):schedule(record['id']);count+=1
         elif record['location']!='local' and record['state'] in ACTIVE_REMOTE:
-            refresh(record['id']);count+=1
+            try:refresh(record['id']);count+=1
+            except AttemptBusy:continue
         elif record['location']=='local' and record['state']=='RUNNING':
             if not process_alive(record.get('owner_pid')):
                 if record.get('preparation_state')=='RUNNING' and not record.get('analysis_started'):
@@ -877,7 +910,7 @@ def preview(payload):
     options=independent_options(payload,manifest)
     sources=describe_sources(payload['sources'],payload.get('project_id'),refresh_files=True)
     location=payload.get('location','local')
-    reasons=blockers(manifest,sources,location)
+    reasons=blockers(manifest,sources,location,options)
     if reasons:raise ValueError('；'.join(reasons))
     runtime=environments.resolve(manifest['id'],location,payload.get('alias',''))
     environments.expected(runtime,payload)

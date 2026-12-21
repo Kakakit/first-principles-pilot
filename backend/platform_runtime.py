@@ -9,8 +9,8 @@ from filelock import FileLock, Timeout
 
 
 @contextlib.contextmanager
-def exclusive_lock(path):
-    lock=FileLock(str(path),timeout=0)
+def exclusive_lock(path, *, timeout=0):
+    lock=FileLock(str(path),timeout=timeout)
     try:lock.acquire()
     except Timeout:yield False;return
     try:yield True

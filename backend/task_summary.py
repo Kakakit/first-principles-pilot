@@ -1,8 +1,10 @@
 """Small local-only list projections; frozen inputs and receipts stay in details."""
+from contextlib import closing
+import re
 from . import execution, scans, chain_runs
 from .input_display import frozen_note
 
-ATTEMPT_FIELDS=('id','node_id','owner_node_id','execution_scope','state','kind','created_at','updated_at',
+ATTEMPT_FIELDS=('id','node_id','owner_node_id','execution_scope','state','kind','created_at','updated_at','dispatch_started_at',
     'job_id','tracking_error','tracking_checked_at','state_checked_at','path_schema','stage_slug','remote_path_absolute','remote_path','bundle_id','evidence',
     'scan_batch_id','scan_case_id','case_index','batch_reason','parent_attempt_id','parameter_summary','project_id',
     'plot_source_attempt_id','band_attempt_id','node','cores','seed','chain_run_id','command_run_id','direct_runtime')
@@ -24,6 +26,44 @@ def page(project_id,limit=50,cursor=None,node_id=None):
     if node_id:rows=[r for r in rows if node_id in (r.get('node_id'),r.get('owner_node_id'),r.get('execution_scope'))]
     result=paginate(rows,limit,cursor)
     result['items']=[attempt(row) for row in result['items']]
+    return result
+
+
+def jobs(query,limit=50,cursor=None):
+    """Search local scheduler IDs before paging or reading frozen input notes."""
+    from . import recycle
+    from .calculation_nodes import case_info
+    query=(query or '').strip().lower().lstrip('#')
+    if not re.fullmatch(r'[0-9][a-z0-9_.\[\]-]{0,126}\*?',query):
+        raise ValueError('请输入作业号或数字片段，例如 253、253xx 或 25301.server')
+    digits=re.match(r'[0-9]+',query).group()
+    prefix=query.endswith('*')
+    wildcard=re.fullmatch(r'[0-9]+(x+)',query)
+    mask=re.compile(digits+r'[0-9]{%d}(?![0-9])' % len(wildcard[1])) if wildcard else None
+    matches=[]
+    # A cheap candidate filter also works for legacy bodies containing NaN,
+    # which cannot be passed through SQLite json_extract.
+    with closing(execution.db()) as db:
+        db.execute('BEGIN')
+        for raw, in db.execute('SELECT body FROM attempts WHERE instr(body, ?) > 0 ORDER BY rowid DESC',(digits,)):
+            row=execution.read_record(raw)
+            job=str(row.get('job_id') or '').lower()
+            if mask:
+                if not mask.match(job):continue
+            elif prefix:
+                if not job.startswith(query[:-1]):continue
+            elif query not in job:continue
+            if recycle.inactive('attempts',row['id'],row):continue
+            rank=0 if query in (job,job.partition('.')[0]) else 1 if job.startswith(digits) else 2
+            # Keep only identity and rank until the requested page is known.
+            matches.append((rank,{'id':row['id']}))
+        result=paginate([item for _,item in sorted(matches,key=lambda pair:pair[0])],limit,cursor)
+        if not result['items']:return result
+        ids=[item['id'] for item in result['items']]
+        placeholders=','.join('?' for _ in ids)
+        page={key:execution.read_record(raw) for key,raw in db.execute(
+            f'SELECT id,body FROM attempts WHERE id IN ({placeholders})',ids)}
+    result['items']=[attempt({**page[key],**case_info(page[key])}) for key in ids]
     return result
 
 

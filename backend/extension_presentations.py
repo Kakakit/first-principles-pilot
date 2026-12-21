@@ -127,7 +127,13 @@ def validate(manifest,dest,sizes=None):
 def generate(record,view,dest,entry):
     from .attempt_operations import locked
     from .recycle import assert_available
-    with locked({record['id']}):
+    from . import extension_runs as runs, file_lifecycle
+    # The collection thread still owns this lock when it schedules the renderer.
+    with locked({record['id']}, timeout=15):
+        record=runs.get(record['id'])
+        if record['state']!='COMPLETED':raise ValueError('原分析状态已变化，请重新核查')
+        if view['location']=='source' and record.get('remote_cleanup_state') in file_lifecycle.RETRY|file_lifecycle.DONE:
+            raise ValueError('远端分析目录已清理或正在清理，无法生成远端展示')
         assert_available('analyses',record['id'],record)
         return _generate(record,view,dest,entry)
 
@@ -165,6 +171,26 @@ def _generate(record,view,dest,entry):
     p.atomic_json(dest/'view.json',view);p.atomic_json(root(record['id'])/'current.json',view)
 
 
+# Run alongside the renderer so checking file sizes needs no second SSH round trip.
+_VIEW_RECEIPT = """
+import json, pathlib
+root = pathlib.Path('outputs').resolve()
+manifest = json.loads(pathlib.Path('render.json').read_text(encoding='utf-8'))
+assets = manifest['assets']
+if not isinstance(assets,list) or not 1 <= len(assets) <= 1000:
+    raise ValueError('invalid view manifest')
+sizes = {}
+for item in assets:
+    name = item['path']
+    path = root / name
+    if (not name or pathlib.Path(name).is_absolute() or '..' in pathlib.Path(name).parts
+            or path.is_symlink() or not path.is_file() or root not in path.resolve().parents):
+        raise ValueError('invalid view asset')
+    sizes[name] = path.stat().st_size
+print(json.dumps({'manifest':manifest,'sizes':sizes},ensure_ascii=False))
+"""
+
+
 def remote_generate(record,view,dest,entry,request):
     remote_dir=record['remote_dir'].rstrip('/')+'/presentations/'+view['id']
     request.update(source_dir=record['remote_dir'].rstrip('/')+'/outputs',output_dir=remote_dir+'/outputs')
@@ -173,19 +199,15 @@ def remote_generate(record,view,dest,entry,request):
     with tarfile.open(fileobj=stream,mode='w:gz') as archive:
         archive.add(dest/'package',arcname='package',filter=lambda item:None if '__pycache__' in item.name else item)
         archive.add(dest/'request.json',arcname='request.json')
-    command='set -e\ndest='+remote_paths.shell_path(remote_dir)+'\ntest ! -e "$dest"\nmkdir -p "$dest/outputs"\ntar -xzf - -C "$dest"\ncd "$dest"\nexport PYTHONDONTWRITEBYTECODE=1\n'+shlex.quote(view['python'])+' '+shlex.quote('package/'+entry)+' render --request request.json'
+    command='set -e\ndest='+remote_paths.shell_path(remote_dir)+'\ntest ! -e "$dest"\nmkdir -p "$dest/outputs"\ntar -xzf - -C "$dest"\ncd "$dest"\nexport PYTHONDONTWRITEBYTECODE=1\n'+shlex.quote(view['python'])+' '+shlex.quote('package/'+entry)+' render --request request.json > render.json\n'
+    command+=shlex.quote(view['python'])+' -c '+shlex.quote(_VIEW_RECEIPT)
     from .analysis_queue import slot,environment
     with slot(record['runtime']['alias']):
         response=ex.ssh(record['runtime']['alias'],environment(record['runtime'].get('cores'))+command,stream.getvalue(),timeout=180,mutating=True,lane='analysis')
     if response.get('exit_code')!=0:raise ValueError('服务器展示生成未完成：'+response.get('stderr','')[-1500:]+'；原计算不会重跑')
-    manifest=json.loads(response['stdout'])
-    assets=manifest.get('assets') or []
-    if not isinstance(assets,list) or len(assets)>1000:raise ValueError('展示清单无效')
-    names=[item['path'] for item in assets]
-    code="import json,pathlib,sys; root=pathlib.Path('.').resolve(); out={}\nfor name in json.loads(sys.argv[1]):\n p=root/name\n if not name or pathlib.Path(name).is_absolute() or '..' in pathlib.Path(name).parts or p.is_symlink() or not p.is_file() or root not in p.resolve().parents: raise ValueError('invalid view asset')\n out[name]=p.stat().st_size\nprint(json.dumps(out))"
-    response=ex.ssh(record['runtime']['alias'],'set -e\ncd '+remote_paths.shell_path(remote_dir+'/outputs')+'\n'+shlex.quote(view['python'])+' -c '+shlex.quote(code)+' '+shlex.quote(json.dumps(names)),timeout=30,lane='analysis')
-    if response.get('exit_code')!=0:raise ValueError('无法读取展示产物大小')
-    sizes=json.loads(response['stdout']);validate(manifest,dest/'outputs',sizes)
+    receipt=json.loads(response['stdout'])
+    manifest=validate(receipt['manifest'],dest/'outputs',receipt['sizes'])
+    names=[item['path'] for item in manifest['assets']]
     from .safe_files import pull_many
     pull_many(record['runtime']['alias'],[{'remote_path':remote_dir+'/outputs/'+name,'destination':str(dest/'outputs'/name)} for name in names],timeout=180,lane='analysis')
     validate(manifest,dest/'outputs')

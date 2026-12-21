@@ -93,6 +93,9 @@ def _run(alias, path, arguments, input_names):
             raise ValueError('所选 vasprun.xml 缺少 PyW90 pre dos 所需的站点轨道投影；请选择包含投影 DOS 的已完成 DOS attempt（如设置 LORBIT=11）')
         if 'FileNotFoundError:' in diagnostic:
             raise ValueError('PyW90 所需的远端输入文件缺失：' + diagnostic.split('FileNotFoundError:')[-1].strip())
+        reason=diagnostic.strip().splitlines()[-1] if diagnostic.strip() else ''
+        if reason.startswith('ValueError: ') and not receipt.get('stderr_truncated'):
+            raise ValueError(reason[len('ValueError: '):])
         raise ValueError('PyW90 远端分析未完成：' + diagnostic +
                          ('；输出超过上限' if receipt.get('stdout_truncated') else ''))
     result={'arguments': arguments, 'stdout': ANSI.sub('', receipt['stdout']),
@@ -180,24 +183,25 @@ def pre_dos_sources(project, node_id):
     rows = execution.history(project['id'],limit=10000)
     stages = {}
     for row in rows:
-        if row.get('state') != 'COMPLETED': continue
+        if row.get('state') != 'COMPLETED' or not isinstance(row.get('bundle_id'),str): continue
         try: stages[row['id']] = execution.bundle(row['bundle_id'],allow_dependencies=True)[0]['stage']
         except (ValueError,OSError,KeyError): continue
-    scfs = {r['id'] for r in rows if stages.get(r['id']) == 'scf' and owner(r) in parents}
+    scfs = {r['id']: r['config']['alias'] for r in rows if stages.get(r['id']) == 'scf' and owner(r) in parents and (r.get('config') or {}).get('alias')}
     result=[]
     from .source_contracts import actual_inputs, tag, enabled
     for row in rows:
         stage = stages.get(row['id'])
         try:
             scf = row['id'] if stage == 'scf' else wannier_lineage.scf_id(row) if stage == 'dos' else None
-            if scf not in scfs or row.get('config',{}).get('alias') != next(r for r in rows if r['id'] == scf)['config']['alias']: continue
+            if scf not in scfs or (row.get('config') or {}).get('alias') != scfs[scf]: continue
             incar = actual_inputs(row)[1]['INCAR']
             spinors = any(enabled(tag(incar,k)) for k in ('LSORBIT','LNONCOLLINEAR'))
             channels = ['charge'] if spinors else ['up','down'] if tag(incar,'ISPIN') == '2' else ['single']
             alias = row['config']['alias']
+            ready = available(alias)
             result.append({**row,'analysis_kind':stage,'scf_attempt_id':scf,'analysis_channels':channels,
-                           'pyw90_available':available(alias),
-                           'pyw90_reason':'' if available(alias) else '该服务器尚未登记 PyW90 解释器和安装目录'})
+                           'lorbit':tag(incar,'LORBIT'),'pyw90_available':ready,
+                           'pyw90_reason':'' if ready else '该服务器尚未登记 PyW90 解释器和安装目录'})
         except (ValueError,OSError,KeyError,StopIteration): continue
     return result
 

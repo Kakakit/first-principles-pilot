@@ -47,3 +47,32 @@ export function splitScanValues(text:string):string[]{
  values.push(text.slice(start));return values;
 }
 
+
+export type ScanDimension={kind:'incar'|'u'|'j'|'kmesh'|'poscar';mode?:'volume_ratio'|'volume'|'length_scale';tag?:string;element?:string;start?:string;end?:string;step?:string;sampling?:'step'|'count'|'list';values?:string[];point_count?:number|'';meshText?:string;meshes?:number[][]};
+
+// Existing workspaces store numeric rows. Once edited, the text itself is the draft.
+export function meshDraftText(d:ScanDimension){
+ return d.meshText??(d.meshes||[]).map(row=>row.join(' ')).join('\n');
+}
+
+// Parse only when building a preview or freeze request. Blank lines are not cases.
+export function scanRequestDimension(d:ScanDimension,index:number){
+ if(d.kind!=='kmesh'){
+  if(d.point_count!=='')return d;
+  if(d.sampling==='count')throw new Error('维度 '+(index+1)+' 的取样点数须为 2–64 的整数');
+  const {point_count,...rest}=d;
+  return rest;
+ }
+ const meshes:number[][]=[];
+ const label='维度 '+(index+1)+' 的 k 网格';
+ for(const [line,raw] of meshDraftText(d).split(/\r\n?|\n/).entries()){
+  if(!raw.trim())continue;
+  const fields=raw.trim().split(/\s+/);
+  if(fields.length!==3||fields.some(x=>!/^\+?\d+$/.test(x)||Number(x)<1||Number(x)>1000)){
+   throw new Error(label+'第 '+(line+1)+' 行需要三个 1–1000 的整数，例如 7 7 7');
+  }
+  meshes.push(fields.map(Number));
+ }
+ if(!meshes.length||meshes.length>64)throw new Error(label+'需要 1–64 行有效网格');
+ return {kind:d.kind,meshes};
+}

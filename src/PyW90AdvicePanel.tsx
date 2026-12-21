@@ -1,3 +1,4 @@
+import PyW90WindowChart from './PyW90WindowChart';
 import PyW90ProjectionDiagnostic from './PyW90ProjectionDiagnostic';
 import {attemptLabel} from './humanLabels';
 import {useEffect,useRef,useState} from 'react';
@@ -81,7 +82,7 @@ function FrozenBoundaryView({report,onBoundary}:{report:MeshReport;onBoundary?:(
 }
 
 function Report({report,onGap,onBoundary}:{report:MeshReport;onGap?:(gap:Gap)=>void;onBoundary?:(values:Windows)=>void}){
-  return <div className="pyw90-report"><Summary report={report}/><p>检查范围：{report.nkpts} 个 k 点 · {report.nbands} 条能带。以下能量为 E−E_F，单位 eV；带号与 k 点号从 1 开始。</p>
+  return <div className="pyw90-report"><PyW90WindowChart report={report}/><details><summary>当前参数和态数详情</summary><Summary report={report}/><p>检查范围：{report.nkpts} 个 k 点 · {report.nbands} 条能带。以下能量为 E−E_F，单位 eV；带号与 k 点号从 1 开始。</p></details>
     <details><summary>边界、带间隙与检查方法</summary><FrozenBoundaryView report={report} onBoundary={onBoundary}/>
     <LowerView label="分析下界" value={report.analysis_lower} fermi={report.fermi_eV}/><LowerView label="当前外窗下界" value={report.outer_lower} fermi={report.fermi_eV}/>
     <p>分析范围逐 k 点态数：{report.analysis_counts.min} ～ {report.analysis_counts.max}。</p><CountsView value={report.current}/>
@@ -102,7 +103,7 @@ export default function PyW90AdvicePanel(props:Props){
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const fingerprint=JSON.stringify([parameters,win,emin,emax,dosId,energyReference,integration,projectionSelection]);
   const currentFingerprint=useRef(fingerprint);currentFingerprint.current=fingerprint;
-  useEffect(()=>{setPreview(null);},[fingerprint]);
+  useEffect(()=>{setPreview(null);setError('');},[fingerprint,tab]);
   useEffect(()=>{if(preview)previewElement.current?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});},[preview]);
   const enabled=sourceReady&&!!energyReference&&!busy&&emin.trim()!==''&&emax.trim()!==''&&Number.isFinite(Number(emin))&&Number.isFinite(Number(emax))&&Number(emin)<Number(emax);
   const payload=(windows:Windows)=>({project,node_id:nodeId,parent_id:parentId,alias,seed,emin:Number(emin),emax:Number(emax),energy_reference:energyReference,relative_windows:windows});
@@ -118,7 +119,7 @@ export default function PyW90AdvicePanel(props:Props){
         const result:AdviceResult=await requestJson('/api/wannier90/pyw90-advice',{...payload(windows),mode,dos_attempt_id:mode==='pre'&&dosId?dosId:null,integration_method:integration,projection_lines:draftProjections(win),projection_selection:projectionSelection});
         if(mounted.current&&started===currentFingerprint.current)setAdvice(old=>({...old,[mode]:{...result,ui_fingerprint:started}}));
       }
-    }catch(caught){if(mounted.current)setError(errorMessage(caught));}finally{if(mounted.current)setBusy(false);}
+    }catch(caught){if(mounted.current&&started===currentFingerprint.current)setError(errorMessage(caught));}finally{if(mounted.current)setBusy(false);}
   };
   const select=async(values:Windows,sourceHashes?:Record<string,string>)=>{
     if(!energyReference)return;
@@ -127,7 +128,7 @@ export default function PyW90AdvicePanel(props:Props){
       const before=draftWindows(parameters,win,energyReference.fermi_eV),selected=candidateWindows(values);
       const report:MeshReport=await requestJson('/api/wannier90/pyw90-window-check',{...payload({...before,...selected}),expected_source_hashes:sourceHashes});
       if(mounted.current&&started===currentFingerprint.current)setPreview({report,values:selected,before,fingerprint:started});
-    }catch(caught){if(mounted.current)setError(errorMessage(caught));}finally{if(mounted.current)setBusy(false);}
+    }catch(caught){if(mounted.current&&started===currentFingerprint.current)setError(errorMessage(caught));}finally{if(mounted.current)setBusy(false);}
   };
   const candidates=(item:AdviceResult,group:'outer'|'frozen')=>{
     const columns=group==='outer'?['dis_win_min','dis_win_max']:item.mode==='pre'?['dis_froz_min','dis_froz_max','percent']:['dis_froz_min','dis_froz_max'];
@@ -138,12 +139,14 @@ export default function PyW90AdvicePanel(props:Props){
   };
   return <section className="input-submit-card pyw90-advice"><h3>能窗诊断</h3><p>分析范围用于生成候选；当前窗口始终按参数草稿检查。</p>
     <div className="parameter-grid"><label className="field">分析范围下界 / E−E_F (eV)<input type="number" value={emin} onChange={e=>setEmin(e.target.value)}/></label><label className="field">分析范围上界 / E−E_F (eV)<input type="number" value={emax} onChange={e=>setEmax(e.target.value)}/></label><label className="field">pre dos 来源<select value={dosId} onChange={e=>setDosId(e.target.value)}><option value="">当前 VASP-Wannier attempt</option>{dosChoices.map(item=><option value={item.id} key={item.id}>{attemptLabel(item,project)}</option>)}</select></label></div>
-    <div className="pyw90-actions" role="tablist" aria-label="能窗诊断方式">{([['check','检查当前窗口'],['eig','外窗候选'],['pre','冻窗候选']] as const).map(([key,label])=><button type="button" role="tab" aria-selected={tab===key} className={tab===key?'button primary':'button'} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
+    <div className="pyw90-actions" role="tablist" aria-label="能窗诊断方式">{([['check','检查当前窗口'],['eig','外窗候选'],['pre','冻窗候选']] as const).map(([key,label])=><button type="button" role="tab" disabled={busy} aria-selected={tab===key} className={tab===key?'button primary':'button'} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
     {tab==='pre'&&<details><summary>轨道集合与积分方式</summary><label className="workbench-field-line field"><span className="field-line-name">DOS 积分</span><select value={integration} onChange={e=>setIntegration(e.target.value)}><option value="spline">三次样条直接积分</option><option value="gauss300">300 点高斯积分（试验对照）</option></select></label><label className="workbench-field-line field"><span className="field-line-name">手动 PDOS 轨道（可选）</span><textarea value={projectionSelection} onChange={e=>setProjectionSelection(e.target.value)} placeholder={'Fe:d\nCr:d\nO:p'} rows={3}/></label><p>留空使用当前 .win 投影；可用元素:轨道或元素@站点:轨道，站点从 0 开始。</p></details>}
     <button className="button" disabled={!enabled} onClick={()=>void run(tab)}>{tab==='check'?'检查当前窗口':tab==='eig'?'分析外窗候选':'分析冻窗候选'}</button>
     {busy&&<p role="status">正在只读核对远端文件与采样网格…</p>}{error&&<p role="alert" className="structure-error">{error}</p>}
     {tab==='check'&&manual&&<section aria-label="当前草稿窗口检查"><h4>当前草稿窗口检查 · 来自参数表／.win</h4>{manual.fingerprint!==fingerprint&&<p className="handoff-warning">草稿或分析设置已变化；以下为上次检查结果，请重新检查。</p>}<Report report={manual.report} onGap={enabled&&manual.fingerprint===fingerprint?gap=>void select({dis_win_min:gap.midpoint_eV-manual.report.fermi_eV},manual.report.source_hashes):undefined} onBoundary={enabled&&manual.fingerprint===fingerprint?values=>void select(values,manual.report.source_hashes):undefined}/></section>}
     {(['eig','pre'] as const).map(mode=>{const item=advice[mode];if(!item||tab!==mode)return null;const selection=item.advice.dos_selection;return <div key={mode} className="pyw90-result"><h4>{mode==='eig'?'外窗候选':'冻窗候选'} · {item.seed}</h4>{item.ui_fingerprint!==fingerprint&&<p className="handoff-warning">设置已变化；以下为上次结果，请重新分析后采用。</p>}<p className="pyw90-reference">E_F {number(item.fermi_eV)} eV · PyW90 {item.pyw90_version}</p><p>分析范围 {item.relative_range_eV.join(' ～ ')} eV · 当前 num_wann={item.interface.basis.num_wann}</p>
+      <PyW90WindowChart report={item.interface} group={mode==='eig'?'outer':'frozen'} rows={mode==='eig'?item.advice.outer:item.advice.frozen}
+        onPreview={enabled&&item.ui_fingerprint===fingerprint?row=>void select(row,item.interface_source_hashes):undefined}/>
       {item.advice.numerics&&<p>{item.advice.numerics.method==='gauss300'?'300 点高斯积分':'三次样条直接积分'}</p>}
       {item.advice.projection_basis&&<p className={item.advice.projection_basis.status==='READY'?'':'handoff-warning'}>{item.advice.projection_basis.status==='READY'?`本次 PDOS 轨道：${item.advice.projection_basis.lines.join('；')}`:item.advice.projection_basis.reason}</p>}
       {item.advice.current_dos&&<section><h5>当前手动冻窗</h5><p>{number(item.advice.current_dos.dis_froz_min)} ～ {number(item.advice.current_dos.dis_froz_max)} eV · 轨道贡献 {item.advice.current_dos.percent==null?'不可计算':`${(item.advice.current_dos.percent*100).toFixed(3)}%`}</p>{item.advice.current_dos.warning&&<p className="handoff-warning">{item.advice.current_dos.warning}</p>}</section>}
@@ -152,9 +155,9 @@ export default function PyW90AdvicePanel(props:Props){
       </details>{item.advice.eigenval&&<p>DOS EIGENVAL：{item.advice.eigenval.spinors?'SOC／非共线单通道':channel(item.advice.eigenval.channel)} · {item.advice.eigenval.nkpts} 个 k 点 · {item.advice.eigenval.nbands} 条带。候选最终按接口 .eig 核对。</p>}
       {item.advice.eigenval?.spinors&&<p>SOC／非共线 PDOS 使用总电荷密度；三个磁化分量不作为上下自旋能带。每个空间轨道对应两个 spinor 投影，不假设能带二重简并。</p>}
       {item.advice.minimum_outer_max!==undefined&&<p>保持分析下界时，PyW90 给出的外窗上界至少为 <strong className="pyw90-key-number">{number(item.advice.minimum_outer_max)} eV</strong>；下界穿带时此算法可能偏保守。 <button className="button" disabled={!enabled||item.ui_fingerprint!==fingerprint} onClick={()=>void select({dis_win_min:item.relative_range_eV[0],dis_win_max:item.advice.minimum_outer_max},item.interface_source_hashes)}>预览此固定下界外窗</button></p>}
-      {candidates(item,mode==='eig'?'outer':'frozen')}
+      {(mode==='eig'?item.advice.outer:item.advice.frozen).length?<details><summary>候选数值表与计算方法</summary>{candidates(item,mode==='eig'?'outer':'frozen')}</details>:<p>本次没有生成候选，可切换到「检查当前窗口」核对草稿。</p>}
       <details><summary>原始命令、完整输出、警告与来源身份</summary><p>使用进程内适配器，不修改服务器安装包或研究文件。命令中的 -e 为绝对能量。</p>{item.runs.map((run,i)=><div key={i}><pre className="input-text">{run.arguments.join(' ')}</pre><pre className="input-text">{run.stdout}</pre><pre className="input-text">{run.stderr||'stderr：无输出'}</pre></div>)}<p>接口文件：{Object.keys(item.interface_source_hashes||{}).join('、')||'未记录'}</p><p>分析文件：{Object.keys(item.source_hashes||{}).join('、')||'未记录'}</p></details>
     </div>;})}
-    {preview&&preview.fingerprint===fingerprint&&<section ref={previewElement} className="pyw90-preview" aria-label="采用窗口建议前预览"><h4>采用前预览 · num_wann={preview.report.basis.num_wann}</h4><WindowSummary windows={preview.report.current.relative_windows_eV} changed={Object.keys(preview.values)}/><p>将改变 {Object.keys(preview.values).join('、')}；其余边界沿用当前草稿。确认后再点击“应用参数到 .win”。</p><div className="pyw90-table-scroll"><table className="pyw90-table"><thead><tr><th>参数</th><th>当前草稿 E−E_F / eV</th><th>采用后 E−E_F / eV</th></tr></thead><tbody>{windowTags.map(tag=><tr key={tag}><td>{tag}</td><td>{preview.before[tag]===undefined?'沿用默认 / 未启用':number(preview.before[tag])}</td><td className={Object.hasOwn(preview.values,tag)?'pyw90-window-cell changed':'pyw90-window-cell'}>{number(preview.report.current.relative_windows_eV[tag])}</td></tr>)}</tbody></table></div><details><summary>采用后绝对能量 / eV</summary><dl>{windowTags.map(tag=><div key={tag}><dt>{tag}</dt><dd>{number(preview.report.current.absolute_windows_eV[tag])}</dd></div>)}</dl></details><CountsView value={preview.report.current}/><button className="button primary" disabled={busy||!preview.report.current.valid} onClick={()=>{onAdopt(preview.values as Record<string,number>);setPreview(null);}}>确认填入参数草稿</button><button className="button" onClick={()=>setPreview(null)}>取消</button></section>}
+    {preview&&preview.fingerprint===fingerprint&&<section ref={previewElement} className="pyw90-preview" aria-label="采用窗口建议前预览"><h4>采用前预览 · num_wann={preview.report.basis.num_wann}</h4><PyW90WindowChart report={preview.report}/><WindowSummary windows={preview.report.current.relative_windows_eV} changed={Object.keys(preview.values)}/><p>将改变 {Object.keys(preview.values).join('、')}；其余边界沿用当前草稿。确认后再点击“应用参数到 .win”。</p><div className="pyw90-table-scroll"><table className="pyw90-table"><thead><tr><th>参数</th><th>当前草稿 E−E_F / eV</th><th>采用后 E−E_F / eV</th></tr></thead><tbody>{windowTags.map(tag=><tr key={tag}><td>{tag}</td><td>{preview.before[tag]===undefined?'沿用默认 / 未启用':number(preview.before[tag])}</td><td className={Object.hasOwn(preview.values,tag)?'pyw90-window-cell changed':'pyw90-window-cell'}>{number(preview.report.current.relative_windows_eV[tag])}</td></tr>)}</tbody></table></div><details><summary>采用后绝对能量 / eV</summary><dl>{windowTags.map(tag=><div key={tag}><dt>{tag}</dt><dd>{number(preview.report.current.absolute_windows_eV[tag])}</dd></div>)}</dl></details><CountsView value={preview.report.current}/><button className="button primary" disabled={busy||!preview.report.current.valid} onClick={()=>{onAdopt(preview.values as Record<string,number>);setPreview(null);}}>确认填入参数草稿</button><button className="button" onClick={()=>setPreview(null)}>取消</button></section>}
   </section>;
 }

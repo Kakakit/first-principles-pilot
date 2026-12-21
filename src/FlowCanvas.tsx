@@ -1,3 +1,4 @@
+import CanvasStatus from './CanvasStatus';
 import type {CanvasTarget} from './CanvasMenu';
 import {structureOriginEdges} from './structureOrigin';
 import {NodeIcon,nodePalette} from './nodeAppearance';
@@ -22,15 +23,18 @@ function StepCard({data, selected,id}: NodeProps<Step>) {
   const inheritance=data.inheritance as {text:string;title:string}|undefined;
   if(data.kind==='analysis'&&!chainSelection){
     const phase=data.analysisState as string|undefined;
-    const marker=phase==='COMPLETED'?'✓':phase==='FAILED'?'失败':phase==='UNKNOWN'?'待核查':phase==='NOT_APPLICABLE'?'不适用':phase?statusLabel(phase):'';
+    const marker=phase==='COMPLETED'?'分析已完成':phase==='NOT_APPLICABLE'?'输入不适用':phase?statusLabel(phase):data.analysisBinding?.resultId?'读取分析状态':'未运行';
     return <div className={'step-card analysis-chip'+(selected?' is-selected':'')}>
       <Handle type="target" position={Position.Left} aria-label={data.label+'输入'}/>
       <NodeIcon kind="analysis" size={16}/><strong title={data.label}>{data.label}</strong>
-      {phase==='COMPLETED'&&openResults?<button className="text-button nodrag nopan" aria-label="打开分析结果" title="打开分析结果" onClick={event=>{event.stopPropagation();openResults();}}>✓</button>:marker&&<small aria-label={phase==='COMPLETED'?'分析已完成':marker}>{marker}</small>}
+      <CanvasStatus compact state={phase||'DRAFT'} title={phase==='COMPLETED'&&openResults?'打开分析结果 · '+marker:marker}
+        onOpen={phase==='COMPLETED'?openResults:undefined}/>
       {selected&&typeof data.moreActions==='function'&&<button className="nodrag nopan text-button" aria-label={'操作：'+data.label} onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();(data.moreActions as (id:string,x:number,y:number)=>void)(id,r.left,r.bottom);}}>⋯</button>}
       <Handle type="source" position={Position.Right} isConnectable={false} style={{opacity:0}} aria-hidden="true"/>
     </div>;
   }
+  const state=String(data.scanState||resultState||(attemptStatus==='error'?'UNREADABLE':attemptStatus==='loading'?'LOADING':'DRAFT'));
+  const chain=String(data.chainState||'').split(' · ');
   return <div className={`step-card ${selected?'is-selected':''} ${data.kind==='scan'&&data.expanded?'scan-expanded':''} ${chainSelection?'chain-'+chainSelection:''}`} style={{'--node-color':palette.ink,'--node-fill':palette.fill,'--node-border':palette.border} as React.CSSProperties}
     role={toggleChain?'button':undefined} tabIndex={toggleChain&&!chainLocked?0:undefined} aria-pressed={toggleChain?selected:undefined} aria-disabled={toggleChain?chainLocked:undefined}
     onKeyDown={event=>{if(toggleChain&&!chainLocked&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.stopPropagation();toggleChain();}}}>
@@ -43,11 +47,18 @@ function StepCard({data, selected,id}: NodeProps<Step>) {
     </div>
     {data.kind==='structure'&&data.params.material&&<p title={String(data.params.material)}>{data.params.material}</p>}
     {data.kind!=='structure'&&data.kind!=='wannier90'&&data.kind!=='analysis'&&inheritance&&<div className="node-inheritance" title={inheritance.title}><span>{inheritance.text}</span></div>}
-    {data.kind==='analysis'&&!chainSelection?<div className="step-foot"><span>{data.analysisBinding?.resultId?'已关联分析结果':'后处理配置'}</span><span>{data.analysisBinding?.report?'已指定上游报告':''}</span></div>:chainSelection?<div className="step-foot chain-selection-foot"><span>{chainSelection==='execute'?'本次执行':chainSelection==='reuse'?'复用历史结果':chainSelection==='pending'?'历史来源待核对':chainSelection==='context'?'流程上下文':'本次不执行'}</span></div>:
-      <div className="step-foot"><span>{data.kind==='structure'?(data.structure?'已导入':'待导入'):data.kind==='scan'?'批次容器':resultState?'运行记录':'配置草稿'}</span>{data.kind!=='structure'&&(resultState&&openResults?<button className="node-result-button" onClick={event=>{event.stopPropagation();openResults();}}>{resultState==='UNKNOWN'?'待核查 · 核查原任务':statusLabel(resultState)}</button>:<span>{data.kind==='scan'?'按批次执行':attemptStatus==='error'?'状态暂不可读':attemptStatus==='loading'?'正在读取状态':'未提交'}</span>)}</div>}
+    {chainSelection?<div className="step-foot chain-selection-foot"><span>{chainSelection==='execute'?'本次执行':chainSelection==='reuse'?'复用历史结果':chainSelection==='pending'?'历史来源待核对':chainSelection==='context'?'流程上下文':'本次不执行'}</span></div>:
+      <div className="step-foot">
+        {data.kind==='structure'?<span>{data.structure?'已导入':'待导入'}</span>:<>
+          <span>{data.kind==='scan'?'批次':resultState?'最新记录':'配置草稿'}</span>
+          <CanvasStatus state={state} label={data.kind==='scan'?resultState||undefined:undefined}
+            title={state==='UNKNOWN'?'待核查 · 核查原任务':undefined} onOpen={resultState?openResults:undefined}/>
+        </>}
+      </div>}
     {data.kind==='scan'&&Boolean(data.resultHint)&&<div className="node-inheritance" title={String(data.resultHint)}><span>{String(data.resultHint)}</span></div>}
     {data.kind==='structure'&&typeof data.openStructure==='function'&&<button className="node-result-button nodrag nopan" onClick={event=>{event.stopPropagation();(data.openStructure as ()=>void)();}}>{data.structure?'查看结构':'导入结构'}</button>}
-    {Boolean(data.chainState)&&openChain&&<button className="node-result-button node-chain-link" title={String(data.chainState)} onClick={event=>{event.stopPropagation();openChain();}}>计算链 · {String(data.chainState).split(' · ').map(part=>part==='DONE'?'节点已结束':statusLabel(part)).join(' / ')}</button>}
+    {Boolean(data.chainState)&&openChain&&<CanvasStatus state={['BLOCKED','PAUSED','FAILED','CANCELLED'].includes(chain[0])?chain[0]:chain[1]||chain[0]}
+      onOpen={openChain} label={'计算链 · '+chain.map(part=>part==='DONE'?'节点已结束':statusLabel(part)).join(' / ')}/>}
     {data.kind==='scan'&&toggleExpand&&<button className="node-result-button" onClick={event=>{event.stopPropagation();toggleExpand();}}>查看 case 列表</button>}
     <Handle type="source" position={Position.Right} isConnectable={data.kind!=='analysis'} aria-label={`${data.label}输出`}/>
   </div>;
@@ -124,7 +135,7 @@ export default function FlowCanvas({project,nodes,edgeId=null,onChange,onSelecti
   onNodeDragStart={beginDrag} onSelectionDragStart={beginDrag} onNodeDragStop={endDrag} onSelectionDragStop={endDrag}
   onNodeDoubleClick={(event,node)=>{if(!editing||!onNodeOpen||(event.target as HTMLElement).closest('button,a,input,select,textarea'))return;event.preventDefault();event.stopPropagation();onNodeOpen(node.id);}}
   onNodeClick={(event,node)=>{if(editing&&project.nodes.some(item=>item.id===node.id))onSelectionChange?.(event.metaKey||event.ctrlKey?(selectedIds.includes(node.id)?selectedIds.filter(id=>id!==node.id):[...selectedIds,node.id]):[node.id]);onNodeClick(node.id);}} onEdgeClick={editing?(_,edge)=>{if(project.edges.some(item=>item.id===edge.id))onEdgeClick?.(edge.id);}:undefined} onPaneClick={onPaneClick} onConnect={editing?onConnect:undefined} isValidConnection={connection=>editing&&canConnect(project.nodes,project.edges,connection.source,connection.target)}
-  fitView={!initialViewport} fitViewOptions={{padding:0.15,minZoom:0.25,maxZoom:editing?1:undefined,nodes:initialNodes}} minZoom={0.25} maxZoom={1.7} deleteKeyCode={null} defaultEdgeOptions={{type:'smoothstep'}} proOptions={{hideAttribution:false}} aria-label={editing?'计算流程画布':'计算链节点选择画布'}>
+  fitView={!initialViewport&&!focusNode} fitViewOptions={{padding:0.15,minZoom:0.25,maxZoom:editing?1:undefined,nodes:initialNodes}} minZoom={0.25} maxZoom={1.7} deleteKeyCode={null} defaultEdgeOptions={{type:'smoothstep'}} proOptions={{hideAttribution:false}} aria-label={editing?'计算流程画布':'计算链节点选择画布'}>
   <Background gap={20} size={1} color={theme.colors.canvasGrid}/><Controls showInteractive={false}/><MiniMap style={{width:104,height:68}} nodeColor={node=>catalog[(node.data as Step['data']).kind].color} maskColor={theme.colors.canvas+'b3'} bgColor={theme.colors.surface} pannable zoomable/>
  </ReactFlow></div>;
 }

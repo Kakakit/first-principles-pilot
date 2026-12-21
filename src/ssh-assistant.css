@@ -1,0 +1,41 @@
+.green-workbench.app-shell .modal-scrim .modal.server-script-dialog:has(.site-registration) {
+ width:min(740px,100%);max-width:100%;border-radius:var(--panel-radius);box-sizing:border-box
+}
+.green-workbench .server-script-dialog:has(.site-registration)>button:first-child {float:right}
+.green-workbench .site-registration {min-width:0}
+.green-workbench .site-registration>h3 {min-height:32px;display:flex;align-items:center}
+.green-workbench .site-registration .ssh-progress {margin-block:12px}
+.green-workbench .site-registration .ssh-progress p {color:inherit}
+.green-workbench .site-registration fieldset:disabled .ssh-guide {display:none}
+.green-workbench .site-registration>.ssh-steps {clear:both}
+.green-workbench .site-registration>fieldset>div>.button-row {margin-bottom:12px}
+.green-workbench .site-registration>fieldset {min-width:0;border:none;padding:0;margin:0}
+.green-workbench .site-registration .button-row {display:flex;gap:8px;flex-wrap:wrap}
+.green-workbench .site-registration [aria-pressed=true] {color:var(--color-accent);background:var(--panel-tint);border-color:var(--color-accent)}
+.green-workbench .ssh-steps {display:flex;flex-wrap:wrap;list-style:none;gap:8px 20px;padding:0;margin:12px 0 18px;font-size:var(--ui-control)}
+.green-workbench .ssh-steps li,.green-workbench .ssh-guide strong {display:flex;gap:7px;align-items:center;color:var(--ui-muted)}
+.green-workbench .ssh-steps li span {display:grid;place-items:center;border-radius:50%;width:24px;height:24px;background:var(--panel-soft)}
+.green-workbench .ssh-steps li:is([aria-current=step],[data-done=true]),.green-workbench .ssh-guide strong {color:var(--color-accent);font-weight:600}
+.green-workbench .ssh-steps li[aria-current=step] span {color:var(--color-accent-text);background:var(--color-accent)}
+.green-workbench .ssh-new {display:grid;gap:14px;margin-top:18px}
+.green-workbench .ssh-address {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 7rem;gap:12px}
+.green-workbench .modal.server-script-dialog .site-registration .ssh-new label {display:grid;gap:5px;min-width:0;margin:0;padding:0}
+.green-workbench .site-registration .ssh-new label.ssh-name {max-width:24rem}
+.green-workbench .modal.server-script-dialog .site-registration .ssh-new label.ssh-via {display:flex;flex-direction:row;justify-content:start;align-items:center;gap:0}
+.green-workbench .site-registration .ssh-new input:not([type=checkbox]) {width:100%;max-width:none;box-sizing:border-box}
+.green-workbench .ssh-new fieldset {min-width:0;border:1px solid var(--panel-line);border-radius:var(--panel-radius)}
+.green-workbench :is(.ssh-guide,.ssh-progress,.ssh-session) {
+ padding:14px 16px;line-height:1.65;background:var(--panel-soft);border:1px solid var(--panel-line);
+ border-radius:var(--panel-radius);font-size:var(--ui-control)
+}
+.green-workbench .ssh-guide ol {margin:6px 0;padding-left:1.5em}
+.green-workbench :is(.ssh-progress,.ssh-guide) small {font-size:var(--ui-caption);color:var(--ui-muted)}
+.green-workbench .ssh-progress {display:flex;align-items:flex-start;gap:10px;background:var(--panel-tint);margin-block:10px;overflow-wrap:anywhere}
+.green-workbench .ssh-progress>svg {flex:none;margin-top:3px}
+.green-workbench .ssh-progress p {margin:3px 0}
+.green-workbench .ssh-progress[data-error=true],.green-workbench .site-registration [role=alert] {color:var(--color-danger)}
+@media(max-width:760px){
+ .green-workbench .ssh-address {grid-template-columns:minmax(0,1fr) 6rem}
+ .green-workbench .ssh-address label:first-child {grid-column:1/-1}
+ .green-workbench .ssh-steps {gap:6px 10px}
+}

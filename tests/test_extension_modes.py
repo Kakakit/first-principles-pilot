@@ -28,6 +28,28 @@ class ModeContractTests(unittest.TestCase):
         s=self.source();s['files'].append({'name':'BETA','size_bytes':10,'modified_at':'2026-10-20T00:00:00+00:00'})
         record={'manifest':self.manifest,'sources':[s],'id':'fixture','options':{},'location':'ssh'}
         request=runs._input_request(record,self.root/'request');self.assertEqual(set(request['inputs']),{'alpha'});self.assertEqual(request['inputs']['alpha'][0]['remote_path'],'/fixture/ALPHA')
+    def test_option_scoped_files_are_shared_by_preview_and_execution(self):
+        m=self.manifest
+        for name in ('beta','aux'):
+            if name=='aux':m['inputs'].append(dict(m['inputs'][1],role=name,names=['AUX']))
+            m['analysis_modes'][0]['input_roles'].append(name)
+        for role in m['inputs'][1:]:role['required']=False
+        m['ui_schema']['ui:analysisChoices']={'field':'kind','items':[
+            {'value':'simple','stages':['stage-a']},
+            {'value':'extended','stages':['stage-a'],'require':['beta']},
+            {'value':'optional','stages':['stage-a'],'extras':[{'field':'more','include':['beta','aux'],'needs':['beta','aux']}]}]}
+        source=self.source()
+        source['files'].append(dict(source['files'][0],name='BETA',size_bytes=200))
+        base={'id':'test','sources':[source],'options':{'kind':'simple'},'location':'ssh','manifest':m}
+        self.assertFalse(runs.blockers(m,[source],'ssh',base['options']))
+        self.assertTrue(runs.blockers(m,[source],'ssh',{'kind':'extended'}))
+        self.assertTrue(runs.blockers(m,[source],'ssh',{'kind':'bad'}))
+        for options in (base['options'],{'kind':'optional','more':True}):
+            record={**base,'options':options}
+            preview=runs.preview_binding(record,m)['sources'][0]['inputs']
+            self.assertEqual([k for k,v in preview.items() if v],['alpha'])
+            self.assertEqual(list(runs._input_request(record,self.root/'request')['inputs']),['alpha'])
+
     def test_invalid_modes_rejected(self):
         for mutate in [lambda m:m['analysis_modes'][1].update(stages=['stage-a']),lambda m:m['analysis_modes'][0].update(input_roles=['missing']),lambda m:m.update(analysis_modes=[]),lambda m:m['analysis_modes'].pop()]:
             m=copy.deepcopy(self.manifest);mutate(m);self.path.write_text(json.dumps(m));p._cache.clear()

@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-REVISION = 'fpilot.pyw90-manual.v4'
+REVISION = 'fpilot.pyw90-manual.v5'
 
 
 def validate_layout(path):
@@ -38,7 +38,7 @@ def install(spin_down=False, nwann_override=None, integration_method='spline'):
     import numpy as np
     import pandas as pd
     from pymatgen.electronic_structure.core import Spin
-    from pymatgen.io.vasp.outputs import Eigenval
+    from pymatgen.io.vasp import outputs
     from pyw90.lib.w90 import W90
     from pyw90.lib.dos import DOS
     from pyw90 import pre_w90_tool
@@ -98,7 +98,15 @@ def install(spin_down=False, nwann_override=None, integration_method='spline'):
             return original(self)
         path = os.path.join(self.path, self.eig)
         if path not in parsed_eigenvalues:
-            validate_layout(path);parsed_eigenvalues[path]=Eigenval(path)
+            validate_layout(path)
+            # Older Eigenval calls zopen(mode="r"), rejected by newer monty.
+            # Scope the compatibility change to this isolated adapter read.
+            from unittest.mock import patch
+            opener=outputs.zopen
+            def text_open(filename, mode='rt', *args, **kwargs):
+                return opener(filename, 'rt' if mode=='r' else mode, *args, **kwargs)
+            with patch.object(outputs,'zopen',text_open):
+                parsed_eigenvalues[path]=outputs.Eigenval(path)
         data = parsed_eigenvalues[path]
         if context['channels'] is not None and data.ispin != context['channels']:
             raise ValueError('DOS 与 EIGENVAL 自旋通道数不一致')
@@ -139,6 +147,11 @@ def install(spin_down=False, nwann_override=None, integration_method='spline'):
             'suggested_num_wann': suggested, 'window_num_wann': self.nwann}))
 
     def dos_frame(cls, complete_dos, left, right, spin=Spin.up):
+        energies=complete_dos.energies
+        if not complete_dos.pdos or not any(complete_dos.pdos.values()):
+            raise ValueError('所选 vasprun.xml 没有站点轨道投影。请在来源中选择含投影的同源 DOS 记录（如 LORBIT=11），修改积分方式无法补齐数据。')
+        if right<=energies[0] or left>=energies[-1]:
+            raise ValueError(f'分析范围与 DOS 网格没有重叠。当前 DOS 绝对能量范围为 {energies[0]:.4f} 至 {energies[-1]:.4f} eV，请核对费米能级与分析范围。')
         rows=[]
         for index,site in enumerate(complete_dos.structure):
             for orbital,densities in sorted(complete_dos.pdos.get(site,{}).items(),key=lambda item:item[0].value):
@@ -147,7 +160,12 @@ def install(spin_down=False, nwann_override=None, integration_method='spline'):
                 species=site.species_string
                 rows.append({'species':species,'structure_id':index,'orb_id':orbital.value,'orb_name':orbital.name,
                              'key_string':f'{species}_{index}_{orbital.name}','integral':value,'dos':value})
-        if not rows or max(row['integral'] for row in rows)<=0:raise ValueError('当前 DOS 范围没有可归一化的轨道积分；请核对投影数据和能量范围')
+        if not rows:
+            raise ValueError('所选通道没有可用的轨道投影。请核对 DOS 来源与自旋通道。')
+        if not all(np.isfinite(row['integral']) for row in rows):
+            raise ValueError('轨道积分包含非有限值，请核对 DOS 数据。')
+        if max(row['integral'] for row in rows)<=0:
+            raise ValueError('已读到投影，但所选范围内各轨道积分均不为正，无法归一化。请检查 PDOS 曲线和能量范围，或用样条积分对照。')
         frame=pd.DataFrame(rows);frame['dos']=frame['dos']/frame['integral'].max()
         return frame
 

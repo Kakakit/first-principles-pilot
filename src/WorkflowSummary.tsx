@@ -1,3 +1,4 @@
+import RecordPlaceholder from './RecordPlaceholder';
 import type {StructureOrigin} from './structureOrigin';
 import {useRef,useState} from 'react';
 import ExecutionEvidence from './ExecutionEvidence';
@@ -31,7 +32,6 @@ export function projectTaskCounts(rows:{state:string}[]){return [
  ['在途',rows.filter(r=>['SUBMITTED','QUEUED','RUNNING','DISPATCHING','HELD','EXITING','COMMAND_RUNNING'].includes(r.state)).length],
  ['已结束',rows.filter(r=>r.state==='COMPLETED').length],['失败',rows.filter(r=>r.state==='FAILED').length],['待核查',rows.filter(r=>r.state==='UNKNOWN').length],
 ] as [string,number][];}
-export function WorkflowTaskStrip({rows,loading}:{rows:ResultAttempt[];loading:boolean}){if(!rows.length)return null;return <div className="workflow-task-strip" aria-label="项目任务数量"><span>运行记录</span>{projectTaskCounts(rows).map(([label,count])=><span key={label}>{label}<b>{loading?'—':count}</b></span>)}</div>;}
 export function NodeTitle({label,readOnly,onRename}:{label:string;readOnly:boolean;onRename:(value:string,remember:boolean)=>void}){
  const [draft,setDraft]=useState<string|null>(null);
  const firstChange=useRef(true),composing=useRef(false);
@@ -50,9 +50,9 @@ export function NodeTitle({label,readOnly,onRename}:{label:string;readOnly:boole
    onBlur={e=>{accept(e.currentTarget.value);composing.current=false;setDraft(null);}}
    onKeyDown={e=>{if(e.key==='Enter'&&!composing.current&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229)e.currentTarget.blur();}}/>;
 }
-export default function WorkflowSummary({project,node,rows,scan,onOpen,onRefresh,loading,failed,readOnly,onRename,onRecordChange}:{onRecordChange:(id:string)=>void;readOnly:boolean;onRename:(value:string,remember:boolean)=>void;project:Project;node:Step;rows:ResultAttempt[];scan?:ScanCase[];onOpen:(view:string,nodeId?:string,attemptId?:string)=>void;onRefresh:()=>void;loading:boolean;failed:boolean}){
+export default function WorkflowSummary({project,node,rows,scan,initialAttempt,onOpen,onRefresh,loading,failed,readOnly,onRename,onRecordChange}:{initialAttempt?:string;onRecordChange:(id:string)=>void;readOnly:boolean;onRename:(value:string,remember:boolean)=>void;project:Project;node:Step;rows:ResultAttempt[];scan?:ScanCase[];onOpen:(view:string,nodeId?:string,attemptId?:string)=>void;onRefresh:()=>void;loading:boolean;failed:boolean}){
  const attempts=rows.filter(a=>(a.owner_node_id||a.execution_scope||a.node_id)===node.id).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
- const [chosen,setChosen]=useState('');
+ const [chosen,setChosen]=useState(initialAttempt||'');
  const current=attempts.find(a=>a.id===chosen)||attempts[0];
  const action=nextAction(current);
  const checked=current?.tracking_checked_at||current?.state_checked_at;
@@ -77,7 +77,7 @@ export default function WorkflowSummary({project,node,rows,scan,onOpen,onRefresh
         </dl>
         {['FAILED','UNKNOWN'].includes(current.state)&&<p className="summary-warning">{String(current.tracking_error||action.reason)}</p>}
       </>}
-    </>:(loading||failed)&&<p className="summary-muted">{loading?'正在读取本机记录…':'本机运行记录暂不可读'}</p>}
+    </>:loading?<RecordPlaceholder layout="compact" label="正在读取本机记录"/>:failed&&<p className="summary-muted">本机运行记录暂不可读</p>}
     <button className="button primary" onClick={()=>onOpen(action.view,node.id,current?.id)}>{action.label}<ArrowRight size={16}/></button>
     {current&&<button className="text-button" onClick={()=>onOpen('config',node.id)}>打开计算配置</button>}
    </>}

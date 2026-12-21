@@ -26,7 +26,7 @@ def source_ids(value):
 
 
 @contextmanager
-def locked(keys):
+def locked(keys, *, timeout=0):
     from . import execution
     base = execution.ROOT / 'attempt-operation-locks'
     base.mkdir(parents=True, exist_ok=True)
@@ -34,7 +34,7 @@ def locked(keys):
         owned = HELD.get()
         for key in sorted(set(keys) - owned):
             name = hashlib.sha256(key.encode()).hexdigest() + '.lock'
-            if not stack.enter_context(exclusive_lock(base / name)):
+            if not stack.enter_context(exclusive_lock(base / name, timeout=timeout)):
                 raise AttemptBusy('该 attempt 正在派发、复制来源或核查删除，请稍后重试')
         token = HELD.set(owned | set(keys))
         try:
