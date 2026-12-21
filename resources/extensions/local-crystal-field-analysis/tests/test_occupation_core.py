@@ -46,6 +46,37 @@ class OccupationTests(unittest.TestCase):
         for old,new,message in [('LSORBIT = F','LSORBIT = T','SOC'),('General timing and accounting informations','','结束'),('10 0 0 0 0 0','11 0 0 0 0 0','晶格')]:
             o.write_text(original.replace(old,new))
             with self.assertRaisesRegex(ValueError,message):analyze_occupation(p,o)
+    def test_soc_complex_blocks_and_local_trace(self):
+        p,o,_,_=fixture(self.root)
+        header=o.read_text().split('Iteration')[0].replace('ISPIN = 2','ISPIN = 1').replace('LSORBIT = F','LSORBIT = T')
+        a=np.eye(5,dtype=complex)*.6
+        a[1,2]=.1j;a[2,1]=-.1j
+        b=np.eye(5)*.05j;d=np.eye(5)*.3
+        def write(parts):
+            text=header+'SAXIS = 1 1 0\nIteration 1( 52)\natom = 1 type = 1 l = 2\n onsite density matrix\n'
+            for i,m in enumerate(parts,1):
+                text+=f'spin component  {i}\n'
+                text+='\n'.join(' '.join(f'{x:.6f}' for x in row) for row in np.hstack((m.real,m.imag)))+'\n'
+            o.write_text(text+' occupancies and eigenvectors\naborting loop because EDIFF is reached\nGeneral timing and accounting informations\n')
+        write([a,b,b.conj().T,d])
+        report=analyze_occupation(p,o,{'polyhedron_types':['FeO4']})
+        json.dumps(report,allow_nan=False)
+        self.assertEqual(report['evidence']['saxis'],[1,1,0])
+        atom=report['atoms'][0];total,up,down=atom['spins']
+        self.assertIsNone(atom['spin_moment_d'])
+        np.testing.assert_allclose(atom['spinor_occupations'],np.linalg.eigvalsh(np.block([[a,b.conj().T],[b,d]])))
+        self.assertEqual(total['id'],'total')
+        self.assertAlmostEqual(total['global']['matrix']['imag'][2][0],.1)
+        for frame in ['global','local']:
+            np.testing.assert_allclose(total[frame]['natural_occupations'],[1,.9,.9,.9,.8])
+            self.assertAlmostEqual(total[frame]['trace'],4.5)
+            self.assertAlmostEqual(up[frame]['trace'],3)
+            self.assertAlmostEqual(down[frame]['trace'],1.5)
+        write([a,b,b,d])
+        with self.assertRaisesRegex(ValueError,'厄米'):analyze_occupation(p,o)
+        write([a,b,b.conj().T])
+        with self.assertRaisesRegex(ValueError,'四个'):analyze_occupation(p,o)
+
     def test_natural_matrix_retains_mixing(self):
         n=np.array([[.6,.3],[.3,.6]]);r=density_report(n)
         np.testing.assert_allclose(r['natural_occupations'],[.9,.3]);np.testing.assert_allclose(np.sum(r['weights'],axis=0),[1,1])

@@ -58,13 +58,13 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'多个参考'):inherit(self.options({'schema':BUNDLE,'references':[self.ref,self.ref]}),self.structure)
         for s in ['{}','not json','data:x;base64,***','{"schema":"'+SCHEMA+'","x":NaN}']:
             with self.assertRaises(ValueError):decode_reference(s)
-    def test_protocol_artifact_export_and_check_rejects_mismatch(self):
+    def test_independent_analysis_does_not_request_or_publish_reference(self):
         out=self.root/'out';out.mkdir();paths={'structure':self.inputs/'POSCAR','outcar':self.inputs/'OUTCAR'}
-        req={'sources':[self.model['source']|{'state':'COMPLETED'}],'inputs':{role:[{'source_id':'vasp-frozen','name':p.name,'path':str(p),'size_bytes':p.stat().st_size}] for role,p in paths.items()},'options':{'polyhedron_types':['FeO4']},'output_dir':str(out)}
-        result=analyze(req);reference=json.loads((out/'local-orbital-reference.json').read_text());self.assertEqual(reference['source']['id'],'vasp-frozen');self.assertIn('local-orbital-reference.json',[a['path'] for a in result['artifacts']])
-        self.win.with_suffix('.wout').write_text('Final State\nAll done\n');paths={'hamiltonian':self.hr,'wannier-input':self.win,'wannier-output':self.win.with_suffix('.wout')};req.update(sources=[{'id':'wannier','stage':'wannier90','state':'COMPLETED'}],inputs={role:[{'source_id':'wannier','name':p.name,'path':str(p),'size_bytes':p.stat().st_size}] for role,p in paths.items()},options=self.options(reference))
-        self.assertEqual(collect(req,False)['mode'],'hamiltonian');r=reference['structure']['atoms'][0];r['element']='Cr';req['options']=self.options(reference)
-        with self.assertRaisesRegex(ValueError,'不符'):collect(req,False)
+        req={'sources':[self.model['source']|{'state':'COMPLETED'}],'inputs':{role:[{'source_id':'vasp-frozen','name':p.name,'path':str(p),'size_bytes':p.stat().st_size}] for role,p in paths.items()},'options':{'analysis':'occupation','polyhedron_types':['FeO4']},'output_dir':str(out)}
+        result=analyze(req)
+        self.assertEqual({a['path'] for a in result['artifacts']},{'occupation.json','occupation.csv'})
+        req['options']['local_reference']='stale'
+        with self.assertRaisesRegex(ValueError,'不接收分析报告'):collect(req,False)
     def test_periodic_wrapping_and_separate_spin_models_use_same_axes(self):
         shifted=self.structure.copy();shifted.translate_sites([1],[1,0,0],frac_coords=True,to_unit_cell=False)
         _,_,sites=inherit(self.options(),shifted);self.assertEqual(sites[1]['geometry']['axes'],self.ref['sites'][0]['geometry']['axes'])

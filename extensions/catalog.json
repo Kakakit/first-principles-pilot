@@ -442,14 +442,14 @@
     },
     {
       "id": "local-crystal-field-analysis",
-      "name": "轨道占据、能级与劈裂分析",
-      "version": "2.6.0",
+      "name": "轨道电子结构分析",
+      "version": "2.8.1",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/local-crystal-field-analysis",
-      "package": "extensions/packages/local-crystal-field-analysis-2.6.0.zip",
-      "sha256": "ccf4103ff578e64828390763d6c2f1cd178a25b0fd5924adc6399100d28666ff",
-      "size_bytes": 119475,
+      "package": "extensions/packages/local-crystal-field-analysis-2.8.1.zip",
+      "sha256": "093a60ca1f319d77daa565d22d214c1ffc5b0c10a7843484d4b1d7f9fa210b9e",
+      "size_bytes": 110270,
       "files": [
         {
           "path": "ALGORITHM_REVIEW.md",
@@ -457,7 +457,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "dd7a130d0d7a68de43faf27ba4f1cf1827b2112ef0c7b82f5960d7cd8f22fe64"
+          "sha256": "4242507e2ffff2880977f14035905f6d7515593f885490fb69dadd5a16e8adad"
         },
         {
           "path": "extension.json",
@@ -465,7 +465,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "d1f08f9aa87a860e058748bcf915c47ca43841f76f00e34bc8067ecffe4d1adf"
+          "sha256": "9d73e00e200381935594e0079f26a3eabdaf140b930be71f74eeb27f4bac2439"
         },
         {
           "path": "fixtures/pdos/DOSCAR",
@@ -497,7 +497,7 @@
         },
         {
           "path": "preflight.json",
-          "sha256": "db831da5b07737e6d2333a47d161dcbdeb25d16e5a02396b222cbc7c065ff2e1"
+          "sha256": "b16b4a7663df289f1325a8f8a57d6f91584844df8ce51ceb813d202de530799c"
         },
         {
           "path": "scripts/calc_local_crystal_field.py",
@@ -505,7 +505,7 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "2c94a67358cfaf65964b5b3b121c9f84c20bbdae3c6db53c3d67d5d89081212c"
+          "sha256": "55bf688d924249b1c5487519612e9ee5f96d860eec609861a74e289a78451b01"
         },
         {
           "path": "scripts/compact_locproj.py",
@@ -521,15 +521,15 @@
         },
         {
           "path": "scripts/locproj_model.py",
-          "sha256": "a5d7fea5744c1c2bd8ee4d620a2e19b05f88ef3970b21bdc14c6c8a6f943f169"
+          "sha256": "7227d9ea75ea184815324c8d0dd16d616998536ed0830f5957ac3e3711524a59"
         },
         {
           "path": "scripts/occupation_core.py",
-          "sha256": "3334143838cfd2f94514f36e92e02928859cb61b253c38bd9c76bf2d678cff46"
+          "sha256": "99f1191aa015dc0694611aeca062bbe9424e6b8eeebd16f4fa72fcb45d8487e2"
         },
         {
           "path": "scripts/onsite_core.py",
-          "sha256": "53b5459f515f5173a3762b1ebb28a9d4379d158bb7b78ff3e86ffc576bf9bd79"
+          "sha256": "df414b54454d7f5fbb1e28d746db41f9e9076c6d88132404fb490c97a0fea411"
         },
         {
           "path": "scripts/pdos_core.py",
@@ -541,11 +541,11 @@
         },
         {
           "path": "scripts/preflight.py",
-          "sha256": "cee2addd8e10063b390a4e92f49d21e002d1ca0e9ac1b4ceb386e43b6f20f240"
+          "sha256": "52dc3d825b2783ae8198b47d77ef14448d8059c39d0ecfc6026979bc68f76448"
         },
         {
           "path": "scripts/presentation.py",
-          "sha256": "652c9b244ca2e0267f79b9f9262f97ad99b8a4a7c18c654da5effc5a624304b3"
+          "sha256": "8f6b42f41e9b74b17e3120823e37099c863e961359a8c1e3f84cefbed0b0ca4c"
         },
         {
           "path": "scripts/project_spectra.py",
@@ -577,11 +577,11 @@
         },
         {
           "path": "tests/test_local_reference.py",
-          "sha256": "9f30628603157dbedad3459a2f6f2d334b41f3e63b9b8b62bb39e6d07989e5a8"
+          "sha256": "05ffb86371a2c628b541539d493f874c1459f43008e59f61505e4a080caf25f3"
         },
         {
           "path": "tests/test_occupation_core.py",
-          "sha256": "75bd45cfc98fc0adf04c77dddadec51c62e39e9fe9821f31c8e79a1e8848812b"
+          "sha256": "3e14521ddf5c2d7a6adc1abfcc7011abb9a859e104f3ce709dcbdb77eb952c2c"
         },
         {
           "path": "tests/test_onsite_core.py",
@@ -593,31 +593,31 @@
         },
         {
           "path": "tests/test_wf_identity.py",
-          "sha256": "a9142d766fca19f2c4af53afc7c2f0f3bad6f4ea00579134da16f1dce78bbf17"
+          "sha256": "bff1ac175970f97c66a64029dfb54571e5bc70b0728bde53655b8c60b456d05c"
         },
         {
           "path": "viewer/main.js",
-          "sha256": "4a7f0823f0450e031fb1be0be873a046725b5b6e443d6d05f564a9819ca9c936"
+          "sha256": "7af0e2d7bd32f9533356bf133b1247ac36a6802a1bfd47dfaf4e20202be4baca"
         },
         {
           "path": "viewer/math.mjs",
-          "sha256": "353d9c5c51bcad2ef3cf32647ab59a8f45fbcdd956047864da5c81b6a023b2dc"
+          "sha256": "50b236fdba6a6db9a7aadec4c8742c0eb33901d6537243769f27060557c3dcd6"
         },
         {
           "path": "viewer/occupation-main.js",
-          "sha256": "bf2e21ea7ffcd246876ad915c4a79e595c250ece83c1ffa31edf50c8e4917202"
+          "sha256": "32cfef830171f25a4bb7c75dc15d24c9b048b068d66a010ce7e341c3c9fdbcea"
         },
         {
           "path": "viewer/occupation-model.mjs",
-          "sha256": "5cdcbadbc2168904ced92ee33525dd37e3c4be5ec3d5a7906f769c0c49c0bae9"
+          "sha256": "78efec03f2c476f967c33ea7f2d92ccaab9455e0181f999a0697b03b2092a1ca"
         },
         {
           "path": "viewer/occupation-shell.html",
-          "sha256": "1a35c03c6c4bed2f7b6c0ed0165c7d5deb8816598dc022bd91441df1d9b35c5f"
+          "sha256": "a7a18ea78cb6a8d4bf31bebbabb43219f7cfb6595f347290cbe465c315daac9f"
         },
         {
           "path": "viewer/shell.html",
-          "sha256": "7310c9e05ed6c97cdce809fab8c128b832d9ea91f75333a0e4381c5d822803fe"
+          "sha256": "f0d8982754ae46d37a11728e8d54b1f26989bfb1168baa56906a30f3ce2c2195"
         }
       ]
     },

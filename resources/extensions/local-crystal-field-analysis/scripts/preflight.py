@@ -3,20 +3,19 @@ import sys
 
 
 def inspect(request):
-    options = request['options']
-    if options.get('local_reference') and options.get('vasp_quantity','auto') != 'occupation':
-        from pymatgen.core import Structure
-        from local_reference import inherit
-        for sample in request['samples']:
-            if not sample['complete'] or not (options.get('vasp_quantity') == 'pdos' or (sample['stage'] == 'dos' and 'doscar' in sample['roles'])):
-                continue
-            structure = Structure.from_str(sample['text'], fmt='poscar')
-            try:
-                inherit(options, structure)
-            except ValueError as exc:
-                return dict(status='NOT_APPLICABLE', reason=str(exc) + '。请核对参考和来源，或移除导入的参考。')
-    return dict(status='BASIC', reason='已完成初步核对，完整矩阵与投影数据将在运行时解析。')
+    options=request['options']
+    analysis=options.get('analysis')
+    if analysis=='occupation':
+        reason='读取 OUTCAR 最后完整电子步的 d 占据矩阵，支持共线双自旋及 SOC / 非共线，需 LDAUPRINT 输出。'
+    elif analysis=='pdos':
+        if options.get('local_pdos') and not options.get('polyhedron_types'):
+            return dict(status='NOT_APPLICABLE',reason='局域轴 PDOS 需填写多面体，例如 CrO6。也可关闭局域轴，查看 DOSCAR 全局谱。')
+        reason='使用 LOCPROJ 复投影旋转到局域轴。' if options.get('local_pdos') else '使用 DOSCAR 全局投影谱，重心相对费米能。'
+    else:
+        reason='读取 Wannier H(0) 并保留 WF 编号。'
+        if options.get('wf_character'):reason+='成分由同一模型的投影和变换矩阵核对，缺少矩阵时只展示能级。'
+    return dict(status='BASIC',reason=reason+'运行时核对完整文件。')
 
 
-if __name__ == '__main__':
-    print(json.dumps(inspect(json.load(sys.stdin)), ensure_ascii=False))
+if __name__=='__main__':
+    print(json.dumps(inspect(json.load(sys.stdin)),ensure_ascii=False))

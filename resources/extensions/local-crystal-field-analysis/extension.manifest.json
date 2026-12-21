@@ -1,9 +1,9 @@
 {
   "schema": "fpilot.extension.v2",
   "id": "local-crystal-field-analysis",
-  "name": "轨道占据、能级与劈裂分析",
-  "version": "2.6.0",
-  "description": "VASP导出冻结局域配位与占据参考；Wannier核对结构并继承局域轴，轨道身份保留候选状态。",
+  "name": "轨道电子结构分析",
+  "version": "2.8.1",
+  "description": "按计算节点选择占据矩阵、PDOS 重心或 Wannier 能级。每次只读取当前计算的原始文件。",
   "entrypoint": "scripts/cli.py",
   "contexts": [
     "attempt"
@@ -70,7 +70,7 @@
     },
     {
       "role": "structure",
-      "title": "DOS 对应结构",
+      "title": "同次计算的结构",
       "names": [
         "POSCAR",
         "CONTCAR"
@@ -87,7 +87,7 @@
     },
     {
       "role": "wf-projections",
-      "title": "VASP初始投影 .amn（可选身份核验）",
+      "title": "初始投影 .amn",
       "names": [
         "wannier90.amn",
         "wannier90.1.amn",
@@ -215,30 +215,6 @@
           "default": ""
         }
       },
-      "vasp_quantity": {
-        "type": "string",
-        "title": "VASP 分析内容",
-        "default": "auto",
-        "description": "占据矩阵的本征值是占据数，不是能级。首版占据支持 ISPIN=2、无SOC；没有矩阵时自动模式可使用已有DOSCAR。",
-        "oneOf": [
-          {
-            "const": "auto",
-            "title": "自动选择（SCF优先占据，DOS优先谱）"
-          },
-          {
-            "const": "occupation",
-            "title": "占据矩阵（需 LDAUPRINT）"
-          },
-          {
-            "const": "pdos",
-            "title": "PDOS 谱重心"
-          },
-          {
-            "const": "local_pdos",
-            "title": "局域轴 d-PDOS（LOCPROJ，双自旋）"
-          }
-        ]
-      },
       "search_radius_angstrom": {
         "type": "number",
         "title": "配位搜索最大键长 / Å",
@@ -247,52 +223,65 @@
         "default": 3,
         "description": "只接受此距离内的配体构成四/六配位。下一近邻仍用于壳层间隔诊断；不足时明确报错，不静默选择远处原子。"
       },
-      "local_reference": {
+      "analysis": {
         "type": "string",
-        "format": "data-url",
-        "title": "VASP 局域坐标参考 local-orbital-reference.json（可选）",
-        "description": "可在上方选择同项目的占据结果，也可手动导入。使用前会核对结构及配位。PDOS 使用原始全局轨道谱，局域占据报告在结果旁供对照。",
-        "maxLength": 2800000
+        "title": "分析内容",
+        "default": "pdos",
+        "oneOf": [
+          {
+            "const": "occupation",
+            "title": "轨道占据"
+          },
+          {
+            "const": "pdos",
+            "title": "PDOS 重心"
+          },
+          {
+            "const": "wannier",
+            "title": "Wannier 能级"
+          }
+        ]
+      },
+      "local_pdos": {
+        "type": "boolean",
+        "title": "计算局域轴 d-PDOS",
+        "default": false,
+        "description": "默认使用全局 DOSCAR。开启后需填写多面体，并提供同次计算的 LOCPROJ、EIGENVAL、KPOINTS。"
+      },
+      "wf_character": {
+        "type": "boolean",
+        "title": "核对最终 WF 的参考轨道成分",
+        "default": false,
+        "description": "仅共线。读取同模型 .amn 和 _u.mat，解缠结另需 _u_dis.mat 和 .eig。矩阵不全时仍计算能级。大文件需在来源服务器准备。"
       }
     },
     "required": [
       "basis_confirmed",
-      "centre_tolerance_ang"
+      "centre_tolerance_ang",
+      "analysis"
     ]
   },
   "ui_schema": {
-    "ui:projectArtifact": {
-      "field": "local_reference",
-      "producer": "local-crystal-field-analysis",
-      "path": "local-orbital-reference.json",
-      "title": "复用项目中的局域轨道参考（可选）",
-      "match": "project"
-    },
     "ui:groups": [
       {
-        "title": "分析对象",
+        "title": "投影与坐标",
         "fields": [
+          "local_pdos",
+          "wf_character",
           "polyhedron_types"
         ]
       },
       {
-        "title": "手动导入局域参考（可选）",
+        "title": "高级设置",
+        "collapsed": true,
         "fields": [
-          "local_reference"
-        ]
-      },
-      {
-        "title": "高级设置（普通使用无需填写）",
-        "fields": [
-          "vasp_quantity",
           "search_radius_angstrom",
           "elements",
           "ligands",
           "coordination",
           "basis_confirmed",
           "centre_tolerance_ang"
-        ],
-        "collapsed": true
+        ]
       }
     ],
     "polyhedron_types": {
@@ -304,13 +293,113 @@
       }
     },
     "ui:preview": [
+      "analysis",
       "polyhedron_types",
-      "vasp_quantity"
+      "local_pdos",
+      "wf_character"
     ],
-    "local_reference": {
-      "ui:widget": "file",
-      "ui:options": {
-        "accept": ".json,application/json"
+    "ui:analysisChoices": {
+      "field": "analysis",
+      "items": [
+        {
+          "value": "occupation",
+          "title": "轨道占据",
+          "hint": "LDAUPRINT · 共线 / SOC",
+          "stages": [
+            "scf",
+            "dos"
+          ],
+          "defaultStages": [
+            "scf"
+          ]
+        },
+        {
+          "value": "pdos",
+          "title": "PDOS 重心",
+          "hint": "DOSCAR · 自旋与谱重心",
+          "stages": [
+            "scf",
+            "dos"
+          ],
+          "defaultStages": [
+            "dos"
+          ],
+          "require": [
+            "doscar"
+          ],
+          "extras": [
+            {
+              "field": "local_pdos",
+              "require": [
+                "locproj",
+                "dos-mesh",
+                "dos-eigenvalues"
+              ]
+            }
+          ]
+        },
+        {
+          "value": "wannier",
+          "title": "Wannier 能级",
+          "hint": "H(0) · 劈裂与 WF 成分",
+          "stages": [
+            "wannier90"
+          ],
+          "defaultStages": [
+            "wannier90"
+          ],
+          "include": [
+            "centres"
+          ],
+          "extras": [
+            {
+              "field": "wf_character",
+              "include": [
+                "wf-projections",
+                "wf-unitary",
+                "wf-disentanglement",
+                "wf-eigenvalues"
+              ],
+              "needs": [
+                "wf-projections",
+                "wf-unitary"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "ui:visibility": {
+      "wf_character": {
+        "field": "analysis",
+        "equals": "wannier"
+      },
+      "basis_confirmed": {
+        "field": "analysis",
+        "equals": "wannier"
+      },
+      "centre_tolerance_ang": {
+        "field": "analysis",
+        "equals": "wannier"
+      },
+      "coordination": {
+        "field": "analysis",
+        "equals": "wannier"
+      },
+      "ligands": {
+        "field": "analysis",
+        "equals": "wannier"
+      },
+      "local_pdos": {
+        "field": "analysis",
+        "equals": "pdos"
+      },
+      "elements": {
+        "field": "analysis",
+        "equals": [
+          "occupation",
+          "wannier"
+        ]
       }
     }
   },

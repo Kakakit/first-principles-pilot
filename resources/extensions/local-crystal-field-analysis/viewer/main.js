@@ -45,19 +45,15 @@ async function load(){
    atom.occupation_reference.map(row => [({up:'↑',down:'↓',total:'↑ + ↓'})[row.spin] || row.spin,
        ...row.local_diagonal.map(num), num(row.trace), (row.natural_occupations||[]).map(num).join('、')]));
  }
- const localPdos = data.mode === 'pdos' && model.local_reference;
- $('reference-status').textContent=data.mode==='pdos'?(localPdos
-   ? '占据报告来源 · '+(model.local_reference.source?.name||'冻结来源')+'。PDOS 按 VASP 全局坐标显示。'
-   : model.pdos_frame?'LOCPROJ · '+model.pdos_frame+' · 高斯展宽 σ = 0.08 eV':''):model.local_reference?'已继承VASP参考：'+(model.local_reference.source?.name||'冻结来源')+'；结构与局域轴匹配；最终WF成分见下方，未自动通过科学验证。':'未导入VASP参考；局域轴由本次结构独立拟合，最终WF身份仍需核验。';
- const identityValid=!!model.wf_identity&&(!model.wf_identity.binding?.udis_sha256||model.wf_identity.window_validation?.status==='MATCHED_HR_DIAGONAL');$('wf-panel').hidden=data.mode==='pdos';$('wf-note').textContent=model.wf_identity_note||'此结果没有可下载的 TB2J 轨道成分文件。请在能级分析中选择同一对上、下自旋 Wannier 结果，并选入 .amn 和 _u.mat；有解缠结时还需 _u_dis.mat 和 .eig。';$('wf-download').disabled=!identityValid||!data.wf_identity_file;if (!identityValid || !data.wf_identity_file) {
-   $('wf-note').textContent = model.spinors
-     ? '给 TB2J 的轨道成分文件目前只支持共线上、下自旋结果。'
-     : '此结果缺少可下载的轨道成分文件。请选择同一对上、下自旋 Wannier 结果，加入 .amn 和 _u.mat。有解缠结时还需 _u_dis.mat 和 .eig。';
- }if(model.wf_identity&&data.wf_spin_alignment?.status==='BASIS_ALIGNMENT_NOT_ESTABLISHED')$('wf-note').textContent+='；上下自旋参考复重叠尚未对齐，不可仅按轨道序号确认共同基底。';
+ $('reference-status').textContent=data.mode==='pdos'?(model.pdos_frame?'LOCPROJ · '+model.pdos_frame+' · 高斯展宽 σ = 0.08 eV':'DOSCAR · VASP 全局坐标'):'坐标与投影来自本次 Wannier 模型。';
+ const identityValid=!!model.wf_identity&&(!model.wf_identity.binding?.udis_sha256||model.wf_identity.window_validation?.status==='MATCHED_HR_DIAGONAL');
+ $('wf-panel').hidden=data.mode==='pdos';
+ $('wf-note').textContent=model.wf_identity_note||'按原始 WF 编号展示，初始投影仅作参考。';
+ if(model.wf_identity&&data.wf_spin_alignment?.status==='BASIS_ALIGNMENT_NOT_ESTABLISHED')$('wf-note').textContent+='；上下自旋参考复重叠尚未对齐，不可仅按轨道序号确认共同基底。';
  if(data.mode!=='pdos'){
    const rows=shellIdentityRows(selection,model.wf_identity);
-   $('shell-identity').innerHTML=table(['初始投影','原始 WF 编号','原始 Hₘₘ / eV','最终参考归属','参考成分及坐标轴','子空间覆盖 / 原子归属占比'],rows.map(r=>[
-     r.initial,r.wf,num(r.onsite),r.owner?r.owner+' · '+r.label:'缺少经核对的 WF 身份',
+   $('shell-identity').innerHTML=table(['初始投影','原始 WF 编号','原始 Hₘₘ / eV','最终 WF 参考归属','参考成分及坐标轴','子空间覆盖 / 原子归属占比'],rows.map(r=>[
+     r.initial,r.wf,num(r.onsite),r.owner?r.owner+' · '+r.label:'未计算或未确认',
      r.components.map(c=>c.label+' '+pct(c.relative_weight)+'（'+(c.frame||'未记录坐标轴')+'）').join('；')||'—',
      r.owner?pct(r.coverage)+' / '+pct(r.ownerFraction):'—'
    ]));
@@ -174,7 +170,7 @@ async function boot(){
  for(const id of ['pair-a','pair-b'])$(id).onchange=pair;
  $('add-group').onclick=()=>{try{if(!current)throw Error('先设置有效积分区间');const indices=[...$('group-options').querySelectorAll('input:checked')].map(i=>Number(i.value)),name=$('group-name').value.trim();if(!name||!indices.length)throw Error('请命名并至少勾选一条能级');const gs=state.groups[groupKey()]||[];if(gs.some(g=>g.name===name))throw Error('当前组名已存在');gs.push({name,indices});state.groups[groupKey()]=gs;$('error').textContent='';drawGroups();}catch(e){fail(e);}};
  $('save').onclick=()=>{if(!current)return fail(Error('当前区间无效，无法保存'));rpc('save-state',{value:state}).then(()=>$('status').textContent='展示选择已保存。').catch(fail);};
- $('wf-download').onclick=async()=>{try{if(data.wf_identity_file)await download('wf-identity.json','application/json',JSON.stringify(await file(data.wf_identity_file),null,2));}catch(e){fail(e);}};
+
  $('json').onclick=()=>{try{download('orbital-levels.json','application/json',JSON.stringify(exportData(),null,2)).catch(fail);}catch(e){fail(e);}};
  $('csv').onclick=()=>{try{const d=exportData(),f=state.unit==='meV'?1000:1,q=v=>'"'+String(v??'').replaceAll('"','""')+'"',rows=[['source','mode','atom','l','spin_channel','kind','frame','label','raw_energy','display_energy','unit','weight_states','lower_eV_EF','upper_eV_EF','evidence_sha256']];d.labels.forEach((label,i)=>rows.push([d.source.name,d.mode,d.atom,d.shell,$('spin').selectedOptions[0].textContent,d.kind,d.frame,label,d.values_ev[i]==null?'':d.values_ev[i]*f,d.display_ev[i]==null?'':d.display_ev[i]*f,state.unit,d.moments?.[i].weight,d.range_ev?.[0],d.range_ev?.[1],data.mode==='pdos'?model.evidence.doscar_sha256:model.hr_evidence.sha256]));if(d.shell_moment){const m=d.shell_moment,v=m.centroid_ev==null?'':m.centroid_ev*f;rows.push([d.source.name,d.mode,d.atom,d.shell,$('spin').selectedOptions[0].textContent,'shell_centroid',d.frame,'spd'[d.shell]+' 整壳',v,v,state.unit,m.weight,d.range_ev[0],d.range_ev[1],model.evidence.doscar_sha256]);}d.groups.forEach(g=>rows.push([d.source.name,d.mode,d.atom,d.shell,'','group_mean',d.frame,g.name,g.centroid_ev==null?'':g.centroid_ev*f,g.centroid_ev==null||d.display_offset_ev===null?'':(g.centroid_ev-d.display_offset_ev)*f,state.unit,'',d.range_ev?.[0],d.range_ev?.[1],'']));download('orbital-levels.csv','text/csv;charset=utf-8','\uFEFF'+rows.map(row=>row.map(q).join(',')).join('\r\n')).catch(fail);}catch(e){fail(e);}};
  $('png').onclick=async()=>{try{exportData();const svg=new XMLSerializer().serializeToString($('levels')),url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})),image=new Image();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url;});const canvas=document.createElement('canvas');canvas.width=1800;canvas.height=700;canvas.getContext('2d').drawImage(image,0,0,1800,700);await download('orbital-levels.png','image/png',canvas.toDataURL('image/png').split(',')[1],'base64');}finally{URL.revokeObjectURL(url);}}catch(e){fail(e);}};

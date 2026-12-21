@@ -1,4 +1,4 @@
-export function occupationSelection(atom,spinId='up',frame='local',kind='diagonal'){
+export function occupationSelection(atom,spinId=atom.spins[0].id,frame='local',kind='diagonal'){
  const spin=atom.spins.find(s=>s.id===spinId);if(!spin)throw Error('当前自旋通道不存在');
  const actualFrame=frame==='local'&&spin.local?'local':'global',m=spin[actualFrame];
  const values=kind==='natural'?m.natural_occupations:m.diagonal;

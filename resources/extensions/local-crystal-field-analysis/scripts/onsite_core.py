@@ -265,7 +265,7 @@ def analyze_files(hr,win,wout=None,centres=None,options=None):
                 rotated=r@global_h@r.T
                 report['coordination_candidate']={'geometry':geometry,'coordination':coordination[report['element']],'metrics':shell_report(rotated,l,model['spinors'])}
         if report.get('coordination_candidate'):
-            report['reference_alignment']=report.get('reference_alignment',{'status':'GEOMETRY_FRAME_ONLY','meaning':'未导入VASP参考；配位架独立拟合，轨道名称为初始投影候选'})
+            report['reference_alignment']=report.get('reference_alignment',{'status':'GEOMETRY_FRAME_ONLY','meaning':'配位架按当前结构独立拟合，轨道名称为初始投影候选'})
         reports.append(report)
     if reference:
         warnings.append('已继承VASP冻结配位架；结构匹配不证明最终WF身份、同一电子态或能带拟合质量。')

@@ -80,5 +80,12 @@ class IdentityTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'不属于'):bind_report(d,self.hr,self.p)
  def test_cli_artifact_freezes_report_and_preserves_inputs(self):
   inp=self.r/'inputs';inp.mkdir()
-  self.p,self.hr,self.wo,self.a,self.u,self.data,self.ks=files(inp);before={p.name:p.read_bytes() for p in inp.iterdir()};out=self.r/'out';out.mkdir();req={'sources':[self.data['source']],'inputs':{role:[{'source_id':'wannier90.1','name':p.name,'path':str(p),'size_bytes':p.stat().st_size}] for role,p in [('hamiltonian',self.hr),('wannier-input',self.p),('wannier-output',self.wo),('wf-projections',self.a),('wf-unitary',self.u)]},'options':{},'output_dir':str(out)};result=run(req);self.assertIn('wf-identity.json',[a['path'] for a in result['artifacts']]);self.assertEqual(before,{p.name:p.read_bytes() for p in inp.iterdir()});r=json.loads((out/'onsite.json').read_text());self.assertIsNone(r['models'][0]['reports'][0]['global_axes_candidate']);self.assertIn('WF1',r['models'][0]['reports'][0]['orbital_labels'][0])
+  self.p,self.hr,self.wo,self.a,self.u,self.data,self.ks=files(inp);before={p.name:p.read_bytes() for p in inp.iterdir()};out=self.r/'out';out.mkdir();req={'sources':[self.data['source']],'inputs':{role:[{'source_id':'wannier90.1','name':p.name,'path':str(p),'size_bytes':p.stat().st_size}] for role,p in [('hamiltonian',self.hr),('wannier-input',self.p),('wannier-output',self.wo),('wf-projections',self.a),('wf-unitary',self.u)]},'options':{'analysis':'wannier','wf_character':True},'output_dir':str(out)};result=run(req);self.assertNotIn('wf-identity.json',[a['path'] for a in result['artifacts']]);self.assertEqual(before,{p.name:p.read_bytes() for p in inp.iterdir()});r=json.loads((out/'onsite.json').read_text());self.assertIsNone(r['models'][0]['reports'][0]['global_axes_candidate']);self.assertIn('WF1',r['models'][0]['reports'][0]['orbital_labels'][0])
+  self.assertEqual(r['models'][0]['reports'][0]['initial_projection_labels'][0],'dz2')
+  del req['inputs']['wf-unitary']
+  self.assertTrue(run(req)['tables'][0]['rows'])
+  model=json.loads((out/'onsite.json').read_text())['models'][0]
+  self.assertNotIn('wf_identity',model)
+  self.assertIn('已保留能级',model['wf_identity_note'])
+  self.assertTrue(model['reports'][0]['wf_indices'])
 if __name__=='__main__':unittest.main()

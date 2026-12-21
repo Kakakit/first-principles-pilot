@@ -13,7 +13,7 @@ def geometry(options,structure):
     options,reference,sites=inherit(options,structure)
     specs=parse_types(options)
     if not specs:
-        raise ValueError('请填写多面体类型（如 CrS6、FeS4）或关联同结构的局域占据参考')
+        raise ValueError('请填写多面体类型（如 CrS6、FeS4）')
     frames={}
     geometries={}
     for atom,site in enumerate(structure,1):

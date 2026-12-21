@@ -32,7 +32,7 @@ export function shellIdentityRows(shell, identity) {
  const byWF = new Map((verified ? identity.orbitals : []).map(row => [row.wf, row]));
  return (shell.wf_indices || []).map((wf,index) => {
    const row = byWF.get(wf);
-   return {wf, initial:shell.orbital_labels?.[index], onsite:shell.raw?.matrix?.real?.[index]?.[index],
+   return {wf, initial:shell.initial_projection_labels?.[index]??shell.orbital_labels?.[index], onsite:shell.raw?.matrix?.real?.[index]?.[index],
      owner:row ? row.element+row.atom : undefined, label:row?.label, status:row?.status,
      coverage:row?.coverage, ownerFraction:row?.owner_fraction,
      components:(row?.components || []).filter(c=>Number.isFinite(c.relative_weight)&&c.relative_weight>0)
