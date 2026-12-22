@@ -70,6 +70,16 @@ def _plot_win(bundle, proposal):
     return edited
 
 
+def _plot_relative_path(source, segment):
+    # Keep the restart beside the frozen model, even after a server directory edit.
+    relative = ex.attempt_path(source)['relative']
+    parent, _, previous = relative.rpartition('/')
+    if (not parent or previous != source['attempt_segment'] or
+            remote_paths.absolute_attempt_path(source['remote_workspace_root_abs'], relative) != source['remote_path_absolute']):
+        raise ValueError('原模型运行目录与冻结路径不一致')
+    return parent + '/' + segment
+
+
 def prepare(project, source_id, band_id, proposal, probe_id, node, cores=None,
             resource_reason='', template_id=None):
     source, bundle, parent = _source(project['id'], source_id, band_id)
@@ -90,14 +100,13 @@ def prepare(project, source_id, band_id, proposal, probe_id, node, cores=None,
         raise ValueError('实时资源检查未通过：' + '; '.join(resource['blockers']))
     script, script_source = w90._render_script(config, resource['profile'], template_id)
     script = ex.with_exit_trap(script)
-    root = remote_paths.normalize_workspace_root(config.get('remote_workspace_root'))
+    root = remote_paths.normalize_workspace_root(source['remote_workspace_root'])
     snapshot = remote_paths.parse_workspace_probe(ex.ssh(config['alias'], remote_paths.workspace_probe_command(root), timeout=30), root)
     if snapshot['absolute_path'] != source['remote_workspace_root_abs']:
         raise ValueError('远端工作区根目录与原模型不一致')
     key = uuid.uuid4().hex
     segment = datetime.now().astimezone().strftime('%Y%m%d-%H%M%S') + '-' + key[:4]
-    relative = remote_paths.attempt_relative_path(source['project_slug'], source['stage_sequence'],
-                                                   source['stage_slug'], segment)
+    relative = _plot_relative_path(source, segment)
     absolute = remote_paths.absolute_attempt_path(snapshot['absolute_path'], relative)
     frozen = {'schema': 'fpilot.wannier90-plot-bundle.v1', 'source_attempt_id': source_id,
               'parent_attempt_id': parent['id'], 'project_id': project['id'],'branch_scopes':binding['scopes'],'execution_scope':source['node_id'], 'band_attempt_id': band_id,
@@ -120,6 +129,7 @@ def prepare(project, source_id, band_id, proposal, probe_id, node, cores=None,
               'remote_workspace_root': root, 'remote_workspace_root_abs': snapshot['absolute_path'],
               'remote_relative_path': relative, 'relative_path': relative,
               'remote_path': remote_paths.join_workspace(root, relative), 'remote_path_absolute': absolute,
+              'remote_path_policy': source.get('remote_path_policy'),
               'remote_project_path_absolute': source['remote_project_path_absolute'],
               'path_schema': 'fpilot.remote-attempt-path', 'remote_host': config['alias'],
               'script': script, 'script_sha256': _sha(script.encode()), 'script_source': script_source,

@@ -506,7 +506,8 @@ def prepare(project, node_id, parent_id, config, probe_id, node, cores=None, res
             raise ValueError('该 Wannier90 节点已有 attempt，远端阶段标识不可改变')
     key = attempt_id or uuid.uuid4().hex
     segment = datetime.now().astimezone().strftime('%Y%m%d-%H%M%S') + '-' + key[:4]
-    relative = remote_paths.attempt_relative_path(slug, sequence, stage_slug, segment, project_relative)
+    relative = remote_paths.attempt_relative_path(slug, sequence, stage_slug, segment, project_relative,
+                                                  policy=project.get('remotePathPolicy'))
     absolute = remote_paths.absolute_attempt_path(snapshot['absolute_path'], relative)
     bundle = {'schema': 'fpilot.wannier90-frozen-bundle.v1', 'project_id': project['id'],
               'node_id': node_id, 'parent_attempt_id': parent_id, 'source_path': source['source_path'],
@@ -540,6 +541,7 @@ def prepare(project, node_id, parent_id, config, probe_id, node, cores=None, res
               'remote_workspace_root': root, 'remote_workspace_root_abs': snapshot['absolute_path'],
               'remote_relative_path': relative, 'relative_path': relative,
               'remote_path': remote_paths.join_workspace(root, relative), 'remote_path_absolute': absolute,
+              'remote_path_policy': project.get('remotePathPolicy'),
               'remote_project_path_absolute': remote_paths.project_path(snapshot['absolute_path'],project_relative),
               'path_schema': 'fpilot.remote-attempt-path', 'remote_host': config['alias'],
               'script': script, 'script_sha256': _sha(script.encode()), 'script_source': script_source,

@@ -42,6 +42,24 @@ class RemoteCleanupTest(unittest.TestCase):
                     ex.get(key)
                 self.assertTrue((Path(temporary) / 'deleted-attempts' / (key + '.json')).exists())
 
+    def test_preview_uses_each_frozen_layout_without_rebuilding_the_project_path(self):
+        for relative in ('material-projects/p/flows/main/stages/03-scf/attempts/run',
+                         'p/flows/main/stages/03-scf/attempts/run', 'p/03-scf/run', '03-scf/run'):
+            with self.subTest(relative=relative):
+                absolute = '/work/' + relative
+                record = dict(id='a'*32, state='FAILED', project_id='p', kind='vasp', attempt_segment='run',
+                              path_schema='fpilot.remote-attempt-path', config={'alias':'lab', 'scheduler':'pbs'},
+                              remote_workspace_root='/work', remote_workspace_root_abs='/work',
+                              remote_relative_path=relative, remote_path_absolute=absolute)
+                receipt = dict(exit_code=0, stdout='FPILOT_DELETE_PREVIEW=' + 'b'*64 + '|4096\n', stderr='')
+                with tempfile.TemporaryDirectory() as tmp, patch.object(remote_cleanup, 'ROOT', Path(tmp)), \
+                        patch.object(ex, 'ROOT', Path(tmp)), patch.object(ex, 'get', return_value=record), \
+                        patch.object(ex, 'ssh', return_value=receipt) as ssh:
+                    preview = remote_cleanup.preview('p', record['id'])
+                    self.assertEqual(preview['remote_path'], absolute)
+                    self.assertIn('dest=' + absolute + '\n', ssh.call_args.args[1])
+                    self.assertNotIn('rm -rf', ssh.call_args.args[1])
+
     def test_missing_path_blocks_deletion_and_pending_children_are_identified(self):
         key = 'a' * 32
         with patch.object(ex, 'get', return_value={'id':key,'project_id':'project','state':'RUNNING'}):

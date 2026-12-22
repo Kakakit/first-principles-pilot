@@ -1,6 +1,6 @@
 import DisclosureLabel from './DisclosureLabel';
 import {useEffect,useState} from 'react';
-import type {Project} from './model';
+import {COMPACT_PATH_POLICY,type Project} from './model';
 import {requestJson,errorMessage} from './apiClient';
 import {useSubmissionDraft} from './useSubmissionDraft';
 import {useRequestScope} from './useRequestScope';
@@ -62,7 +62,7 @@ export default function ProjectRemoteDirectories({project,canEdit,slugLocked,def
   <div className="project-path-preview">
    <label className="workbench-field-line"><span className="field-line-name">预览服务器</span><select value={target} onChange={e=>setAlias(e.target.value)}>{!hosts.length&&<option value="">尚无服务器登记</option>}{hosts.map(host=><option key={host.alias}>{host.alias}</option>)}</select></label>
    <small>选择仅用于查看目录。</small>
-   {preview?.path&&<><p>目录依据 · {sourceNames[preview.source]}</p><code>{preview.path.replace(/\/$/,'')}/flows/main/stages/…/attempts/…</code></>}
+   {preview?.path&&<><p>目录依据 · {sourceNames[preview.source]}</p><code>{preview.path.replace(/\/$/,'')}/{project.remotePathPolicy===COMPACT_PATH_POLICY?'阶段/本次运行':'flows/main/stages/阶段/attempts/本次运行'}</code></>}
    {preview&&!preview.path&&<p>登记服务器后可预览兼容目录。</p>}
    <button className="text-button" disabled={busy} onClick={()=>void read(normalizedForm())}>预览当前填写的目录</button>
   </div>

@@ -388,6 +388,14 @@ class ExtensionHostTests(unittest.TestCase):
         with patch.object(ex,'get',side_effect=lambda key:{'project_id':'project'}):
             self.assertEqual(runs._analysis_root({},sources,runtime),'/old/project/analyses')
             self.assertEqual(runs._analysis_root({},list(reversed(sources)),runtime),'/new/project/analyses')
+    def test_compact_and_legacy_sources_keep_analysis_under_primary_project(self):
+        sources=[{'kind':'attempt','attempt_id':'old','remote_root':'/old/p/flows/main/stages/03-scf/attempts/first'},
+                 {'kind':'attempt','attempt_id':'new','remote_root':'/new/q/03-scf/second'}]
+        records={'old':{'project_id':'p'},'new':{'project_id':'q','remote_project_path_absolute':'/new/q'}}
+        with patch.object(ex,'get',side_effect=records.__getitem__):
+            self.assertEqual(runs._analysis_root({},sources,self.runtime()),'/old/p/analyses')
+            self.assertEqual(runs._analysis_root({},sources[::-1],self.runtime()),'/new/q/analyses')
+
     def test_project_override_stages_and_runs_actual_shell_in_isolated_directory(self):
         from unittest.mock import MagicMock
         self.install();runtime=self.runtime();runtime['config']['remote_workspace_root']='$HOME'

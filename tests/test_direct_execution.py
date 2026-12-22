@@ -87,6 +87,39 @@ class DirectExecutionTests(unittest.TestCase):
         self.run_dir = Path(record['remote_path_absolute'])
         return record
 
+    def test_existing_and_new_projects_preview_and_prepare_the_same_layout(self):
+        import zipfile
+        import json
+        from backend import remote_cleanup
+        inputs = self.root / 'inputs'
+        inputs.mkdir(exist_ok=True)
+        with zipfile.ZipFile(inputs / ('a'*64 + '.zip'), 'w') as archive:
+            archive.writestr('manifest.json', json.dumps({'node_id':'n', 'stage':'scf'}))
+        old_stage = 'flows/main/stages/03-scf/attempts'
+        for policy, prefix, stage in [(None, 'material-projects/direct-test', old_stage),
+                                      ('project-directory-v2', 'direct-test', old_stage),
+                                      ('project-directory-v3', 'direct-test', '03-scf')]:
+            for override in (False, True):
+                with self.subTest(policy=policy, override=override):
+                    self.project.pop('remotePathPolicy', None)
+                    if policy:
+                        self.project['remotePathPolicy'] = policy
+                    custom = self.remote / 'custom project'
+                    self.project['remoteDirectories'] = {'lab':str(custom)} if override else {}
+                    project_dir = custom if override else self.remote / prefix
+                    preview = ex.path_preview('a'*64, 'lab', str(self.remote))
+                    self.assertEqual(preview['remote_path_absolute'], str(project_dir / stage / 'YYYYMMDD-HHMMSS-XXXX'))
+                    record = self.prepare()
+                    self.assertEqual(record['remote_project_path_absolute'], str(project_dir))
+                    self.assertEqual(self.run_dir, project_dir / stage / record['attempt_segment'])
+                    self.assertFalse(self.run_dir.exists())
+                    self.project['remoteDirectories'] = {'lab':'/changed'}
+                    saved = ex.get(record['id'])
+                    self.assertEqual(ex.attempt_path(saved)['shell'], str(self.run_dir))
+                    self.assertEqual(remote_cleanup.validate_record(saved), saved)
+                    with self.assertRaisesRegex(ValueError, '冻结远端路径'):
+                        remote_cleanup.validate_record({**saved, 'remote_path_absolute':str(project_dir)})
+
     def test_prepare_freezes_mode_and_recovers_lost_start_without_replay(self):
         record = self.prepare()
         self.assertFalse(self.run_dir.exists())

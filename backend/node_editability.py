@@ -115,6 +115,8 @@ def assert_changes(root, previous, incoming):
     for project in incoming['projects']:
         old = old_projects.get(project['id'])
         if not old: continue
+        if old.get('remotePathPolicy') != project.get('remotePathPolicy'):
+            raise ValueError('已有项目的远端目录布局不能更改，请保留原项目设置')
         if old.get('stagePolicy') != project.get('stagePolicy'):
             raise ValueError('已有项目的阶段编号规则不能更改，请新建项目')
         old_nodes = {n['id']: n for n in old['nodes']}

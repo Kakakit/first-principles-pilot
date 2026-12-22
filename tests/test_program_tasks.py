@@ -23,6 +23,13 @@ class ProgramTaskTests(unittest.TestCase):
                      {'name':'input.txt','text':'hello'}], 'outputs':['answer.txt','missing.txt','']})
         return program_tasks.prepare(self.project, 'n')
 
+    def test_compact_program_in_custom_project_directory(self):
+        custom = self.remote / 'custom project'
+        self.project.update(remotePathPolicy='project-directory-v3', remoteDirectories={'lab':str(custom)})
+        record = self.prepare()
+        self.assertEqual(record['remote_relative_path'], '09-program/' + record['id'])
+        self.assertEqual(Path(record['remote_path_absolute']), custom / '09-program' / record['id'])
+
     def test_frozen_execution_and_output_evidence(self):
         record = self.prepare()
         self.project['nodes'][0]['data']['programDraft']['files'][1]['text']='changed'

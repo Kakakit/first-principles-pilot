@@ -19,6 +19,9 @@ class NavigationSettingsTests(unittest.TestCase):
             self.assertEqual(preview('override'),{'path':'/scratch/one','source':'override'})
             project['remotePathPolicy'] = 'project-directory-v2'
             self.assertEqual(preview('normal')['path'],'$HOME/group/fe')
+            project['remotePathPolicy'] = 'project-directory-v3'
+            self.assertEqual(preview('normal')['path'],'$HOME/group/fe')
+            self.assertEqual(preview('override')['path'],'/scratch/one')
             del project['remoteWorkspaceRoot']
             self.assertEqual(preview('normal'),{'path':'/scratch/base/fe','source':'server'})
             with self.assertRaises(HTTPException):

@@ -7,6 +7,7 @@ from typing import Any, Dict, Mapping, Optional
 
 
 DEFAULT_WORKSPACE_ROOT = "$HOME"
+COMPACT_POLICY = "project-directory-v3"
 _SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 
 
@@ -102,14 +103,26 @@ def readable_identity(manifest: Mapping[str, Any], project: Mapping[str, Any]) -
             "stage_segment": "{:02d}-{}".format(sequence, stage_slug)}
 
 
+def validate_policy(policy):
+    # A missing policy identifies the first layout, including future runs in that project.
+    if policy not in (None, 'project-directory-v2', COMPACT_POLICY):
+        raise ValueError('项目目录规则无效')
+
+
+def _project_prefix(slug, policy):
+    return 'material-projects/' + slug if policy is None else slug
+
+
 def project_location(project, alias, root):
     """Resolve a new attempt without changing any historical path."""
+    policy = project.get('remotePathPolicy')
+    validate_policy(policy)
     override = (project.get('remoteDirectories') or {}).get(alias)
     if override:
         if not override.startswith('/'): raise ValueError('项目目录需为 Linux 绝对路径')
         return normalize_workspace_root(override), ''
     slug = readable_slug(project.get('remoteSlug'), 'remoteSlug')
-    prefix = slug if project.get('remotePathPolicy') == 'project-directory-v2' else 'material-projects/' + slug
+    prefix = _project_prefix(slug, policy)
     return normalize_workspace_root(project.get('remoteWorkspaceRoot') or root), prefix
 
 
@@ -118,12 +131,14 @@ def project_path(root_absolute, project_relative):
 
 
 def attempt_relative_path(project_slug: str, stage_sequence: int, stage_slug: str,
-                             attempt_segment: str, project_relative=None) -> str:
+                             attempt_segment: str, project_relative=None, *, policy=None) -> str:
+    validate_policy(policy)
     project = readable_slug(project_slug, "remoteSlug")
     stage = "{:02d}-{}".format(stage_sequence, readable_slug(stage_slug, "stageSlug", 48))
     attempt = _valid_component(attempt_segment, "attempt_segment")
-    prefix = 'material-projects/' + project if project_relative is None else project_relative
-    return (prefix + '/' if prefix else '') + 'flows/main/stages/{}/attempts/{}'.format(stage, attempt)
+    prefix = _project_prefix(project, policy) if project_relative is None else project_relative
+    suffix = f'{stage}/{attempt}' if policy == COMPACT_POLICY else f'flows/main/stages/{stage}/attempts/{attempt}'
+    return (prefix + '/' if prefix else '') + suffix
 
 
 def join_workspace(root: str, relative: str) -> str:

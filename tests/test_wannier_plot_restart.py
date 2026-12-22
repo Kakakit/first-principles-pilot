@@ -7,6 +7,18 @@ from backend import wannier_bands, wannier_plot_restart as plot
 
 
 class PlotRestartTests(unittest.TestCase):
+    def test_plot_stays_beside_frozen_model_for_all_layouts(self):
+        for stage in ('material-projects/p/flows/main/stages/14-wannier90/attempts',
+                      'p/flows/main/stages/14-wannier90/attempts', 'flows/main/stages/14-wannier90/attempts',
+                      'p/14-wannier90', '14-wannier90'):
+            with self.subTest(stage=stage):
+                source = dict(path_schema='fpilot.remote-attempt-path', remote_workspace_root='$HOME/work',
+                              remote_workspace_root_abs='/home/u/work', remote_relative_path=stage + '/model',
+                              remote_path_absolute='/home/u/work/' + stage + '/model', attempt_segment='model')
+                self.assertEqual(plot._plot_relative_path(source, 'plot'), stage + '/plot')
+                with self.assertRaisesRegex(ValueError, '冻结路径'):
+                    plot._plot_relative_path({**source, 'remote_path_absolute':'/other/model'}, 'plot')
+
     def test_real_frozen_win_accepts_independent_restart_plot(self):
         from backend import execution, wannier_execution
         source = next((item for item in execution.history()

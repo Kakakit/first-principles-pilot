@@ -10,6 +10,7 @@ import logging
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from .remote_paths import validate_policy as validate_path_policy
 from .structure_edit import source_bytes, input_geometry
 from .file_cache import ByteCache, read_bytes
 from filelock import FileLock
@@ -45,7 +46,7 @@ def validate_workspace(w):
         ids.add(p['id'])
         if 'stagePolicy' in p and p['stagePolicy'] != 'kind-fixed-v1':
             raise ValueError('项目阶段编号规则无效。')
-        if p.get('remotePathPolicy') not in (None,'project-directory-v2'): raise ValueError('项目目录规则无效')
+        validate_path_policy(p.get('remotePathPolicy'))
         if p.get('remoteWorkspaceRoot'):
             from .remote_paths import normalize_workspace_root
             normalize_workspace_root(p['remoteWorkspaceRoot'])

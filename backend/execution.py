@@ -614,7 +614,8 @@ def path_preview(bundle_id,alias,remote_workspace_root=None):
     root, project_relative = remote_paths.project_location(project, alias, remote_workspace_root)
     receipt=ssh(alias,remote_paths.workspace_probe_command(root),timeout=30)
     snapshot=remote_paths.parse_workspace_probe(receipt,root)
-    relative=remote_paths.attempt_relative_path(identity['project_slug'],identity['stage_sequence'],identity['stage_slug'],'YYYYMMDD-HHMMSS-XXXX', project_relative)
+    relative=remote_paths.attempt_relative_path(identity['project_slug'],identity['stage_sequence'],identity['stage_slug'],'YYYYMMDD-HHMMSS-XXXX', project_relative,
+                                                policy=project.get('remotePathPolicy'))
     return {**identity,'alias':alias,'remote_workspace_root':root,'workspace':snapshot,
             'remote_path_absolute':remote_paths.absolute_attempt_path(snapshot['absolute_path'],relative),
             'remote_mutation':False,'path_schema':'fpilot.remote-attempt-path','note':'只读路径预览；时间与短后缀在准备执行时生成，不创建目录或提交任务。'}
@@ -790,7 +791,8 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
     snapshot = remote_paths.parse_workspace_probe(workspace_receipt, root)
     key=attempt_id or uuid.uuid4().hex
     attempt_segment=datetime.now().astimezone().strftime('%Y%m%d-%H%M%S')+'-'+key[:4]
-    relative = remote_paths.attempt_relative_path(identity['project_slug'],identity['stage_sequence'],identity['stage_slug'],attempt_segment, project_relative)
+    relative = remote_paths.attempt_relative_path(identity['project_slug'],identity['stage_sequence'],identity['stage_slug'],attempt_segment, project_relative,
+                                                  policy=project.get('remotePathPolicy'))
     remote_path = remote_paths.join_workspace(root, relative)
     absolute_path = remote_paths.absolute_attempt_path(snapshot['absolute_path'], relative)
     artifact_names = (
@@ -818,6 +820,7 @@ def prepare(bundle_id,config,probe_id,node,cores=None,reason='',template_id=None
             'remote_workspace_snapshot':snapshot,'remote_relative_path':relative,
             'relative_path':relative,'remote_path':remote_path,'remote_path_absolute':absolute_path,
             'remote_host':config['alias'],'artifact_paths':artifact_paths,
+            'remote_path_policy': project.get('remotePathPolicy'),
             'remote_project_path_absolute':remote_paths.project_path(snapshot['absolute_path'],project_relative),
             'path_schema':'fpilot.remote-attempt-path','script':script,'input_audit':audit,
             'source_file_plan':storage_plan,'source_contract':contract, 'role_source_snapshot':role_source,

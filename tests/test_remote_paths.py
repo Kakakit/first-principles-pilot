@@ -30,6 +30,13 @@ class RemotePathTests(unittest.TestCase):
         for root in ('relative','/bad\npath','/bad\x00path'):
             with self.subTest(root=root),self.assertRaises(ValueError):paths.validate_root(root)
         with self.assertRaises(ValueError):paths.attempt_relative_path('../escape',3,'scf','20260921-120000-aaaa')
+    def test_unknown_layout_cannot_fall_back_to_an_old_directory(self):
+        project = {'remoteSlug':'project', 'remotePathPolicy':'unknown', 'remoteDirectories':{'lab':'/work'}}
+        with self.assertRaisesRegex(ValueError, '项目目录规则'):
+            paths.project_location(project, 'lab', '/root')
+        with self.assertRaisesRegex(ValueError, '项目目录规则'):
+            paths.attempt_relative_path('project', 3, 'scf', 'run', policy='unknown')
+
     def test_identity_mismatch(self):
         with self.assertRaises(ValueError):paths.frozen_identity({'project_id':'p','node_id':'s'},{'id':'q','nodes':[{'id':'s'}]})
         with self.assertRaises(ValueError):paths.frozen_identity({'node_id':'s'},{'id':'p','nodes':[{'id':'other'}]})
@@ -79,13 +86,21 @@ class RemotePathTests(unittest.TestCase):
         self.assertEqual(result['state'],'UNKNOWN');self.assertEqual(sentinel.read_text(),'preserve original');self.assertFalse((destination/'.job-id').exists())
 
     def test_submit_into_parent_with_old_identity_creates_only_a_new_attempt(self):
+        self._submit_alongside_history(None, 'material-projects/p')
+
+    def test_compact_submit_preserves_legacy_files_in_shared_parent(self):
+        self._submit_alongside_history('project-directory-v3', 'p')
+
+    def _submit_alongside_history(self, policy, prefix):
         root=self.root/'remote';root.mkdir()
-        relative=paths.attempt_relative_path('p',3,'scf','20261018-120000-abcd')
-        destination=root/relative;project=destination.parents[5]
+        relative=paths.attempt_relative_path('p',3,'scf','20261018-120000-abcd',policy=policy)
+        destination=root/relative;project=root/prefix
+        if policy:
+            self.assertEqual(destination,project/'03-scf/20261018-120000-abcd')
         metadata=project/'.fpilot/project.json';metadata.parent.mkdir(parents=True)
         raw=r'{\"schema\":\"fpilot.remote-project.v1\",\"project_id\":\"old\"}'
         metadata.write_text(raw)
-        old=destination.parent/'older';old.mkdir(parents=True);(old/'INCAR').write_text('preserve')
+        old=project/'flows/main/stages/03-scf/attempts/older';old.mkdir(parents=True);(old/'INCAR').write_text('preserve')
         programs=self.root/'bin';programs.mkdir()
         qsub=programs/'qsub';calls=self.root/'qsub-calls'
         qsub.write_text('#!/bin/sh\necho called >> "'+str(calls)+'"\nprintf "123.node01\\n"\n');qsub.chmod(0o700)

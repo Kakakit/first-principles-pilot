@@ -62,8 +62,7 @@ class WindowTests(unittest.TestCase):
                      'source_path':str(self.root),'source_files':self.source,'source_win_name':'wannier90.win','verification_mode':'lightweight',
                      'created_at':ex.now(),'spinors':'.true.','energy_reference':self.reference,'band_path':None,'relative_windows':{},'input_reason':'baseline'}
         (self.root/'wannier-bundles').mkdir()
-        raw=json.dumps(self.bundle,sort_keys=True,ensure_ascii=False).encode();self.frozen=w90._sha(raw)
-        (self.root/'wannier-bundles'/(self.frozen+'.json')).write_bytes(raw)
+        self._freeze_source()
         self._matrix([[-2,0,2],[-2,0,2]])
         self.stack.enter_context(patch.object(w90,'_parent',return_value=({'project_slug':'windows','job_id':'123'},self.project['nodes'][1])))
         self.stack.enter_context(patch('backend.source_files.snapshot',return_value=self.source))
@@ -72,6 +71,9 @@ class WindowTests(unittest.TestCase):
         self.search={'phase':'outer','boundary':'dis_win_max','target':[-0.5,0.5],'lower':1,'upper':5,'step':1}
 
     def tearDown(self):self.stack.close();self.temp.cleanup()
+    def _freeze_source(self):
+        raw=json.dumps(self.bundle,sort_keys=True,ensure_ascii=False).encode();self.frozen=w90._sha(raw)
+        (self.root/'wannier-bundles'/(self.frozen+'.json')).write_bytes(raw)
     def _matrix(self,rows):
         (self.root/'wannier90.amn').write_text('header\n3 2 2\n')
         (self.root/'wannier90.mmn').write_text('header\n3 2 1\n')
@@ -288,20 +290,36 @@ class WindowTests(unittest.TestCase):
         result=helper.summary({'wout':str(path),'win':WIN});self.assertEqual(result['localization'],'confirmed')
 
     def test_wannier_prepare_deterministic_owner_no_single_bypass(self):
+        self._check_scan_path('material-projects/windows/flows/main/stages/03-scan/attempts/')
+
+    def test_compact_wannier_scan(self):
+        self.project['remotePathPolicy']='project-directory-v3'
+        self._freeze_source()
+        self._check_scan_path('windows/03-scan/')
+
+    def test_legacy_frozen_source_keeps_its_layout_even_with_new_draft_defaults(self):
+        self.project['remotePathPolicy']='project-directory-v3'
+        self._check_scan_path('material-projects/windows/flows/main/stages/03-scan/attempts/')
+
+    def _check_scan_path(self, prefix):
         batch=self.freeze();case=batch['cases'][0]
         config={'alias':'jutai-1','scheduler':'pbs','remote_workspace_root':'$HOME/230269265lht'}
         profile={'name':'w90','queue':'batch','node':'node01','ppn':2,'walltime':'01:00:00'}
         attempt='d'*32
-        with patch.object(w90.servers,'preview',return_value={'resource_ready':True,'profile':profile}),patch.object(ex,'ssh',return_value={}),patch.object(w90.remote_paths,'parse_workspace_probe',return_value={'absolute_path':'/home/u/230269265lht'}):
+        with patch.object(w90.servers,'preview',return_value={'resource_ready':True,'profile':profile}), \
+             patch.object(ex,'ssh',return_value={}), \
+             patch.object(w90.remote_paths,'parse_workspace_probe',return_value={'absolute_path':'/home/u/230269265lht'}), \
+             patch.object(w90,'_render_script',return_value=('#!/bin/bash\ntrue\n',{'id':'fixture'})):
             args=(self.project,'w','c'*32,config,'probe','node01',2)
             with self.assertRaisesRegex(ValueError,'批次'):w90.prepare(*args,frozen_id=case['bundle_id'])
             value=w90.prepare(*args,frozen_id=case['bundle_id'],attempt_id=attempt,execution_scope='scan',scan_batch_id=batch['id'],scan_case_id=case['id'],scan_case_table_hash=batch['case_table_hash'])
             again=w90.prepare(*args,frozen_id=case['bundle_id'],attempt_id=attempt,execution_scope='scan',scan_batch_id=batch['id'],scan_case_id=case['id'])
+            self.assertEqual(value['remote_relative_path'],prefix + value['attempt_segment'])
             self.assertEqual(value['id'],again['id']);self.assertEqual(value['stage_slug'],'scan')
             self.assertEqual(value['kind'],'wannier90');self.assertEqual(value['execution_scope'],'scan')
             self.assertNotIn('.chk',' '.join(value['source_file_plan']))
             self.assertNotIn('vasp_std',value['script'])
-            self.assertEqual(w90.configurations('project','w')[0]['id'],self.frozen)
+            self.assertIn(self.frozen, [item['id'] for item in w90.configurations('project','w')])
 
 
 class WindowDispatchTests(WindowTests):

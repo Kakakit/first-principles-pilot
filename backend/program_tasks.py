@@ -85,7 +85,8 @@ def prepare(project, node_id):
     absolute = remote_paths.parse_workspace_probe(probe, root)['absolute_path']
     key = uuid.uuid4().hex
     slug = project['remoteSlug']
-    relative = remote_paths.attempt_relative_path(slug, node['stageSequence'], node['stageSlug'], key, prefix)
+    relative = remote_paths.attempt_relative_path(slug, node['stageSequence'], node['stageSlug'], key, prefix,
+                                                  policy=project.get('remotePathPolicy'))
     raw = json.dumps(document, ensure_ascii=False, sort_keys=True).encode()
     digest = hashlib.sha256(raw).hexdigest()
     inputs.put_file(ex.ROOT/'program-bundles'/(digest+'.json'), raw)
@@ -95,6 +96,7 @@ def prepare(project, node_id):
                   branch_scopes=binding['scopes'],path_schema='fpilot.remote-attempt-path',
                   remote_workspace_root=root,remote_workspace_root_abs=absolute,remote_relative_path=relative,
                   remote_path=remote_paths.join_workspace(root,relative), remote_path_absolute=remote_paths.absolute_attempt_path(absolute,relative),
+                  remote_path_policy=project.get("remotePathPolicy"),
                   remote_project_path_absolute=remote_paths.project_path(absolute,prefix), settings_snapshot={'connection':connection},
                   scheduler=scheduler,config=config, job_id=None,
                   profile=profile,script=document['command'],expected_outputs=document['outputs'])

@@ -27,6 +27,7 @@ def sample():
 class RecipeTests(unittest.TestCase):
     def test_valid_recipe_has_deterministic_canvas_and_no_submission(self):
         value = sample(); first = recipes.materialize(value); second = recipes.materialize(copy.deepcopy(value))
+        self.assertEqual(first['remotePathPolicy'], 'project-directory-v3')
         self.assertEqual(first, second)
         self.assertEqual([n["position"] for n in first["nodes"]], [{"x": 40, "y": 80}, {"x": 310, "y": 80}, {"x": 580, "y": 80}, {"x": 850, "y": 80}])
         self.assertNotIn("state", first)

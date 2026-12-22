@@ -51,6 +51,22 @@ class NodeEditabilityTests(unittest.TestCase):
         self.assertEqual(store.read()['workspace'],w)
         incoming=copy.deepcopy(w);incoming['projects'][0]['stagePolicy']='kind-fixed-v1'
         with self.assertRaisesRegex(ValueError,'规则不能更改'):assert_changes(self.root,w,incoming)
+    def test_layout_is_fixed_per_project_but_server_directories_remain_editable(self):
+        projects = [self.p, {**self.p, 'id':'v2', 'remoteSlug':'two', 'remotePathPolicy':'project-directory-v2'},
+                    {**self.p, 'id':'v3', 'remoteSlug':'three', 'remotePathPolicy':'project-directory-v3'}]
+        store = WorkspaceStore(self.root)
+        workspace = {'activeId':'p', 'projects':projects}
+        store.save(workspace, 0)
+        for i, policy in enumerate(('project-directory-v3', 'project-directory-v3', 'project-directory-v2')):
+            changed = copy.deepcopy(workspace)
+            changed['projects'][i]['remotePathPolicy'] = policy
+            with self.assertRaisesRegex(ValueError, '远端目录布局'):
+                store.save(changed, 1)
+        self.assertEqual(store.read()['workspace'], workspace)
+        projects[1]['remoteDirectories'] = {'lab':'/work/custom'}
+        store.save(workspace, 1)
+        self.assertEqual(store.read()['workspace'], workspace)
+
     def test_new_copy_can_switch_but_old_sequence_cannot_change(self):
         before={'projects':[self.p]};after=copy.deepcopy(before);after['projects'][0]['nodes'][2]['data'].update(kind='dos',stageSlug='dos')
         assert_changes(self.root,before,after)
