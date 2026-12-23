@@ -2,15 +2,16 @@
 <h1 align="center">First Principles Pilot</h1>
 <p align="center"><strong>A visual workbench for first-principles calculations.</strong><br />把结构、计算流程、远端任务与结果分析放在同一个工作台。</p>
 <p align="center">
-  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/release-1.1.0--beta.4-287965" alt="Release 1.1.0-beta.4" /></a>
+  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/GitHub-Releases-287965?logo=github" alt="GitHub Releases" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
-  <a href="https://github.com/Kakakit/first-principles-pilot/releases/tag/v1.1.0-beta.4"><img src="https://img.shields.io/badge/installer-macOS%20Apple%20Silicon-black?logo=apple" alt="macOS Apple Silicon" /></a>
+  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/installer-macOS%20Apple%20Silicon-black?logo=apple" alt="macOS Apple Silicon" /></a>
+  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/installer-Windows%20x64-0078D4" alt="Windows x64" /></a>
 </p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快速上手">快速上手</a> · <a href="#文档">文档</a> · <a href="https://github.com/Kakakit/first-principles-pilot/tree/extensions">扩展</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
 
 First Principles Pilot（FPilot）面向使用 **VASP、Wannier90 和 HPC 集群**开展材料研究的用户。你可以在本机浏览器中搭建计算流程、编辑输入、选择服务器和任务脚本，跟踪运行记录，并围绕同一份计算来源查看结果和执行后处理。
 
-项目目前处于 **Beta** 阶段，主要界面为中文。计算程序、赝势与服务器环境由使用者自行提供；工作台负责组织和追踪计算，数值收敛与物理结论仍需按研究问题验证。
+工作台主要界面为中文。计算程序、赝势与服务器环境由使用者自行提供。工作台负责组织和追踪计算，数值收敛与物理结论仍需按研究问题验证。
 
 ## 功能
 
@@ -19,7 +20,7 @@ First Principles Pilot（FPilot）面向使用 **VASP、Wannier90 和 HPC 集群
 | **结构与流程** | 导入和编辑晶体结构，查看三维模型，在流程画布中连接计算节点，从已有任务提取独立结构。 |
 | **输入配置** | 编辑 VASP 参数与 INCAR 原文、KPOINTS、赝势选择及 Wannier90 投影，预览并冻结实际运行输入。 |
 | **远端运行** | 通过系统 OpenSSH 连接服务器，导入 PBS / Slurm 脚本，预览资源与运行目录，提交并记录准确的任务回执。 |
-| **计算链与扫描** | 组织阶段依赖、参数列表和范围扫描，查看逐个 case 的进度、暂停原因与运行证据。 |
+| **计算链与扫描** | 组织阶段依赖、批量结构计算、参数列表和范围扫描，查看各项计算的进度、暂停原因与运行记录。 |
 | **结果与分析** | 查看结构、能量、能带、态密度与 Wannier 拟合比较；通过扩展接入更多科学后处理。 |
 | **记录与恢复** | 保留输入来源、运行身份和分析关联；自动保存草稿，使用命名检查点、项目快照和回收站恢复工作。 |
 
@@ -40,15 +41,15 @@ flowchart LR
 
 ## 安装
 
-**Apple Silicon Mac 用户：**前往 [Releases](https://github.com/Kakakit/first-principles-pilot/releases/tag/v1.1.0-beta.4) 下载 `FPilot-1.1.0-beta.4-macos-arm64.dmg`，打开后将应用拖入 Applications。安装包内置 Python 和运行依赖，无需另装 Node.js 或 Python。
+从项目的 [GitHub Releases](https://github.com/Kakakit/first-principles-pilot/releases) 打开所需版本，在 **Assets** 中选择对应系统的安装包。安装包内置 Python 和运行依赖，装好后打开 First Principles Pilot 即可进入浏览器工作台。
 
-| 平台 | 安装方式与状态 |
+| 平台 | 安装方式 |
 | --- | --- |
-| macOS · Apple Silicon（M 系列） | 本次提供 DMG；详细步骤与版本边界见 [安装指南](docs/INSTALLATION.md)。 |
-| Windows x64 | 本次不发布新包；历史版本保留在 [Releases](https://github.com/Kakakit/first-principles-pilot/releases)。 |
-| Intel Mac / Linux | 本次无安装包；源码运行需自行验证相应平台与计算环境。 |
+| Windows x64 | 下载文件名含 `Windows-x64` 的 `Setup.exe` 并运行。 |
+| macOS · Apple Silicon（M 系列） | 下载文件名含 `macos-arm64` 的 `.dmg`，打开后将应用拖入「应用程序」。 |
+| Intel Mac / Linux | 可参考下方的[源码运行步骤](#从源码运行)。 |
 
-当前 macOS 测试包使用临时签名，尚未经过 Apple Developer ID 公证。下载后可用随包提供的 SHA256 文件校验；GitHub 自动生成的 Source code 归档是源码，不是安装器。
+可用随包提供的 SHA-256 文件校验安装包。安装、更新、数据目录和启动诊断见[安装指南](docs/INSTALLATION.md)。
 
 ## 查找历史作业
 
