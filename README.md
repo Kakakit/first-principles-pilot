@@ -2,10 +2,10 @@
 <h1 align="center">First Principles Pilot</h1>
 <p align="center"><strong>A visual workbench for first-principles calculations.</strong><br />把结构、计算流程、远端任务与结果分析放在同一个工作台。</p>
 <p align="center">
-  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/GitHub-Releases-287965?logo=github" alt="GitHub Releases" /></a>
+  <a href="https://github.com/Kakakit/first-principles-pilot/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/GitHub-Release%20v1.1.0-287965?logo=github" alt="GitHub Releases" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
-  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/installer-macOS%20Apple%20Silicon-black?logo=apple" alt="macOS Apple Silicon" /></a>
-  <a href="https://github.com/Kakakit/first-principles-pilot/releases"><img src="https://img.shields.io/badge/installer-Windows%20x64-0078D4" alt="Windows x64" /></a>
+  <a href="https://github.com/Kakakit/first-principles-pilot/releases/download/v1.1.0/FPilot-1.1.0-macos-arm64.dmg"><img src="https://img.shields.io/badge/installer-macOS%20Apple%20Silicon-black?logo=apple" alt="macOS Apple Silicon" /></a>
+  <a href="https://github.com/Kakakit/first-principles-pilot/releases/download/v1.1.0/FPilot-1.1.0-Windows-x64-Setup.exe"><img src="https://img.shields.io/badge/installer-Windows%20x64-0078D4" alt="Windows x64" /></a>
 </p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快速上手">快速上手</a> · <a href="#文档">文档</a> · <a href="https://github.com/Kakakit/first-principles-pilot/tree/extensions">扩展</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
 
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 安装
 
-从项目的 [GitHub Releases](https://github.com/Kakakit/first-principles-pilot/releases) 打开所需版本，在 **Assets** 中选择对应系统的安装包。安装包内置 Python 和运行依赖，装好后打开 First Principles Pilot 即可进入浏览器工作台。
+在 [GitHub Release v1.1.0](https://github.com/Kakakit/first-principles-pilot/releases/tag/v1.1.0) 的 **Assets** 中下载对应系统的安装包与 SHA-256 校验文件。安装包内置 Python 和运行依赖，装好后打开 First Principles Pilot 即可进入浏览器工作台。
 
 | 平台 | 安装方式 |
 | --- | --- |
