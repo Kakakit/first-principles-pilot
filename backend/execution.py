@@ -1080,6 +1080,9 @@ cat .job-id
         recycle.assert_available('attempts',key,record)
         from .structure_batch_runs import check_dispatch
         check_dispatch(c,record,control.ACTIVE)
+        if record.get('auto_grant_id'):
+            from .auto_recovery import dispatch_gate
+            dispatch_gate(c,record)
         control.enforce_limits(c,record)
         branch_bindings.reserve(c,record)
         changed=c.execute('UPDATE attempts SET state=? WHERE id=? AND state=?',('DISPATCHING',key,'PREPARED')).rowcount
@@ -1138,6 +1141,9 @@ def remember_file_status(record,receipt):
 
 def vasp_file_evidence_command():
     return '''if test -f OUTCAR; then
+  if test -s .exit-status && ! grep -qx 0 .exit-status && grep -Fq 'ZBRENT: fatal error' OUTCAR; then
+    echo 'FPILOT_FATAL=ZBRENT: fatal error'
+  fi
   printf 'FPILOT_TIMING='; grep -c 'General timing and accounting informations' OUTCAR || true
   printf 'FPILOT_EDIFF='; grep -c 'aborting loop because EDIFF is reached' OUTCAR || true
   printf 'FPILOT_IONIC='; awk '/Iteration[[:space:]]+[0-9]+[[:space:]]*\\([[:space:]]*[0-9]+[[:space:]]*\\)/{converged=0} /reached required accuracy/{converged=1} END{print converged+0}' OUTCAR

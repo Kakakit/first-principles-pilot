@@ -109,7 +109,9 @@ def tick(refresh=None, notify=False, *, tracking_only=False):
     capacity_context={}
     try:task_recovery.tick(capacity_context=capacity_context)
     except Exception as exc:errors.append({'batch':'task-recovery','message':control.redact(str(exc))[:1000]})
-    from . import scans
+    from . import scans,auto_recovery
+    try:errors.extend(auto_recovery.tick('recovery',capacity_context))
+    except Exception as exc:errors.append({'batch':'auto-recovery','message':control.redact(str(exc))[:1000]})
     try:
         scans.tick(capacity_context=capacity_context)
     except Exception as exc:
@@ -119,6 +121,8 @@ def tick(refresh=None, notify=False, *, tracking_only=False):
         chain_runs.tick(capacity_context=capacity_context)
     except Exception as exc:
         errors.append({'batch':'chain-dispatch','message':control.redact(str(exc))[:1000]})
+    try:errors.extend(auto_recovery.tick('original',capacity_context))
+    except Exception as exc:errors.append({'batch':'auto-recovery','message':control.redact(str(exc))[:1000]})
     from . import extension_runs
     try:extension_runs.tick()
     except Exception as exc:errors.append({'batch':'analysis','message':control.redact(str(exc))[:1000]})

@@ -24,7 +24,7 @@ export function runtimeFor(config:ServerConfig,profiles:RegisteredProfile[],sett
  return {...next,runtime_source:'registered'};
 }
 export const emptySettings:WorkbenchSettings={version:1,runtimes:{},defaults:{},history_limit:5};
-export type SettingsContext={section:string;alias?:string;program?:string;focus?:'scripts';returnToRun?:boolean};
+export type SettingsContext={section:string;alias?:string;program?:string;focus?:'scripts'|`failure-seed-${string}`;returnToRun?:boolean};
 export function openSettings(section='server',context:Omit<SettingsContext,'section'>={}){window.dispatchEvent(new CustomEvent('fpilot:settings',{detail:{section,...context}}));}
 
 export function restoredHost(config:ServerConfig,profiles:RegisteredProfile[],alias?:string):ServerConfig{

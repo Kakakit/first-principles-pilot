@@ -29,6 +29,8 @@ app = FastAPI(title="First Principles Workbench", version="1.0.0",lifespan=lifes
 
 from .scan_continuation_api import router as scan_continuation_router
 app.include_router(scan_continuation_router)
+from .failure_rule_api import router as failure_rule_router
+app.include_router(failure_rule_router)
 from .file_transfer_api import router as file_transfer_router
 app.include_router(file_transfer_router)
 
@@ -283,6 +285,8 @@ class ChainRequest(BaseModel):
 
 
 class ChainAuthorization(BaseModel):
+    auto_recovery: Optional[dict] = None
+    failure_plan: Optional[dict] = None
     project_id: str
     plan_hash: str
     mismatch_hash: str
@@ -386,6 +390,8 @@ class ScanRequest(BaseModel):
 
 
 class ScanAuthorization(BaseModel):
+    auto_recovery: Optional[dict] = None
+    failure_plan: Optional[dict] = None
     project_id: str
     case_table_hash: str
     config: dict

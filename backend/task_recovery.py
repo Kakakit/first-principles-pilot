@@ -190,12 +190,17 @@ def _edited_bundle(info,edit,mode,source_id,acknowledged):
     return key,''.join(difflib.unified_diff(before.splitlines(True),text.splitlines(True),fromfile='原 INCAR',tofile='本次 INCAR'))
 
 
-def preview(project_id,kind,target_id,item_ids=None,scope='single',config_overrides=None,node=None,cores=None,template_id=None,input_text='',parameter_patch='',restart_mode='keep',source_attempt_id=None,acknowledge_unverified=False,**unused):
+def preview(project_id,kind,target_id,item_ids=None,scope='single',config_overrides=None,node=None,cores=None,template_id=None,input_text='',parameter_patch='',restart_mode='keep',source_attempt_id=None,acknowledge_unverified=False,rule_review=None,auto_grant=None,**unused):
     from .execution_modes import is_direct
     result=context(project_id,kind,target_id,item_ids,scope)
     if not result['items']:raise ValueError('没有失败或尚未提交的任务')
     if scope=='remaining' and input_text:raise ValueError('整批修改使用公共参数补丁，不可用一份原文覆盖所有 case')
     operation={**{k:v for k,v in result.items() if k!='operations'},'id':uuid.uuid4().hex,'state':'PREVIEW','created_at':ex.now(),'warnings':[]}
+    if rule_review:
+        if scope!='single' or result['items'][0]['attempt_id'] != rule_review['decision']['attempt_id']:
+            raise ValueError('所选原任务已变化，请重新匹配')
+        operation['rule_review']=rule_review
+        if auto_grant:operation['auto_grant']=auto_grant
     probes={}
     for info in operation['items']:
         info['attempt_key']=hashlib.sha256((operation['id']+':'+info['id']).encode()).hexdigest()[:32]
@@ -209,6 +214,7 @@ def preview(project_id,kind,target_id,item_ids=None,scope='single',config_overri
                 try:
                     recycle.assert_available('job-templates',info['template_id']);job_templates.get_template(info['template_id'])
                 except (ValueError,OSError):
+                    if auto_grant:raise ValueError('原脚本已不可用，自动恢复停止')
                     saved=info['template_snapshot']
                     if not saved.get('original_text'):raise ValueError('原脚本快照不可用，请选择脚本')
                     restored=job_templates.import_template(saved['original_text'],info['config']['alias'],saved['program'],'原任务 '+str(info.get('attempt_id'))+' 的脚本快照','恢复脚本副本',scheduler=saved['scheduler'])
@@ -229,6 +235,14 @@ def preview(project_id,kind,target_id,item_ids=None,scope='single',config_overri
                     from .incar_text import merge
                     edited=merge(info['input_text'],parameter_patch)
             info['new_bundle_id'],info['input_diff']=_edited_bundle(info,edited,restart_mode,source_attempt_id,acknowledge_unverified)
+            if rule_review:
+                from .source_contracts import MODEL_TAGS
+                from .incar_text import parse
+                changed=sorted(set(MODEL_TAGS).intersection(parse(parameter_patch)[0]))
+                if changed:
+                    info['warnings'].append('涉及模型或精度参数 '+', '.join(changed)+'，请核查与同批结果和下游输入的可比性')
+            if rule_review and kind=='scans' and coordinates_changed(info,info):
+                info['warnings'].append('扫描坐标已改变，将生成派生 case，原采样点保留')
             cache=scans.digest(servers.capacity_config(info['config']))
             purpose='wannier90' if info['window'] else 'vasp'
             if cache not in probes:probes[cache]=servers.dispatch_probe(info['config'],purpose=purpose)
@@ -256,9 +270,15 @@ def authorized(record):
     if not key:return False
     op=reference(key)
     if op['state']=='MISSING':return False
+    if op.get('auto_grant'):
+        from .auto_recovery import check
+        from contextlib import closing
+        try:
+            with closing(ex.db()) as db:check(db,op,record)
+        except ValueError:return False
     if op['kind']!='attempts':
         value=container(op['kind'],op['target_id'],op['project_id'])
-        if value.get('dispatch_pause_at','')>op.get('resumed_at',op.get('confirmed_at','')):return False
+        if not op.get('auto_grant') and value.get('dispatch_pause_at','')>op.get('resumed_at',op.get('confirmed_at','')):return False
     return op['state'] in ('CONFIRMED','FINISHED') and op['project_id']==record['project_id'] and any(i.get('attempt_key')==record['id'] and i.get('new_bundle_id')==record['bundle_id'] for i in op['items'])
 
 
@@ -266,14 +286,15 @@ def _parent_lock(op):
     return _module(op['kind'])._dispatch_lock(op['target_id']) if op['kind']!='attempts' else exclusive_lock(ex.ROOT/'task-recovery'/(op['target_id']+'.target.lock'))
 
 
-def confirm(key,project_id,confirm_unknown=False,*,dispatch=True):
+def confirm(key,project_id,confirm_unknown=False,*,dispatch=True,automatic=False):
     with exclusive_lock(path(key).with_suffix('.lock')) as owned:
         if not owned:
             op=read(key)
-            if op['project_id']==project_id and op['state']!='PREVIEW':return op
+            if bool(op.get('auto_grant'))==automatic and op['project_id']==project_id and op['state']!='PREVIEW':return op
             raise ValueError('恢复操作正在提交，请读取当前状态')
         op=read(key)
         if op['project_id']!=project_id:raise ValueError('恢复操作不属于当前项目')
+        if bool(op.get('auto_grant'))!=automatic:raise ValueError('自动恢复只能由本机授权队列推进')
         if op['state']!='PREVIEW':return op
         if not any(i['dispatch_state']=='PENDING' for i in op['items']):raise ValueError('本次没有可提交项目，请修正逐项错误')
         if op['requires_unknown_confirmation'] and confirm_unknown is not True:raise ValueError('请确认 UNKNOWN 新提交可能产生重复作业')
@@ -281,10 +302,19 @@ def confirm(key,project_id,confirm_unknown=False,*,dispatch=True):
             if not acquired:raise ValueError('计划正在派发，请稍后读取并重试确认')
             value=container(op['kind'],op['target_id'],project_id)
             current={i['id']:i for i in entries(op['kind'],value)}
+            if op.get('rule_review'):
+                from .failure_rules import validate_review
+                validate_review(op,value,current)
+            prior_states={'CONFIRMED','FINISHED'}
+            if op.get('rule_review'):prior_states.add('PAUSED')
             for saved in (ex.ROOT/'task-recovery').glob('*.json'):
                 other=json.loads(saved.read_text())
-                if other['id']==op['id'] or other['state'] not in ('CONFIRMED','FINISHED') or (other['kind'],other['target_id'])!=(op['kind'],op['target_id']):continue
+                if other['id']==op['id'] or other['state'] not in prior_states or (other['kind'],other['target_id'])!=(op['kind'],op['target_id']):continue
                 overlap={i['id'] for i in other['items']}&{i['id'] for i in op['items']}
+                if overlap and op.get('rule_review') and (other['state'] in ('CONFIRMED','PAUSED') or any(
+                        i['id'] in overlap and i.get('attempt_id')==op['items'][0]['attempt_id']
+                        and i.get('attempt_id_new') for i in other['items'])):
+                    raise ValueError('原任务已有恢复记录，请核查新运行')
                 if overlap and other['state']=='CONFIRMED':
                     for prior in other['items']:
                         if prior['id'] not in overlap:continue
@@ -307,6 +337,9 @@ def confirm(key,project_id,confirm_unknown=False,*,dispatch=True):
                 if item.get('recovery_operation_id'):
                     prior=reference(item['recovery_operation_id'])
                     if prior['state']=='CONFIRMED' and any(i['id']==info['id'] and i['dispatch_state']=='PENDING' for i in prior['items']):raise ValueError('所选任务已有恢复操作，请读取该操作')
+            if automatic:
+                from .auto_recovery import reserve
+                reserve(op,value)
             op.update(state='CONFIRMED',confirmed_at=ex.now(),unknown_confirmed=confirm_unknown)
             save(op)  # authority precedes preparation or scheduler calls
             if op['kind']!='attempts':
@@ -343,6 +376,9 @@ def process(key,capacity_context=None):
         if not owned:return
         op=read(key)
         if op['state']=='CONFIRMED':_dispatch(op,capacity_context)
+    if op.get('auto_grant') and op['state']=='CONFIRMED':
+        from .auto_recovery import finish_if_revoked
+        finish_if_revoked(op)
 
 
 def progress(op,info,phase):
@@ -386,6 +422,15 @@ def _attach(op,info,record):
     item.pop('dispatch_error',None);item.pop('blocker',None);item.pop('waiting_reason',None)
     if op['kind']=='scans':item['retry_count']=item.get('retry_count',0)+(previous!=record['id'])
     if op['kind']=='chains' and op['scope']=='remaining':value['state']='ACTIVE'
+    if op.get('rule_review'):
+        item['rule_history']=record['rule_history']
+        # Revive only the authorized workflow. The normal dependency checks
+        # will release descendants after the replacement passes convergence.
+        if op['kind']=='chains' and value['state']=='BLOCKED':
+            value['state']='ACTIVE'
+            value.pop('awaiting_original',None)
+        elif op['kind']=='scans' and value['state']=='COMPLETE':
+            value['state']='ACTIVE'
     module.save(value);ex.save(record);save(op)
 
 
@@ -424,6 +469,20 @@ def _dispatch(op,capacity_context=None):
                 value=container(op['kind'],op['target_id'],op['project_id'])
                 current_op=read(op['id'])
                 if current_op['state']!='CONFIRMED':return
+                if op.get('auto_grant'):
+                    from .auto_recovery import check
+                    from contextlib import closing
+                    try:
+                        with closing(ex.db()) as db:check(db,op)
+                    except ValueError as exc:
+                        from .auto_recovery import status as grant_status
+                        state=(grant_status(value) or {}).get('state')
+                        if state=='REVOKED':
+                            info.update(dispatch_state='SUPERSEDED',waiting_reason='自动授权已撤销，未派发')
+                        elif state=='ACTIVE' and value['state']!='PAUSED':
+                            info.update(dispatch_state='FAILED',error=str(exc))
+                        else:info['waiting_reason']=str(exc)
+                        save(op);continue
                 if any(i['id']==info['id'] and i['dispatch_state']=='SUPERSEDED' for i in current_op['items']):
                     info['dispatch_state']='SUPERSEDED';continue
                 if op['kind']!='attempts':
@@ -436,10 +495,15 @@ def _dispatch(op,capacity_context=None):
                 from .project_sync import locally_executable
                 if not locally_executable(op['project_id']):
                     info['waiting_reason']='当前项目尚未允许本机派发';save(op);continue
-                if op['kind']!='attempts' and value.get('dispatch_pause_at','')>op.get('resumed_at',op['confirmed_at']):
+                if not op.get('auto_grant') and op['kind']!='attempts' and value.get('dispatch_pause_at','')>op.get('resumed_at',op['confirmed_at']):
                     info['waiting_reason']='用户已暂停，等待明确继续本次恢复范围';save(op);continue
                 if info['state']=='UNKNOWN' and op.get('unknown_confirmed') and info.get('attempt_id'):
                     release_quota(op['project_id'],info['attempt_id'])
+                if op.get('rule_review') and op['kind']!='attempts':
+                    if value['state']=='PAUSED':
+                        info['waiting_reason']='计划已暂停，等待用户继续';save(op);continue
+                    if current.get('attempt_id') not in (info['attempt_id'],info['attempt_key']):
+                        raise ValueError('原运行已变更，未重新派发')
                 if op['kind']=='scans':
                     live=[ex.get(c['attempt_id']) for c in value['cases'] if c.get('attempt_id')]
                     if sum(r['state'] in control.ACTIVE and not r.get('quota_released') for r in live)>=op['max_parallel']:
@@ -485,10 +549,22 @@ def _dispatch(op,capacity_context=None):
                         record=ex.prepare(info['new_bundle_id'],info['config'],probe['id'],info['node'],info['cores'],'',info['template_id'],project_id=op['project_id'],
                                           attempt_id=info['attempt_key'],execution_scope=manifest.get('execution_scope'),**args)
                     record.update(recovery_operation_id=op['id'],recovery_of=info['attempt_id'],recovery_confirmed_at=op['confirmed_at'])
+                    if op.get('auto_grant'):record['auto_grant_id']=op['auto_grant']['id']
+                    if not op.get('rule_review') and info.get('attempt_id'):
+                        history=ex.get(info['attempt_id']).get('rule_history')
+                        if history:record['rule_history']=history
+                    if op.get('rule_review'):
+                        from .failure_rules import rule_history
+                        record['rule_history']=rule_history(op['rule_review'],op['id'])
                     if op['kind']=='scans':record.update(scan_batch_id=op['target_id'],scan_case_id=info['id'],scan_case_table_hash=value['case_table_hash'])
                     if op['kind']=='chains':record.update(chain_run_id=op['target_id'],chain_step_id=info['id'],chain_plan_hash=value['plan_hash'])
                     ex.save(record)
                     if record.get('script') and record['script']!=info['script']:raise ValueError('本次脚本或资源与确认预览不同，请重新预览')
+                if op.get('rule_review'):
+                    if (record.get('recovery_operation_id')!=op['id'] or record.get('bundle_id')!=info['new_bundle_id']
+                            or record.get('project_id')!=op['project_id'] or not record.get('rule_history')
+                            or record.get('script') and record['script']!=info['script']):
+                        raise ValueError('准备记录与规则预览不一致，请核查原任务')
                 # Reattach even after a crash between preparing and updating the container.
                 _attach(op,info,record)
                 if record['state']=='PREPARED':
@@ -510,7 +586,7 @@ def _dispatch(op,capacity_context=None):
                 info.update(dispatch_state='UNCERTAIN',state=actual['state'],attempt_id_new=actual['id'],job_id=actual.get('job_id'),error=message)
                 _attach(op,info,actual)
                 save(op);continue
-            if any(v in message for v in ('在途任务数已达上限','核数预算不足','实时资源已变化','正在派发','恢复授权已暂停')):
+            if any(v in message for v in ('在途任务数已达上限','核数预算不足','实时资源已变化','正在派发','恢复授权已暂停','自动恢复已暂停或撤销','原计划已暂停')):
                 info['waiting_reason']=message
             else:
                 info.update(dispatch_state='FAILED',error=message)
@@ -524,6 +600,11 @@ def holds_item(operation_id,item_id):
     op=reference(operation_id)
     if op['state']=='MISSING':return True
     item=next((i for i in op['items'] if item_id in (i['id'],i.get('attached_id'))),None)
+    if (op.get('rule_review') and item and item.get('dispatch_state')=='FAILED'
+            and item.get('state')=='FAILED' and item.get('attempt_id_new')==item.get('attempt_key')):
+        # Hand a definite failed receipt back to the chain for classification.
+        # A failed preview or preparation still holds its place.
+        return False
     return bool(item and item['dispatch_state'] in ('PENDING','FAILED'))
 
 
@@ -531,7 +612,7 @@ def tick(capacity_context=None):
     capacity_context={} if capacity_context is None else capacity_context
     for p in (ex.ROOT/'task-recovery').glob('*.json'):
         op=json.loads(p.read_text())
-        if op['state']!='CONFIRMED':continue
+        if op['state']!='CONFIRMED' or op.get('auto_grant'):continue
         process(op['id'],capacity_context)
 
 
@@ -565,6 +646,7 @@ def resume(key,project_id,*,dispatch=True):
     with exclusive_lock(path(key).with_suffix('.lock')) as owned:
         if not owned:raise ValueError('恢复操作正在派发，请稍后读取')
         op=read(key)
+        if op.get('auto_grant'):raise ValueError('请在原计划的自动恢复授权中继续')
         if op['project_id']!=project_id or op['state'] not in ('CONFIRMED','PAUSED'):raise ValueError('请选择仍在等待的恢复操作')
         op.update(state='CONFIRMED',resumed_at=ex.now());save(op)
         if dispatch:_dispatch(op)

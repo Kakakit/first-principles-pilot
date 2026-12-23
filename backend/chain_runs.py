@@ -123,6 +123,10 @@ def _update_dispatch(run_id, **fields):
 
 
 def authorize_and_dispatch(run_id, **payload):
+    # Absent policies keep the original pre-rules request hash on replay.
+    if payload.get('failure_plan') is None:
+        payload.pop('failure_plan',None)
+    if payload.get('auto_recovery') is None:payload.pop('auto_recovery',None)
     request_hash = digest(payload)
     with _dispatch_lock(run_id) as owned:
         current = get(run_id)
@@ -445,7 +449,7 @@ def freeze(project, node_ids, reason, expected_definition_hash, source_alias=Non
 
 
 def authorize(run_id, project_id, plan_hash, mismatch_hash, config, resources, approved_previews,
-              _initial_request_hash=None):
+              _initial_request_hash=None, failure_plan=None, auto_recovery=None):
     from .execution_modes import require_batch_scheduler
     require_batch_scheduler(config)
     run = get(run_id)
@@ -453,6 +457,9 @@ def authorize(run_id, project_id, plan_hash, mismatch_hash, config, resources, a
     run.pop('local_cleanup_blocker',None)
     if run['project_id'] != project_id or run['state'] != 'FROZEN' or run['plan_hash'] != plan_hash:
         raise ValueError('冻结计算链已变化或不属于当前项目')
+    if failure_plan is not None:
+        from .failure_rules import freeze as freeze_policy
+        run['failure_policy'] = freeze_policy(failure_plan)
     if mismatch_hash != run['mismatch_hash']:
         raise ValueError('模型差异尚未按当前预览确认')
     if not isinstance(resources, dict) or set(resources) != set(run['node_ids']):
@@ -503,6 +510,9 @@ def authorize(run_id, project_id, plan_hash, mismatch_hash, config, resources, a
     run['authorization'] = {'settings_snapshots':settings_snapshots,'at': ex.now(), 'plan_hash': plan_hash,
                             'mismatch_hash': mismatch_hash, 'config': config,
                             'resources': checked, 'max_jobs': run['max_jobs']}
+    if auto_recovery is not None:
+        from .auto_recovery import issue
+        issue(run,'chains',auto_recovery)
     run['state'] = 'ACTIVE'
     if _initial_request_hash:
         run['initial_dispatch'] = {'state': 'IN_PROGRESS', 'started_at': ex.now(),

@@ -232,7 +232,7 @@ def resources(batch, config, candidates):
     return {'previews':{c['node']:render(config,probe['id'],c['node'],c['cores'],c.get('reason',''),template(config)) for c in validate(candidates)}}
 
 
-def authorize(batch, project_id, case_table_hash, config, candidates, reviewed, max_parallel):
+def authorize(batch, project_id, case_table_hash, config, candidates, reviewed, max_parallel, auto_recovery=None):
     from . import candidate_pool
     if batch['project_id']!=project_id or batch['state']!='FROZEN' or batch['case_table_hash']!=case_table_hash:raise ValueError('冻结 case 表已变化')
     recycle.assert_available('scans',batch['id'],batch)
@@ -244,6 +244,9 @@ def authorize(batch, project_id, case_table_hash, config, candidates, reviewed, 
     from .workbench_settings import snapshot
     batch.update(state='ACTIVE',authorization={'config':config,'candidates':checked,'max_parallel':max_parallel,'reason':'',
                     'template_id':template(config),'settings_snapshot':snapshot(config['alias'],'wannier90',config,template(config)),'at':ex.now(),'case_table_hash':case_table_hash})
+    if auto_recovery is not None:
+        from .auto_recovery import issue
+        issue(batch,'scans',auto_recovery)
     return scans.save(batch)
 
 

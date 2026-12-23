@@ -223,6 +223,26 @@ def _oszicar(text):
     return points[-2000:]
 
 
+def _preview_path(key, relative, mode, limit, snapshot):
+    identity = f"{key}|{relative}|{mode}|{limit}|{snapshot['refreshed_at']}"
+    return ROOT / 'artifact-cache' / 'previews' / (hashlib.sha256(identity.encode()).hexdigest() + '.json')
+
+
+def cached_failure_logs(record):
+    # Never refresh or transfer a log while matching a rule.
+    snapshot = observed_listing(record)
+    if not snapshot or not snapshot.get('refreshed_at') or snapshot.get('observed_state')!='FAILED':
+        return
+    for name in ('OUTCAR','vasp.out'):
+        path = _preview_path(record['id'],name,'tail',MAX_PREVIEW_BYTES,snapshot)
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if data.get('attempt_id')==record['id'] and data.get('path')==name:
+                yield data['text']
+        except (OSError,ValueError,KeyError):
+            continue
+
+
 def preview(key, relative, mode='tail', limit=MAX_PREVIEW_BYTES, force=False):
     record = execution.get(key)
     relative = _relative(relative)
@@ -230,8 +250,7 @@ def preview(key, relative, mode='tail', limit=MAX_PREVIEW_BYTES, force=False):
     cache = None
     if record['state'] in ('COMPLETED', 'FAILED', 'CANCELLED'):
         snapshot = refresh(key) if force else listing(key)
-        identity = f"{key}|{relative}|{mode}|{limit}|{snapshot['refreshed_at']}"
-        cache = ROOT / 'artifact-cache' / 'previews' / (hashlib.sha256(identity.encode()).hexdigest() + '.json')
+        cache = _preview_path(key,relative,mode,limit,snapshot)
         if not force and cache.is_file():
             try:
                 return {**json.loads(cache.read_text(encoding='utf-8')), 'cached': True}

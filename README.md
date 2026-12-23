@@ -113,6 +113,7 @@ python launch.py
 | 源码运行与打包 | [GitHub 与源码指南](docs/GITHUB.md) |
 | SSH、服务器与任务脚本 | [首次配置](docs/submission/SETUP_AND_SCRIPT_ACCEPTANCE.md) |
 | 计算提交与运行来源 | [提交流程](docs/submission/ACCEPTANCE.md) |
+| VASP 失败分类、历史试匹配与逐项恢复 | [失败处理规则](docs/submission/FAILURE_RULES.md) |
 | Wannier 能窗与拟合比较 | [Wannier 工作流](docs/wannier-window/README.md) |
 | 扩展开发与环境设置 | [扩展协议](docs/extensions-b/PROTOCOL.md) · [环境配置](docs/extensions-b/ENVIRONMENTS_ACCEPTANCE.md) |
 | 自动保存、检查点与恢复 | [保存与恢复](docs/storage/SAVE_RECOVERY_20261028.md) |

@@ -580,6 +580,19 @@ def _bundle(record):
 from .attempt_operations import serialized_submit
 
 
+def window_exhaustion(output,win,disentangled):
+    # Final State alone is not a convergence criterion.
+    def number(marker):
+        match=re.search(r'^FPILOT_'+marker+r'=(\d+)$',output,re.M)
+        return int(match[1]) if match else None
+    values=parameter_values(win)
+    dis=int(values['dis_num_iter'] or 200)
+    loc=int(values['num_iter'] or 100)
+    return dict(disentanglement_exhausted=number('DIS_FAILED')==1 and number('DIS')==0 and not disentangled and (number('DIS_STEP') or 0)>=dis>0,
+                localization_exhausted=number('LOC_MET')==0 and int(values['conv_window'] or 0)>1
+                and (number('LOC_STEP') or 0)>=loc>0)
+
+
 @serialized_submit
 def submit(key):
     record = ex.get(key)
@@ -676,6 +689,9 @@ def submit(key):
         if not row or row[0] != 'PREPARED':
             c.rollback(); return ex.get(key)
         recycle.assert_available('attempts',key,record)
+        if record.get('auto_grant_id'):
+            from .auto_recovery import dispatch_gate
+            dispatch_gate(c,record)
         control.enforce_limits(c, record)
         from . import branch_bindings
         branch_bindings.reserve(c,record)
@@ -765,6 +781,13 @@ if test -s .exit-status; then printf 'FPILOT_EXIT='; cat .exit-status; fi
 if test -s ''' + seed + '''.wout; then
   printf 'FPILOT_DONE='; grep -c 'All done: wannier90 exiting' ''' + seed + '''.wout || true
   printf 'FPILOT_FINAL='; grep -c 'Final State' ''' + seed + '''.wout || true
+  if test -s ''' + seed + '''.win; then
+    printf 'FPILOT_WIN_SHA256='; sha256sum ''' + seed + '''.win | awk '{print $1}'
+  fi
+  printf 'FPILOT_DIS_FAILED='; grep -ic 'Disentanglement convergence criteria not satisfied' ''' + seed + '''.wout || true
+  printf 'FPILOT_DIS_STEP='; awk '/<--[[:space:]]*DIS/ && $1 ~ /^[0-9]+$/{n=$1} END{print n+0}' ''' + seed + '''.wout
+  printf 'FPILOT_LOC_STEP='; awk '/<--[[:space:]]*CONV/ && $1 ~ /^[0-9]+$/{n=$1} END{print n+0}' ''' + seed + '''.wout
+  printf 'FPILOT_LOC_MET='; grep -ic 'Wannierisation convergence criteria satisfied' ''' + seed + '''.wout || true
   printf 'FPILOT_DIS='; grep -c 'Disentanglement convergence criteria satisfied' ''' + seed + '''.wout || true
 fi
 '''
@@ -787,8 +810,17 @@ fi
     if exit_match:
         if exit_match[1]!='0' or not done:state='FAILED'
         elif state!='FAILED':state='COMPLETED' if terminal else 'EXITING'
+    exhausted={}
+    if state=='COMPLETED' and record.get('scan_batch_id'):
+        try:
+            bundle=configuration(record['bundle_id'])
+            observed=re.search(r'^FPILOT_WIN_SHA256=([0-9a-f]{64})$',out,re.M)
+            if observed and observed[1]==bundle['win_sha256']:
+                exhausted=window_exhaustion(out,bundle['win'],disentangled)
+        except (OSError,ValueError,KeyError):
+            pass
     record.update(state=state, status_receipt=receipt, updated_at=ex.now(),tracking_error='',tracking_checked_at=ex.now(),
-                  evidence={**scheduler_evidence,
+                  evidence={**scheduler_evidence,**exhausted,
                             'wrapper_exit':int(exit_match.group(1)) if exit_match else None,
                             'wannier_all_done':done, 'localization_final_state':final,
                             'disentanglement_converged':disentangled,

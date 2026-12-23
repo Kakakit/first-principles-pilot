@@ -386,6 +386,10 @@ def _finish_initial_dispatch(batch_id):
 
 
 def authorize_and_dispatch(batch_id, **payload):
+    # Absent policies keep the original pre-rules request hash on replay.
+    if payload.get('failure_plan') is None:
+        payload.pop('failure_plan',None)
+    if payload.get('auto_recovery') is None:payload.pop('auto_recovery',None)
     request_hash = digest(payload)
     with _dispatch_lock(batch_id) as owned:
         current = get(batch_id)
@@ -456,17 +460,23 @@ def resource_preview(batch_id, project_id, config, candidates):
     return {'previews': candidate_pool.previews(config, probe, candidates)}
 
 
-def authorize(batch_id, project_id, case_table_hash, config, node='', cores=None, reason='', approved_script='', approved_profile=None, template_id=None, dependency_attempt_id=None, dependency_reason='', candidates=None, approved_previews=None, max_parallel=None):
+def authorize(batch_id, project_id, case_table_hash, config, node='', cores=None, reason='', approved_script='', approved_profile=None, template_id=None, dependency_attempt_id=None, dependency_reason='', candidates=None, approved_previews=None, max_parallel=None, failure_plan=None, auto_recovery=None):
     from .execution_modes import require_batch_scheduler
     require_batch_scheduler(config)
     batch = get(batch_id)
     from . import wannier_scans
     if wannier_scans.is_window(batch):
-        return wannier_scans.authorize(batch,project_id,case_table_hash,config,candidates,approved_previews,max_parallel)
+        if failure_plan is not None:
+            from .failure_rules import freeze as freeze_policy
+            batch['failure_policy']=freeze_policy(failure_plan)
+        return wannier_scans.authorize(batch,project_id,case_table_hash,config,candidates,approved_previews,max_parallel,auto_recovery)
     recycle.assert_available('scans',batch['id'],batch)
     batch.pop('local_cleanup_blocker',None)
     if batch['project_id'] != project_id or batch['state'] != 'FROZEN' or batch['case_table_hash'] != case_table_hash: raise ValueError('冻结 case 表或批次状态已变化；未授权')
     if not isinstance(reason,str) or len(reason)>2000: raise ValueError('资源选择理由无效')
+    if failure_plan is not None:
+        from .failure_rules import freeze as freeze_policy
+        batch['failure_policy'] = freeze_policy(failure_plan)
     if template_id is None:
         template_id=servers.selected_template(config)
     if config.get('runtime_source')=='script' and template_id:config=servers.with_script(config,template_id,'vasp_ncl' if batch.get('requires_ncl') else 'vasp_std')
@@ -494,6 +504,9 @@ def authorize(batch_id, project_id, case_table_hash, config, node='', cores=None
         batch['authorization'].update(candidates=checked, max_parallel=max_parallel)
     else:
         batch['authorization'].update(node=node,cores=cores,preview_profile=rendered['profile'],approved_script_sha256=hashlib.sha256(rendered['script'].encode()).hexdigest())
+    if auto_recovery is not None:
+        from .auto_recovery import issue
+        issue(batch,'scans',auto_recovery)
     batch['state']='ACTIVE'
     return save(batch)
 
