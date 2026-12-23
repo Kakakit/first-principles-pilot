@@ -56,6 +56,8 @@ def entries(kind,value):
 
 def describe(kind,value,item):
     parent=ex.get(item['attempt_id']) if item.get('attempt_id') else None
+    if (parent or {}).get('path_schema')=='fpilot.external-vasp.v1':
+        raise ValueError('历史算例只读，请从计算配置新建任务')
     auth=value.get('authorization') or {}
     resource=(auth.get('resources',{}).get(item['id']) or {}) if kind=='chains' else auth
     config=copy.deepcopy(parent['config'] if parent else auth.get('config') or servers.read_config())

@@ -132,6 +132,9 @@ def request(project_id, reference):
     if not isinstance(reference,dict):raise ValueError('请选择明确产物引用')
     with attempt_operations.locked({reference.get('producer_id','')}):
         resolved = artifact_refs.resolve(project_id, reference)
+        if resolved.get('external'):
+            from . import execution, external_vasp
+            external_vasp.verify(execution.get(reference['producer_id']))
         location = next((x for x in resolved['locations'] if x['kind']=='local'),resolved['locations'][0])
         source = observe(location)
         expected = reference['version']

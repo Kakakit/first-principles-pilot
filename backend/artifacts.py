@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from filelock import FileLock
 
-from . import execution, remote_paths, remote_transport
+from . import execution, remote_paths, remote_transport, external_vasp
 from .storage import ROOT
 
 MAX_PULL_BYTES = 10 * 1024 * 1024
@@ -54,6 +54,8 @@ def attempts(project_id, node_id):
 
 
 def _root(record):
+    if external_vasp.external(record):
+        return external_vasp.observation(record)['root']
     path = execution.attempt_path(record)['shell']
     if not isinstance(path, str) or not path.startswith('/'):
         raise ValueError('该历史任务没有可验证的远程绝对路径')
@@ -83,7 +85,10 @@ def _category(name):
 
 
 def refresh(key):
-    execution.get(key)  # Resolve the record before creating any lock or progress file.
+    current = execution.get(key)
+    if external_vasp.external(current):
+        external_vasp.verify(current)
+        return _external_listing(current)
     started=time.time()
     folder=ROOT/'artifact-cache';folder.mkdir(parents=True,exist_ok=True)
     with FileLock(str(folder/(key+'.lock')),timeout=50):
@@ -140,9 +145,30 @@ def _identity(record):
             'bundle_id': record.get('bundle_id'), 'job_id': record.get('job_id')}
 
 
+def _external_listing(record):
+    info = external_vasp.observation(record)
+    files = [{'name': name, 'path': name, 'size_bytes': item['size'],
+              'modified_at': datetime.fromtimestamp(item['mtime']/1e9, timezone.utc).isoformat(),
+              'category': _category(name), 'previewable': item['size'] <= MAX_PULL_BYTES}
+             for name, item in info['files'].items() if name != 'POTCAR']
+    return dict(attempt_id=record['id'], host=info['alias'], root=info['root'], files=files,
+                refreshed_at=record['created_at'], observed_state=record['state'], truncated=False,
+                cached=True, needs_refresh=False, refreshing=False, remote_mutation=False,
+                verification_status='OBSERVED', host_state='READY', limit=MAX_ENTRIES)
+
+
+def _external_read(record, relative):
+    info = external_vasp.observation(record)
+    if relative == 'POTCAR' or relative not in info['files']:
+        raise ValueError('仅可读取登记清单内的输入和结果文件')
+    external_vasp.verify(record)
+
+
 def cached_listing(record):
     """Only a complete observation of this terminal run proves missing files."""
     try:
+        if external_vasp.external(record):
+            return _external_listing(record)
         result = json.loads((ROOT / 'artifact-cache' / (record['id'] + '.json')).read_text())
         if (result.get('attempt_id') == record['id'] and not result.get('truncated')
                 and record['state'] in ('COMPLETED', 'FAILED', 'CANCELLED')
@@ -158,6 +184,8 @@ def cached_listing(record):
 
 def observed_listing(record):
     try:
+        if external_vasp.external(record):
+            return _external_listing(record)
         value=json.loads((ROOT/'artifact-cache'/(record['id']+'.json')).read_text())
         if value.get('source_identity')==_identity(record):return value
     except (OSError,ValueError,KeyError):pass
@@ -167,6 +195,8 @@ def observed_listing(record):
 def listing(key):
     from . import remote_health
     record = execution.get(key)
+    if external_vasp.external(record):
+        return _external_listing(record)
     result=observed_listing(record)
     try:refreshing=time.time()-json.loads((ROOT/'artifact-cache'/(key+'.refreshing.json')).read_text())['at']<50
     except (OSError,ValueError,KeyError):refreshing=False
@@ -182,6 +212,12 @@ def listing(key):
 def _small_bytes(record, relative, mode='tail', limit=MAX_PREVIEW_BYTES):
     relative = _relative(relative)
     limit = max(1, min(int(limit), MAX_PREVIEW_BYTES))
+    if external_vasp.external(record):
+        info = external_vasp.observation(record)
+        if relative in info['data']:
+            raw = base64.b64decode(info['data'][relative], validate=True)
+            return (raw[:limit] if mode == 'head' else raw[-limit:]), len(raw)
+        _external_read(record, relative)
     root = _root(record)
     root_q, rel_q = remote_paths.shell_path(root), shlex.quote(relative)
     reader = 'head -c "$limit" -- "$target"' if mode == 'head' else 'tail -c "$limit" -- "$target"'
@@ -249,7 +285,7 @@ def preview(key, relative, mode='tail', limit=MAX_PREVIEW_BYTES, force=False):
     limit = max(1, min(int(limit), MAX_PREVIEW_BYTES))
     cache = None
     if record['state'] in ('COMPLETED', 'FAILED', 'CANCELLED'):
-        snapshot = refresh(key) if force else listing(key)
+        snapshot = refresh(key) if force and not external_vasp.external(record) else listing(key)
         cache = _preview_path(key,relative,mode,limit,snapshot)
         if not force and cache.is_file():
             try:
@@ -284,6 +320,8 @@ def preview(key, relative, mode='tail', limit=MAX_PREVIEW_BYTES, force=False):
 def pull(key, relative):
     record = execution.get(key)
     relative = _relative(relative)
+    if external_vasp.external(record):
+        _external_read(record, relative)
     remote = _root(record).rstrip('/') + '/' + relative
     alias = record['config']['alias']
     root_q = remote_paths.shell_path(_root(record))

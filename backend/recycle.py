@@ -134,6 +134,9 @@ def _purge(kind,key,confirm_local,include_children):
         # frozen configurations have their own history and cleanup action.
         attempt=next(r for r in _rows('attempts') if r['id']==key)
         bundle=attempt.get('bundle_id')
+        if attempt.get('path_schema')=='fpilot.external-vasp.v1':
+            from .external_vasp import _file
+            targets.append(_file(bundle))
         if attempt.get('kind')=='wannier90' and bundle and not any(r['id']!=key and r.get('bundle_id')==bundle for r in _rows('attempts')):
             bundle_path=ROOT/'wannier-bundles'/(bundle+'.json')
             if bundle_path.is_file() and 'project' not in json.loads(bundle_path.read_text()):

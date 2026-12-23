@@ -11,6 +11,7 @@ export function evidenceLabel(value:unknown){return value===true?'已见证据':
 export function programDone(attempt:ResultAttempt){return (attempt.evidence||{})[attempt.kind==='wannier90'?'wannier_all_done':'vasp_timing']===true;}
 export function nextAction(attempt?:ResultAttempt){
  if(!attempt)return {view:'config',label:'配置并冻结输入',reason:'当前节点尚无运行记录'};
+ if(attempt.state==='IMPORTED')return {view:'results',label:'查看登记结果',reason:'未确认程序正常结束'};
  if(attempt.state==='UNKNOWN'||attempt.state==='DISPATCHING')return {view:'results',label:'核对原任务',reason:commandMode(attempt.config)==='direct'?'读取原运行回执和进程状态':'先读取原 job ID 与结束证据，状态未确认前不重新提交'};
  if(attempt.state==='FAILED')return {view:'results',label:'查看失败与恢复',reason:'先查看日志和输入；重新计算需另行准备、审阅和授权'};
  if(attempt.state==='PREPARED')return {view:'run',label:'继续运行审阅',reason:'已准备，尚未提交；核对已有版本、来源与脚本'};

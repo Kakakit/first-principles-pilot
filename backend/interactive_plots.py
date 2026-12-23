@@ -49,7 +49,8 @@ def _record(project_id: str, attempt_id: str, stage: str) -> dict:
     record = execution.get(attempt_id)
     if record.get('project_id') != project_id or record.get('state') != 'COMPLETED' or not (record.get('evidence') or {}).get('vasp_timing'):
         raise ValueError('绘图来源必须是当前项目已完成的 VASP attempt')
-    manifest, _ = execution.bundle(record['bundle_id'], allow_dependencies=True)
+    from .source_contracts import actual_inputs
+    manifest, _ = actual_inputs(record)
     if manifest.get('stage') != stage:
         raise ValueError('所选 attempt 与绘图节点类型不符：需要 ' + stage)
     return record
@@ -63,7 +64,8 @@ def candidates(project_id: str) -> list[dict]:
         if row.get('state') != 'COMPLETED' or not (row.get('evidence') or {}).get('vasp_timing'):
             continue
         try:
-            manifest, _ = execution.bundle(row['bundle_id'], allow_dependencies=True)
+            from .source_contracts import actual_inputs
+            manifest, _ = actual_inputs(row)
         except (KeyError, OSError, ValueError):
             continue
         if manifest.get('stage') in ('bands', 'dos'):

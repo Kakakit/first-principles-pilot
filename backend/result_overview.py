@@ -24,6 +24,14 @@ def frozen_input(record):
     if not isinstance(key,str) or not re.fullmatch('[a-f0-9]{64}',key):
         result['warning']='未记录有效冻结输入';return result
     try:
+        from . import external_vasp
+        if external_vasp.external(record):
+            from .incar_text import parse
+            manifest, files = external_vasp.actual_inputs(record)
+            result.update(**manifest, display_name='外部计算 · 只读', parameter_origin='登记时 INCAR',
+                          parameters=parse(files['INCAR'].decode())[0],
+                          kpoints=files.get('KPOINTS',b'').decode(errors='replace')[:1000])
+            return result
         if record.get('kind')=='wannier90':
             path=ex.ROOT/'wannier-bundles'/(key+'.json')
             if path.stat().st_size>1024*1024:raise ValueError('Wannier 输入过大')
@@ -99,6 +107,9 @@ def summarize_record(record,projects,attempts):
     candidate = (frozen.get('stage') == 'scf' and record['state'] == 'COMPLETED'
                  and evidence.get('vasp_timing') and evidence.get('wrapper_exit') in (None, 0)
                  and evidence.get('output_sanity', True) and electronic(evidence))
+    if candidate and record.get('path_schema')=='fpilot.external-vasp.v1':
+        from .artifacts import cached_listing
+        candidate = any(f['name']=='CHGCAR' and f['size_bytes'] for f in (cached_listing(record) or {}).get('files',[]))
     return {'attempt_id':key,'state':record['state'],'evidence':evidence,'input':frozen,'dos_source_candidate':bool(candidate),
             'sources':source_rows,'metrics':cached['row'].get('metrics') if cached else None,
             'metrics_error':cached['row'].get('error') if cached else None,'metrics_checked_at':cached['checked_at'] if cached else None,

@@ -295,7 +295,7 @@ def source_file_plan(snapshot, incar):
         target = 'POSCAR' if name == 'CONTCAR' else name
         writable = (name == 'CHGCAR' and not charge_read_only or name == 'WAVECAR' and not wave_read_only
                     or manual_restart and name in ('CHGCAR', 'WAVECAR'))
-        mode = 'copy' if name in ('CONTCAR', 'POSCAR') else 'reflink-or-copy' if writable else 'hardlink'
+        mode = 'copy' if name in ('CONTCAR', 'POSCAR') else 'reflink-or-copy' if writable or info.get('external') else 'hardlink'
         result[name] = {**info, 'target': target, 'mode': mode}
     return result
 
@@ -373,7 +373,7 @@ def _v2_chain_source(bundle_id, manifest, source_id, alias, kind):
             'verification_mode': contract['verification_mode'], 'source_contract': contract,
             'mode': file_mode[electronic],
             'initialization': _effective_initialization(report['files']['INCAR'].encode()), 'actual_poscar': report['files']['POSCAR'],
-            'files': {role['file']: role['metadata'] for role in roles.values()}}
+            'files': {role['file']: {**role['metadata'], **({'external': True} if source.get('path_schema')=='fpilot.external-vasp.v1' else {})} for role in roles.values()}}
 
 
 def _legacy_chain_source(bundle_id, manifest, source_id, alias, kind):
@@ -966,6 +966,11 @@ def submit(key):
             raise ValueError('冻结模板脚本不一致；没有提交')
     manifest,files=bundle(record['bundle_id'],allow_dependencies=True)
     from . import source_contracts, branch_bindings
+    if fast:
+        for snap in ('role_source_snapshot', 'chain_source_snapshot'):
+            source = record.get(snap) or {}
+            if any(f.get('external') for f in source.get('files', {}).values()):
+                source_contracts.verify_external_sources(source.get('source_contract') or record['source_contract'])
     if not fast and record.get('source_contract') and not record.get('chain_source_snapshot'):
         fresh_role=source_contracts.materialize(record['source_contract'],record['config']['alias'])
         if fresh_role != record.get('role_source_snapshot'):
@@ -1187,6 +1192,7 @@ def trackable_vasp(record):
 
 def refresh(key, poll_receipt=None, automatic=False, *, tracking_only=False):
     record=get(key)
+    if record.get('path_schema')=='fpilot.external-vasp.v1':return record
     if tracking_only:
         if not trackable_vasp(record):return record
         assert_recovery_target(record)

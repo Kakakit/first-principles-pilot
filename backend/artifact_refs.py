@@ -36,7 +36,8 @@ def _item(record, kind, fact, origin, locations, verification):
                  'producer_kind': kind, 'producer_id': record['id'], 'artifact_id': name,
                  'batch_id': record.get('scan_batch_id'), 'case_id': record.get('scan_case_id'),
                  'data_type': data_type, 'format_version': None, 'version': version}
-    return {'reference': reference, 'origin_kind': origin['kind'], 'label': fact.get('label') or name, 'media_type': media,
+    return {**({'external':True} if kind=='attempt' and record.get('path_schema')=='fpilot.external-vasp.v1' else {}),
+            'reference': reference, 'origin_kind': origin['kind'], 'label': fact.get('label') or name, 'media_type': media,
             'locations': locations, 'verification_status': verification,
             'requires_verification': True}
 
@@ -59,7 +60,7 @@ def catalog_record(record, kind):
         if cleaned:
             result['warnings'].append('远端运行目录已清理')
             return result
-        root = ex.attempt_path(record)['shell']
+        root = artifacts._root(record) if record.get('path_schema')=='fpilot.external-vasp.v1' else ex.attempt_path(record)['shell']
         alias = record['config']['alias']
         listing = artifacts.listing(record['id'])
         result.update(observed_at=listing.get('refreshed_at'),

@@ -91,6 +91,7 @@ def _record(kind,key):
 
 
 def _candidate(kind,record,*,identity_only=False):
+    if record.get('path_schema') == 'fpilot.external-vasp.v1':return None
     from .calculation_nodes import owner
     if kind=='attempts':
         alias=(record.get('config') or {}).get('alias')

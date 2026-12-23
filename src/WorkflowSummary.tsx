@@ -1,3 +1,4 @@
+import ExternalVasp from './ExternalVasp';
 import RecordPlaceholder from './RecordPlaceholder';
 import type {StructureOrigin} from './structureOrigin';
 import {useRef,useState} from 'react';
@@ -81,6 +82,10 @@ export default function WorkflowSummary({project,node,rows,scan,initialAttempt,o
     <button className="button primary" onClick={()=>onOpen(action.view,node.id,current?.id)}>{action.label}<ArrowRight size={16}/></button>
     {current&&<button className="text-button" onClick={()=>onOpen('config',node.id)}>打开计算配置</button>}
    </>}
+  {!readOnly&&node.data.executionMode==='vasp'&&['scf','relax','dos','bands','vasp-wannier'].includes(node.data.kind)&&
+   <ExternalVasp key={project.id+':'+node.id} project={project} node={node} current={current} onImported={id=>{
+    setChosen(id);onRecordChange(id);onRefresh();onOpen('results',node.id,id);
+   }}/>}
   {failed&&<button className="text-button" onClick={onRefresh}>重新读取本机记录</button>}
   {(parents.length>0||origin)&&<div className="workflow-upstream"><span>{origin?'结构模式':'直接上游'}</span><strong>{origin?'独立结构副本':parents.join('、')||'独立输入结构'}</strong></div>}
  </div>;

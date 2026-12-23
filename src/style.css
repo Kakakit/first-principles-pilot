@@ -892,3 +892,8 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .locproj-picker .boolean-parameter,.locproj-sites{display:flex;flex-wrap:wrap;gap:6px}
 .locproj-sites{max-height:12rem;overflow:auto;margin-block:6px}
 .locproj-sites label{display:inline-flex;align-items:center;gap:4px}
+
+.external-vasp label{display:grid;gap:6px;margin:16px 0}
+.external-vasp :is(input,select){box-sizing:border-box;width:100%;min-width:0}
+.external-vasp .action-row{justify-content:flex-end}
+.external-vasp h3,.external-vasp p{overflow-wrap:anywhere}

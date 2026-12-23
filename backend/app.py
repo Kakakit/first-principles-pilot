@@ -990,7 +990,7 @@ def attempt_band_path(key: str, payload: AttemptBandPathRequest):
         record = execution.get(key)
         if record.get('project_id') != payload.project_id or record.get('state') != 'COMPLETED':
             raise ValueError('请选择当前项目已完成的 SCF attempt')
-        manifest, _ = execution.bundle(record['bundle_id'], allow_dependencies=True)
+        manifest, _ = source_contracts.actual_inputs(record)
         if manifest.get('stage') != 'scf' or not source_contracts.electronic(record.get('evidence') or {}):
             raise ValueError('来源需要已确认电子收敛的 SCF')
         preview = artifacts.preview(key, 'POSCAR', 'head', 262144, True)
@@ -1855,6 +1855,22 @@ class ServerPreview(ServerConfig):
     node: str
     cores: Optional[int] = None
     reason: str = ''
+
+
+class ExternalVaspRequest(BaseModel):
+    project: dict
+    node_id: str
+    alias: str
+    path: str = Field(min_length=1, max_length=4096)
+
+
+@app.post('/api/external-vasp')
+def register_external_vasp(payload: ExternalVaspRequest):
+    from . import external_vasp
+    try:
+        return external_vasp.register(payload.project, payload.node_id, payload.alias, payload.path)
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get('/api/server')

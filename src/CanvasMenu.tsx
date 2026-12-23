@@ -27,7 +27,7 @@ export default function CanvasMenu({target,projectId,node,count,kinds,rows,edita
    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
    return()=>observer.disconnect();
  },[page,target]);
- const candidates=rows.filter(r=>r.node_id===node?.id&&r.state==='COMPLETED'&&r.path_schema==='fpilot.remote-attempt-path'&&!r.scan_batch_id);
+ const candidates=rows.filter(r=>r.node_id===node?.id&&r.state==='COMPLETED'&&(r.path_schema==='fpilot.remote-attempt-path'||r.path_schema==='fpilot.external-vasp.v1')&&!r.scan_batch_id);
  const ids=candidates.map(r=>r.id).join(',');
  useEffect(()=>{
    if(page!=='dos')return;

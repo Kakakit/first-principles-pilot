@@ -7,7 +7,7 @@ import json
 import math
 import re
 
-from . import source_files
+from . import source_files, external_vasp
 
 MODES = ('new', 'self', 'upstream', 'manual')
 FIXED = ('bands', 'dos', 'vasp-wannier')
@@ -120,6 +120,8 @@ def input_poscar_hash(record, manifest):
 
 def actual_inputs(record):
     from . import execution as ex
+    if external_vasp.external(record):
+        return external_vasp.actual_inputs(record)
     manifest, files = ex.bundle(record['bundle_id'], allow_dependencies=True)
     if record.get('final_incar'):
         files['INCAR'] = record['final_incar'].encode()
@@ -168,11 +170,15 @@ def eligible(record, mode, purpose, source_plan=None):
     reasons = []
     from . import execution as ex, recycle
     from .execution_modes import has_execution_receipt
-    if recycle.inactive('attempts', record.get('id', ''), record) or record.get('path_schema') != 'fpilot.remote-attempt-path' or not has_execution_receipt(record):
+    imported = external_vasp.external(record)
+    if recycle.inactive('attempts', record.get('id', ''), record) or not imported and (record.get('path_schema') != 'fpilot.remote-attempt-path' or not has_execution_receipt(record)):
         reasons.append('来源已回收或缺少实际运行记录')
     try:
         manifest, files = actual_inputs(record)
-        if manifest.get('node_id') != record.get('node_id') or ex.frozen_project(record['bundle_id']).get('id') != record.get('project_id'):
+        project = manifest.get('project_id') if imported else ex.frozen_project(record['bundle_id']).get('id')
+        if imported and record['state'] != 'COMPLETED':
+            reasons.append('外部目录未确认正常结束，请重新核验')
+        if manifest.get('node_id') != record.get('node_id') or project != record.get('project_id'):
             reasons.append('来源记录与实际冻结输入的项目或节点不同')
     except (ValueError, KeyError, OSError):
         return reasons + ['来源实际冻结输入不可读取']
@@ -198,8 +204,8 @@ def eligible(record, mode, purpose, source_plan=None):
 def compatibility(source_plan, record, report):
     if source_plan['electronic_usage'] == 'none' and 'WAVECAR' not in source_plan['required_files']:
         return {'blockers': [], 'differences': [], 'warnings': []}
-    _, old = actual_inputs(record)
-    return review_inputs(source_plan, old, report)
+    manifest, old = actual_inputs(record)
+    return review_inputs(source_plan, old, report, manifest)
 
 
 def same_wave_sampling(old, new):
@@ -208,7 +214,7 @@ def same_wave_sampling(old, new):
     return previous is not None and previous == sampling(new)[0]
 
 
-def review_inputs(source_plan, old, report):
+def review_inputs(source_plan, old, report, manifest=None):
     from . import restart_review
     if not set(source_plan['required_files']).intersection(('CHGCAR','WAVECAR')):
         return {'blockers': [], 'differences': [], 'warnings': [], 'checks': []}
@@ -217,7 +223,8 @@ def review_inputs(source_plan, old, report):
     except (KeyError, TypeError, ValueError, ArithmeticError):
         return {'blockers': [], 'differences': [], 'warnings': ['输入尚不完整，续算兼容性待核对'], 'checks': []}
     expected = (report.get('potcar') or {}).get('sha256')
-    same = hashlib.sha256(old['POTCAR']).hexdigest() == expected if old.get('POTCAR') and expected else None
+    previous = hashlib.sha256(old['POTCAR']).hexdigest() if old.get('POTCAR') else (manifest or {}).get('files',{}).get('POTCAR',{}).get('sha256')
+    same = previous == expected if previous and expected else None
     review['checks'].append(dict(field='POTCAR', before='来源赝势', after='本次赝势',
                                  status='待核对' if same is None else '一致' if same else '有差异'))
     if same is False:
@@ -270,7 +277,7 @@ def resolve(project, node_id, execution_scope=None, *, report=None):
             path = rec.get('remote_path_absolute', '')
         evidence = rec.get('evidence') or {}
         scientific = [r for r in reasons if r in SCIENTIFIC_REASONS]
-        candidates.append({'id': rec['id'], 'alias': rec.get('config', {}).get('alias'), 'node_id': rec.get('node_id'),
+        candidates.append({'id': rec['id'], 'external':external_vasp.external(rec), 'alias': rec.get('config', {}).get('alias'), 'node_id': rec.get('node_id'),
                            'state': rec['state'], 'job_id': rec.get('job_id'), 'created_at': rec.get('created_at', ''),
                            'eligible': not reasons, 'blockers': reasons, 'scientific_warnings':scientific,
                            'can_acknowledge': bool(reasons) and rec['state'] in ('COMPLETED','FAILED') and reasons==scientific,
@@ -282,7 +289,7 @@ def resolve(project, node_id, execution_scope=None, *, report=None):
                            **case_info(rec), 'observed_files': [f for f in checked['files'] if f['path'] in ('CONTCAR','POSCAR','CHGCAR','WAVECAR')] if checked else []})
     candidates.sort(key=lambda c: (c['created_at'], c['id']), reverse=True)
     scan_parent = policy['parent_id'] and parent and next(n for n in project['nodes'] if n['id'] == parent)['data']['kind'] == 'scan'
-    selected = value.get('attempt_id') or (None if scan_parent or value['mode']=='manual' else next((c['id'] for c in candidates if c['eligible']), None))
+    selected = value.get('attempt_id') or (None if scan_parent or value['mode']=='manual' else next((c['id'] for c in sorted(candidates, key=lambda c:c['external']) if c['eligible']), None))
     if not policy['required_files']:
         selected = None
     chosen = next((c for c in candidates if c['id'] == selected), None)
@@ -335,12 +342,12 @@ def bind(policy, record, report, verification_mode):
     old_manifest, old_files = actual_inputs(record)
     if policy['parent_id'] and (attempt_owner(record) != policy['parent_id'] or old_manifest.get('stage') != policy['parent_stage']):
         raise ValueError('来源 attempt 与直接上游不符')
-    review = review_inputs(policy, old_files, report)
+    review = review_inputs(policy, old_files, report, old_manifest)
     review['warnings']+=scientific_warnings(record,mode,{**policy,'draft':{}})
     if review['blockers']:
         raise ValueError('来源不兼容：'+'；'.join(review['blockers']))
     review['warnings'].extend(review['differences'])
-    path, alias = ex.attempt_path(record)['shell'], record['config']['alias']
+    path, alias = source_path(record), record['config']['alias']
     observed_files = source_files.snapshot(alias, path, policy['required_files'], ex.ssh, verification_mode)
     structure_name = policy['structure_file']
     if structure_name:
@@ -441,6 +448,7 @@ def bind(policy, record, report, verification_mode):
         role = {'POSCAR': 'structure', 'CONTCAR': 'structure', 'CHGCAR': 'charge', 'WAVECAR': 'wavefunction'}[name]
         roles[role] = {'attempt_id': record['id'], 'alias': alias, 'node_id': record['node_id'], 'file': name,
                        'source_path': path, 'metadata': info, 'source_bundle_id': record['bundle_id'],
+                       **({'external': True} if external_vasp.external(record) else {}),
                        'differences': review['differences']}
         if role == 'structure' and (report.get('poscar_scan') or report.get('selective_flags') or report.get('node_poscar')):
             # The scaled POSCAR is already immutable in the bundle. Recheck its
@@ -476,8 +484,32 @@ def freeze(project, node_id, report, verification_mode, execution_scope=None, *,
     return contract
 
 
+def source_path(record):
+    from . import execution as ex
+    if external_vasp.external(record):
+        return external_vasp.verify(record)
+    return ex.attempt_path(record)['shell']
+
+
+def verify_external_sources(contract):
+    from . import execution as ex, recycle
+    checked = {}
+    for role in contract['roles'].values():
+        if not role.get('external'):
+            continue
+        key = role['attempt_id']
+        if key not in checked:
+            record = ex.get(key)
+            if recycle.inactive('attempts', key, record):
+                raise ValueError('外部来源已回收，请重新选择')
+            checked[key] = (external_vasp.verify(record), record['bundle_id'], record['config']['alias'])
+        if checked[key] != (role['source_path'], role['source_bundle_id'], role['alias']):
+            raise ValueError('外部来源身份不匹配，请重新核验')
+
+
 def materialize(contract, alias):
     from . import execution as ex, recycle
+    verify_external_sources(contract)
     files = {}
     for role in contract['roles'].values():
         record = ex.get(role['attempt_id'])
@@ -492,6 +524,7 @@ def materialize(contract, alias):
         if fresh != role['metadata']:
             raise ValueError('冻结来源文件已变化，请重新审查')
         files[role['file']] = {**fresh, 'source_path': role['source_path'],
+                              **({'external': True} if external_vasp.external(record) else {}),
                               **({'usage': 'geometry-reference'} if role.get('usage') == 'geometry-reference' and (contract.get('poscar_scan') or contract.get('selective_flags') or contract.get('node_poscar')) and role['file'] in ('POSCAR', 'CONTCAR') else {})}
     if contract.get('wavefunction_header'):
         role = contract['roles']['wavefunction']

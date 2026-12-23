@@ -29,6 +29,8 @@ def _read(path, version, wannier):
 
 
 def frozen_note(record, root=None):
+    if record.get('path_schema')=='fpilot.external-vasp.v1':
+        return '外部登记 · '+record.get('remote_path_absolute','').rsplit('/',1)[-1]
     from .execution import ROOT
     key = record.get('bundle_id')
     if not isinstance(key, str) or not re.fullmatch('[a-f0-9]{64}', key):

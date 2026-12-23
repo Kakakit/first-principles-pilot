@@ -35,11 +35,15 @@ print('FPILOT_ENERGY='+json.dumps(result,separators=(',',':')))
 
 
 def identity(record):
+    from . import external_vasp
+    root=external_vasp.observation(record)['root'] if external_vasp.external(record) else execution.attempt_path(record)['shell']
     return {'attempt_id':record['id'],'host':record['config']['alias'],
-            'remote_path':execution.attempt_path(record)['shell'].rstrip('/')+'/OUTCAR','parser':1}
+            'remote_path':root.rstrip('/')+'/OUTCAR','parser':1}
 
 
 def command(record, cached=None):
+    from . import external_vasp
+    if external_vasp.external(record):external_vasp.verify(record)
     info=identity(record)
     cached={k:v for k,v in (cached or {}).items() if k not in ('cached','checked_epoch')}
     return (shlex.quote(remote_transport._interpreter(info['host']))+' -c '+shlex.quote(PARSER)+' '

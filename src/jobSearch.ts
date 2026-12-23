@@ -19,7 +19,7 @@ export function jobLocation(projects:Project[],row:ResultAttempt){
  const node=project?.nodes.find(n=>n.id===owner);
  if(!project||!node||node.data.kind==='structure'||node.data.kind==='analysis')return null;
  // Scan and Wannier run panels select batches or inputs, not an individual attempt.
- const run=!['COMPLETED','COMMAND_EXITED'].includes(row.state)&&node.data.kind!=='scan'&&node.data.kind!=='wannier90'&&!node.data.continuationBatchId;
+ const run=!['IMPORTED','COMPLETED','COMMAND_EXITED'].includes(row.state)&&node.data.kind!=='scan'&&node.data.kind!=='wannier90'&&!node.data.continuationBatchId;
  const route:TaskDestination={page:run?'run':'results',projectId:project.id,nodeId:node.id,attemptId:row.id,runScope:'node'};
  return {route,path:project.name+' / '+node.data.label};
 }

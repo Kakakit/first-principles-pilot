@@ -5,7 +5,7 @@ import {electronicFiles,restartSettings,type SourceDraft} from './restart';
 export type {SourceDraft} from './restart';
 
 type Candidate={
- id:string;node_id:string;node_label?:string;alias:string;state:string;job_id:string;created_at:string;remote_path?:string;
+ id:string;external?:boolean;node_id:string;node_label?:string;alias:string;state:string;job_id:string;created_at:string;remote_path?:string;
  parameter_summary?:string;case_index?:number;batch_reason?:string;scan_batch_id?:string;scan_case_id?:string;
  eligible:boolean;electronic_converged?:boolean;can_acknowledge?:boolean;scientific_warnings?:string[];
  blockers:string[];differences:string[];warnings:string[];verification_status:string;verified_at?:string;
@@ -18,7 +18,7 @@ type Props={scopeId?:string;allowSelf?:boolean;project:Project;nodeId:string;onC
 const unpinned={attempt_id:undefined,scan_batch_id:undefined,scan_case_id:undefined};
 function title(c:Candidate){
  const scan=c.scan_case_id?[c.batch_reason,'Case '+((c.case_index??0)+1),c.parameter_summary]:[];
- return [c.node_label,...scan,c.alias,c.job_id?'作业 '+c.job_id:'无作业号',c.created_at&&new Date(c.created_at).toLocaleString()].filter(Boolean).join(' · ');
+ return [c.node_label,...scan,c.alias,c.external?'外部登记':c.job_id?'作业 '+c.job_id:'无作业号',c.created_at&&new Date(c.created_at).toLocaleString()].filter(Boolean).join(' · ');
 }
 function presence(c:Candidate,file:string){
  if(c.verification_status==='UNVERIFIED')return '待核对';

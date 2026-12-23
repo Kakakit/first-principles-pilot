@@ -187,6 +187,10 @@ def lock(key):
 
 
 def _stage(record):
+    from . import external_vasp
+    if external_vasp.external(record):
+        manifest, files = external_vasp.actual_inputs(record)
+        return manifest['stage'], {'bundle_id':record['bundle_id'], 'incar':files['INCAR'].decode(), 'files':manifest['files']}
     if record.get('kind')=='wannier90':
         # Only this attempt's frozen bundle/snapshot supplies analysis lineage.
         snapshot=record.get('source_snapshot') or {};bundle={}
@@ -236,7 +240,7 @@ def source_catalog(project_id):
     rows=[]
     # None deliberately retains older records beyond the execution page's 100-row default.
     for record in ex.history(project_id,limit=None):
-        if record.get('recycled') or record.get('path_schema')!='fpilot.remote-attempt-path':continue
+        if record.get('recycled') or record.get('path_schema') not in ('fpilot.remote-attempt-path','fpilot.external-vasp.v1'):continue
         from .calculation_nodes import owner, case_info
         stage,_=_stage(record);node=nodes.get(owner(record),{})
         info=case_info(record)
@@ -265,14 +269,16 @@ def describe_sources(raw,project_id=None,refresh_files=False):
                          'poscar':poscar,'chosen_files':value.get('files') or {},'evidence':{},'state':'DRAFT'})
         elif value.get('kind')=='attempt':
             record=ex.get(value.get('attempt_id'))
-            if record.get('recycled') or record.get('path_schema')!='fpilot.remote-attempt-path':raise ValueError('来源已回收或路径不受支持')
+            if record.get('recycled') or record.get('path_schema') not in ('fpilot.remote-attempt-path','fpilot.external-vasp.v1'):raise ValueError('来源已回收或路径不受支持')
             assert_available('attempts',record['id'],record)
             if project_id and record.get('project_id')!=project_id:raise ValueError('来源不属于当前项目')
             stage,model=_stage(record);listing=(artifacts.refresh if refresh_files else artifacts.listing)(record['id'])
             rows.append({'id':record['id'],'project_id':record.get('project_id'),'kind':'attempt','attempt_id':record['id'],'owner_node_id':owner(record),'node_id':record.get('node_id'),
                          'stage':stage,'name':record.get('job_id') or ('已完成运行' if record['state']=='COMPLETED' else '未提交运行'),'alias':record['config']['alias'],
                          'state':record['state'],'evidence':record.get('evidence') or {},'input_summary':model,
-                         'remote_root':ex.attempt_path(record)['shell'],'files':[f for f in listing['files'] if f['path']==f['name']],
+                         'remote_root':artifacts._root(record) if record.get('path_schema')=='fpilot.external-vasp.v1' else ex.attempt_path(record)['shell'],
+                         **({'external':True} if record.get('path_schema')=='fpilot.external-vasp.v1' else {}),
+                         'files':[f for f in listing['files'] if f['path']==f['name']],
                          'needs_refresh':listing.get('needs_refresh',False),'host_state':listing.get('host_state','READY'),
                          'files_incomplete':listing.get('truncated',False),'refreshing':listing.get('refreshing',False),
                          'chosen_files':value.get('files') or {}})
@@ -361,6 +367,9 @@ def _input_request(record,dest,*,report_progress=False):
     manifest=p.selected_manifest(record['manifest'],record['sources'],record['options'])
     inputs={r['role']:[] for r in manifest['inputs']};local_copies={}
     for index,source in enumerate(record['sources']):
+        if source.get('external'):
+            from . import external_vasp
+            external_vasp.verify(ex.get(source['attempt_id']))
         for role in manifest['inputs']:
             fact=selected_input(role,source)
             if fact is None:
@@ -395,6 +404,7 @@ def _input_request(record,dest,*,report_progress=False):
                     local_copies[identity]=(str(target),digest.hexdigest())
                 item['path'],item['sha256']=local_copies[identity]
             else:
+                if source.get('external'):item['external']=True
                 item['remote_path']=source['remote_root'].rstrip('/')+'/'+name
                 item['mtime_epoch']=int(datetime.fromisoformat(fact['modified_at']).timestamp())
             inputs[role['role']].append(item)

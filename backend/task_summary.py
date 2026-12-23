@@ -5,7 +5,7 @@ from . import execution, scans, chain_runs
 from .input_display import frozen_note
 
 ATTEMPT_FIELDS=('id','node_id','owner_node_id','execution_scope','state','kind','created_at','updated_at','dispatch_started_at',
-    'job_id','tracking_error','tracking_checked_at','state_checked_at','path_schema','stage_slug','remote_path_absolute','remote_path','bundle_id','evidence',
+    'job_id','external_warnings','tracking_error','tracking_checked_at','state_checked_at','path_schema','stage_slug','remote_path_absolute','remote_path','bundle_id','evidence',
     'scan_batch_id','scan_case_id','case_index','batch_reason','parent_attempt_id','parameter_summary','project_id',
     'plot_source_attempt_id','band_attempt_id','node','cores','seed','chain_run_id','command_run_id','direct_runtime')
 

@@ -133,6 +133,8 @@ def delivery_summary(binding, manifest):
                 method = '结构快照'
             elif binding['location'] == 'local':
                 method = '回传本机'
+            elif source.get('external'):
+                method = '服务器独立副本（保留外部原件）'
             elif runs.remote.hamiltonian_copy_fallback(item):
                 method = '优先只读复用，可在服务器独立复制'
                 fallback[path] = item['size_bytes']

@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from filelock import FileLock
 
-from . import execution as ex, remote_paths, scans,remote_transport
+from . import execution as ex, remote_paths, scans,remote_transport, external_vasp
 from pymatgen.core import Lattice
 
 LATTICE_KEYS = ('lattice_a', 'lattice_b', 'lattice_c', 'lattice_alpha', 'lattice_beta', 'lattice_gamma', 'volume')
@@ -81,8 +81,14 @@ def _cell_composition(manifest, files):
     return None
 
 
+def _inputs(record):
+    if external_vasp.external(record):
+        return external_vasp.actual_inputs(record)
+    return ex.bundle(record['bundle_id'],allow_dependencies=True)
+
+
 def _atom_count(record):
-    _, files = ex.bundle(record['bundle_id'], allow_dependencies=True)
+    _, files = _inputs(record)
     raw = files.get('POSCAR') or files.get('POSCAR.reference')
     if not raw: return None
     lines = raw.decode(errors='replace').splitlines()
@@ -93,6 +99,9 @@ def _atom_count(record):
 
 
 def _extract(record):
+    if external_vasp.external(record):
+        info = external_vasp.observation(record)
+        return _metrics(record, info['summary'], info['hashes']['OUTCAR'])
     folder=ex.ROOT/'scan-metrics';folder.mkdir(parents=True,exist_ok=True)
     with FileLock(str(folder/(record['id']+'.lock')),timeout=190):
         return _extract_locked(record,folder/(record['id']+'.json'))
@@ -120,6 +129,10 @@ def _extract_locked(record,cache_path):
     if stamp:
         from .extension_protocol import atomic_json
         atomic_json(cache_path,{'identity':identity,'signature':json.loads(stamp.group(1)),'output':output})
+    return _metrics(record, output, sha)
+
+
+def _metrics(record, output, sha):
     def last(pattern):
         found = re.findall(pattern, output, re.M)
         return float(found[-1]) if found else None
@@ -132,7 +145,7 @@ def _extract_locked(record,cache_path):
     source = {'file':'OUTCAR','sha256':sha,'method':'bounded remote summary','host':record['config']['alias']}
     def scalar(value, unit):
         return {'value':value,'unit':unit,'source':source} if value is not None else None
-    manifest,_=ex.bundle(record['bundle_id'],allow_dependencies=True)
+    manifest,_=_inputs(record)
     return {'energy':scalar(energy,'eV/cell'), 'energy_per_atom':scalar(energy/atoms,'eV/atom') if energy is not None and atoms else None,
             'magnetization':scalar(magnetization,'mu_B/cell'), 'elapsed':scalar(seconds,'s'),
             'ionic_converged':bool(re.search(r'reached required accuracy',output)) if manifest.get('stage')=='relax' else None,
@@ -147,13 +160,13 @@ def compare(project_id, attempt_ids):
     def one(record):
         attempt_id=record['id']
         evidence=record.get('evidence') or {}
-        manifest,files=ex.bundle(record['bundle_id'],allow_dependencies=True)
+        manifest,files=_inputs(record)
         incar=files.get('INCAR',b'').decode(errors='replace')
         model_lines=[line.strip() for line in incar.splitlines() if re.match(r'\s*(GGA|LDAU|LDAUTYPE|LDAUL|LDAUU|LDAUJ|ISPIN|LSORBIT|LNONCOLLINEAR)\s*=',line)]
         row={'attempt_id':attempt_id,'node_id':record.get('node_id'),'state':record['state'],'job_id':record.get('job_id'),
              'stage':manifest.get('stage'),'geometry_sha256':manifest.get('geometry_sha256'),
              'cell_composition_sha256':_cell_composition(manifest,files),
-             'potcar_sha256':hashlib.sha256(files['POTCAR']).hexdigest() if 'POTCAR' in files else None,
+             'potcar_sha256':hashlib.sha256(files['POTCAR']).hexdigest() if 'POTCAR' in files else manifest.get('files',{}).get('POTCAR',{}).get('sha256'),
              'model_sha256':hashlib.sha256('\n'.join(sorted(model_lines)).encode()).hexdigest(),
              'scheduler_state':evidence.get('scheduler_state'),'program_done':evidence.get('vasp_timing') is True,
              'ediff_reached':evidence.get('ediff_reached'),'scientific_validation':evidence.get('scientific_validation','NOT_PERFORMED'),

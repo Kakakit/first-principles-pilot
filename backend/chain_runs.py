@@ -257,6 +257,7 @@ def _reuse(project, nodes, parents, ordered, reports, source_alias, choices, mod
             if attempt_owner(record) != parent:
                 continue
             candidate = {'attempt_id': record['id'], 'job_id': record.get('job_id'),
+                         'external': source_contracts.external_vasp.external(record),
                          'alias': record.get('config', {}).get('alias'), 'eligible': False,
                          'differences': [], 'reason': '', 'state': record['state']}
             try:
@@ -264,7 +265,7 @@ def _reuse(project, nodes, parents, ordered, reports, source_alias, choices, mod
                     raise ValueError('请先选择本次执行主机')
                 if candidate['alias'] != source_alias:
                     raise ValueError('来源主机与本次执行主机不同')
-                if record.get('path_schema') != 'fpilot.remote-attempt-path':
+                if record.get('path_schema') not in ('fpilot.remote-attempt-path', 'fpilot.external-vasp.v1'):
                     raise ValueError('来源不是受控的计算目录')
                 verdict = convergence(record, nodes[parent]['data']['kind'])
                 if verdict['status'] != 'CONVERGED':
@@ -278,16 +279,19 @@ def _reuse(project, nodes, parents, ordered, reports, source_alias, choices, mod
                         if review['blockers']:
                             raise ValueError('；'.join(review['blockers']))
                 from .source_files import snapshot
-                receipt = snapshot(source_alias, ex.attempt_path(record)['shell'], sorted(names), ex.ssh, mode)
+                path = source_contracts.source_path(record)
+                receipt = snapshot(source_alias, path, sorted(names), ex.ssh, mode)
+                if not manifest.get('files',{}).get('POTCAR'):
+                    raise ValueError('历史计算缺少 POTCAR，无法核对计算链赝势')
                 candidate.update(eligible=True, differences=_input_differences(draft, manifest, files),
-                                 evidence=verdict, files=receipt, source_path=ex.attempt_path(record)['shell'],
+                                 evidence=verdict, files=receipt, source_path=path,
                                  bundle_id=record['bundle_id'], verification_mode=mode)
                 frozen_reports[record['id']] = {'files': {k:v.decode() for k,v in files.items() if k in ('INCAR','POSCAR','KPOINTS')},
                                                'potcar': {'sha256': manifest['files']['POTCAR']['sha256']}}
             except (ValueError, KeyError, OSError) as exc:
                 candidate['reason'] = str(exc)
             candidates.append(candidate)
-        eligible = [item for item in candidates if item['eligible']]
+        eligible = sorted((item for item in candidates if item['eligible']), key=lambda c:c['external'])
         pins = {reports[key]['source_plan']['draft'].get('attempt_id') for key in ordered
                 if parents[key] == parent and reports[key].get('dependencies')}
         pins.discard(None)
@@ -924,7 +928,7 @@ def _advance(run_id,capacity_context=None):
                     actual = ex.get(binding['attempt_id'])
                     if (actual['state'] != 'COMPLETED' or actual.get('bundle_id') != binding['bundle_id'] or
                             actual.get('config', {}).get('alias') != binding['alias'] or
-                            ex.attempt_path(actual)['shell'] != binding['source_path']):
+                            source_contracts.source_path(actual) != binding['source_path']):
                         raise ValueError('冻结的历史来源状态或身份已变化')
                     files = snapshot(binding['alias'], binding['source_path'], sorted(binding['files']), ex.ssh, binding['verification_mode'])
                     if files != binding['files']:

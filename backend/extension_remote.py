@@ -201,7 +201,7 @@ def stage(record,directory,request):
                     source=remote_paths.shell_path(raw)
                     expected=str(item['size_bytes'])+':'+str(item['mtime_epoch'])
                     quoted=shlex.quote(target)
-                    link = linked_input(item)
+                    link = linked_input(item) and not item.get('external')
                     label = f"来源 {number} · {role} · {item['name']}"
                     copies.append('mkdir -p -- '+shlex.quote(str(Path(target).parent)))
                     if link:

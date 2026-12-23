@@ -13,8 +13,8 @@ function describe(row:ResultAttempt){
   :attemptName(row);
  const direct=commandMode(row.config)==='direct';
  const meta=[typeof row.seed==='string'&&channelLabel(row.seed),timeLabel(row.created_at),row.config?.alias,
-  row.job_id?'作业 '+row.job_id:direct?'直接运行':'暂无作业号'].filter(Boolean).join(' · ');
- const status=row.state==='COMPLETED'?(direct?'执行结束':'调度结束'):statusLabel(row.state);
+  row.path_schema==='fpilot.external-vasp.v1'?'外部登记':row.job_id?'作业 '+row.job_id:direct?'直接运行':'暂无作业号'].filter(Boolean).join(' · ');
+ const status=row.state==='COMPLETED'?(row.path_schema==='fpilot.external-vasp.v1'?'程序结束':direct?'执行结束':'调度结束'):statusLabel(row.state);
  const label=[title,meta,status].join(' · ');
  return {id:row.id,state:row.state,title,meta,status,label,
   search:[label,statusLabel(row.state),row.state,row.input_note,row.id].join(' ').toLowerCase()};

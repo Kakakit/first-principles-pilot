@@ -12,7 +12,7 @@ import time
 import uuid
 from pathlib import Path, PurePosixPath
 import numpy as np
-from . import execution, remote_paths, remote_transport, safe_files, recycle
+from . import execution, remote_paths, remote_transport, safe_files, recycle, external_vasp
 from .storage import ROOT
 
 VERSION = 2
@@ -21,7 +21,7 @@ CACHE = ROOT / 'compact-plot-data'
 
 def identity(record, kind):
     return execution.hashlib.sha256(json.dumps([VERSION, record['id'], record['config']['alias'],
-        execution.attempt_path(record)['shell'], kind]).encode()).hexdigest()
+        external_vasp.observation(record)['root'] if external_vasp.external(record) else execution.attempt_path(record)['shell'], kind]).encode()).hexdigest()
 
 
 def local(record, kind):
@@ -68,7 +68,8 @@ def script(record, kind, output):
               'for name in ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS","NUMEXPR_NUM_THREADS"):os.environ[name]='+repr(str(cores))+'\n'
               'import numpy as np\n'
               +source)
-    request = {'root': execution.attempt_path(record)['shell'], 'output': output, 'kind':kind,
+    from .source_contracts import source_path
+    request = {'root': source_path(record), 'external': external_vasp.external(record), 'output': output, 'kind':kind,
                'attempt_id':record['id'],'host':record['config']['alias']}
     source += '\nREQUEST='+repr(request)+'\n'+EXTRACT
     return _python_command(record['config']['alias'], source)
@@ -76,7 +77,7 @@ def script(record, kind, output):
 
 EXTRACT = r'''
 started=time.monotonic()
-root=Path(os.path.expandvars(REQUEST['root']));out=Path(os.path.expandvars(REQUEST['output']))
+root=Path(REQUEST['root'] if REQUEST.get('external') else os.path.expandvars(REQUEST['root']));out=Path(os.path.expandvars(REQUEST['output']))
 out.parent.mkdir(parents=True,exist_ok=True)
 work=out.parent/'arrays';work.mkdir(exist_ok=True)
 sources=[];before={}
