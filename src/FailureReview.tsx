@@ -9,7 +9,7 @@ import './failure-rules.css';
 
 const path='/api/failure-rules';
 type Report={automatic?:AutoStatus;recent:{label:string;state:string;attempt_id:string;history:{name:string;attempt_id:string}[]}[];rows:MatchRow[];plan?:Plan;frozen?:{version:string;plan:Plan}};
-type Props={assigned?:boolean;kind:'attempts'|'chains'|'scans';projectId:string;targetId:string;signature:string;onChanged:()=>void|Promise<void>};
+type Props={kind:'attempts'|'chains'|'scans';projectId:string;targetId:string;signature:string;onChanged:()=>void|Promise<void>};
 
 export function PlanPicker({value,onChange}:{value?:Plan;onChange:(p?:Plan)=>void}){
  const [plans,setPlans]=useState<Plan[]>([]),[error,setError]=useState('');
@@ -28,12 +28,30 @@ export function PlanPicker({value,onChange}:{value?:Plan;onChange:(p?:Plan)=>voi
  </div>;
 }
 
-export function FailureReview({assigned,kind,projectId,targetId,signature,onChanged}:Props){
+type Member={state?:string;attempt_id?:string|null;attempt_state?:string;dispatch_error?:string;rule_history?:unknown[];reuse?:unknown};
+type Group={id:string;state:string;failure_policy?:unknown}&({steps:Member[]}|{cases:Member[]});
+
+export function GroupFailureReview({group,projectId,onChanged}:Pick<Props,'projectId'|'onChanged'>&{group:Group}){
+ const chain='steps' in group;
+ const items=chain?group.steps:group.cases;
+ const automatic=!!(group.failure_policy as {auto_grant?:unknown}|undefined)?.auto_grant;
+ // A completed scan can still have exhausted NELM, NSW or the Wannier iteration limit.
+ const relevant=items.filter(item=>item.rule_history?.length||item.dispatch_error||
+  ['FAILED','UNKNOWN','BLOCKED'].includes(item.state||'')||
+  ['FAILED','UNKNOWN'].includes(item.attempt_state||'')||
+  (!chain&&item.state==='COMPLETED'&&item.attempt_id&&!item.reuse));
+ if(group.state==='FROZEN'||(!automatic&&!relevant.length))return null;
+ const signature=JSON.stringify([group.state,automatic,(automatic?items:relevant).map(i=>[i.state,i.attempt_state,i.attempt_id,i.rule_history?.length,i.dispatch_error])]);
+ return <FailureReview projectId={projectId} kind={chain?'chains':'scans'} targetId={group.id} signature={signature} onChanged={onChanged}/>;
+}
+
+export function FailureReview({kind,projectId,targetId,signature,onChanged}:Props){
  const lastReceipts=useRef<string|null>(null);
  const [open,setOpen]=useState(false),[plan,select]=useState<Plan>(),[data,setData]=useState<Report>();
  const [error,setError]=useState(''),[pending,setPending]=useState(false),[version,setVersion]=useState(0),[filter,setFilter]=useState('');
+ const read=kind!=='attempts'||open;
  useEffect(()=>{
-  if(!open&&!assigned)return;
+  if(!read)return;
   const controller=new AbortController();
   setPending(true);setError('');
   void requestJson(path+'/report',{kind,project_id:projectId,target_id:targetId,selection:plan},undefined,{signal:controller.signal})
@@ -50,25 +68,31 @@ export function FailureReview({assigned,kind,projectId,targetId,signature,onChan
    .catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));})
    .finally(()=>{if(!controller.signal.aborted)setPending(false);});
   return ()=>controller.abort();
- },[open,assigned,plan,version,kind,projectId,targetId,signature]);
+ },[read,plan,version,kind,projectId,targetId,signature]);
  useEffect(()=>{
   if(!open||pending||data?.automatic?.state!=='ACTIVE')return;
   const timer=setTimeout(()=>setVersion(n=>n+1),15000);
   return ()=>clearTimeout(timer);
  },[open,pending,data?.automatic?.state]);
- const rows=data?.rows||[],review=rows.filter(row=>row.decision==='review').length;
+ const rows=(data?.rows||[]).filter(row=>kind==='attempts'||row.cause!=='cancelled');
+ const review=rows.filter(row=>row.decision==='review').length;
+ const auto=data?.automatic;
+ const management=auto&&(!['FINISHED','REVOKED'].includes(auto.state)||auto.used>0||Object.keys(auto.blocked).length>0);
+ const suggestions=kind==='attempts'||rows.length>0;
+ if(!suggestions&&!error&&!data?.recent?.length&&!management&&(!open||data))return null;
  return <details className="fr fr-report" onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open);}}>
-  <summary>失败处理{data?' · '+rows.length+' 项异常 · '+review+' 项可预览':''}{data?.automatic&&' · 自动恢复'+autoLabel[data.automatic.state]}</summary>
+  <summary>{suggestions?<>失败处理{data?' · '+rows.length+' 项异常 · '+review+' 项可预览':''}{auto&&' · 自动恢复'+autoLabel[auto.state]}</>:
+   management?'自动恢复 · '+autoLabel[auto.state]:data?.recent?.length?'规则恢复记录 · '+data.recent.length+' 项':error?'处理记录读取失败':'匹配中…'}</summary>
   {open&&<>
    {data?.frozen?<p>冻结方案 · {data.frozen.plan.name} · 版本 {data.frozen.version.slice(0,8)}</p>:
-    <PlanPicker value={plan} onChange={p=>{select(p);setData(undefined);setFilter('');}}/>}
+    (suggestions||!data)&&<PlanPicker value={plan} onChange={p=>{select(p);setData(undefined);setFilter('');}}/>}
    {data?.automatic&&<GrantMonitor plan={data.plan} status={data.automatic} projectId={projectId} kind={kind} targetId={targetId} onUpdate={()=>setVersion(n=>n+1)}/>}
-   <div className="fr-actions">
+   {(suggestions||error)&&<div className="fr-actions">
     <button className="button" disabled={pending} onClick={()=>setVersion(n=>n+1)}>{pending?'匹配中…':'重新匹配'}</button>
     <select aria-label="按处理方式筛选" value={filter} onChange={e=>setFilter(e.target.value)}>
      <option value="">全部异常</option><option value="review">可预览</option><option value="notify">仅提醒</option><option value="manual">需核查</option>
     </select>
-   </div>
+   </div>}
    {error&&<p role="alert">{error}</p>}
    {!!data?.recent?.length&&<details><summary>规则恢复记录 · {data.recent.length} 项</summary>
     {data.recent.map(item=><div key={item.attempt_id} className="fr-note"><strong>{item.label} · {statusLabel(item.state)}</strong>

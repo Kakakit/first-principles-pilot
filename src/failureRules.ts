@@ -19,6 +19,7 @@ export type Rule={
 export type Plan={id:string;name:string;limit:number;rules:Rule[]};
 export type Library={plans:Plan[];revision:string};
 export type MatchRow={
+ cause?:string;
  item_id:string;attempt_id?:string;job_id?:string;label:string;state:string;stage:string;reason:string;
  matches?:string[];rule?:Rule;used?:number;decision:'manual'|'notify'|'review';stop?:string;
  facts?:Record<string,string|boolean|number|null>;history?:{name:string;attempt_id:string}[];
