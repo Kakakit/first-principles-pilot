@@ -62,3 +62,21 @@ class LibraryTests(unittest.TestCase):
         q = self.root/'O'/'POTCAR'; q.write_bytes(q.read_bytes().replace(b'LEXCH = PE',b'LEXCH = CA'))
         self.assertEqual(len(lib.catalog()['entries']), 1)
         self.assertEqual(lib.catalog()['skipped'], 1)
+
+    def test_manual_functional_uses_input_parser_and_layer_precedence(self):
+        shared={'values':{'XC_FUNCTIONAL':'LDA'},'manualIncarText':'GGA=PS\n'}
+        node={'values':{},'manualIncarText':'# zeolite input\nGGA = PE # PBE\n'}
+        defaults={'stageDefaults':{'XC_FUNCTIONAL':'PBE'}}
+        self.assertEqual(lib.resolve_functional({},defaults),{'functional':'PBE','source':'阶段默认值'})
+        self.assertEqual(lib.resolve_functional(shared,defaults)['functional'],'PBEsol')
+        self.assertEqual(lib.resolve_functional(shared,node),{'functional':'PBE','source':'节点覆盖 · 手动文本'})
+        self.assertEqual(lib.resolve_functional(shared,{'values':{'XC_FUNCTIONAL':'LDA'}})['functional'],'LDA')
+        self.assertEqual(lib.resolve_functional(shared,{'values':{}})['functional'],'PBEsol')
+        self.assertIsNone(lib.resolve_functional({'values':{}},{'values':{}})['functional'])
+
+    def test_quoted_blocks_do_not_override_functional_and_invalid_text_is_reported(self):
+        shared={'values':{'XC_FUNCTIONAL':'PBE'}}
+        node={'values':{},'manualIncarText':'WANNIER90_WIN="\nGGA=PS\n"\n'}
+        self.assertEqual(lib.resolve_functional(shared,node)['functional'],'PBE')
+        with self.assertRaisesRegex(ValueError,'未闭合'):
+            lib.resolve_functional(shared,{'values':{},'manualIncarText':'WANNIER90_WIN="\nGGA=PS\n'})

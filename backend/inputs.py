@@ -185,15 +185,16 @@ def _generate(project, node_id, context=None, *, live=False):
     from . import input_policy
     complete = incar_text.complete(local)
     inherited = case_inheritance(project, node)
-    layers = [("共享设置", shared.get("values", {}), shared.get('manualIncarText',''))]
+    layers = incar_text.form_layers(shared, local)
+    node_layer = layers.pop()
     if inherited: layers.append(("继承 case · " + inherited["snapshot"]["parameter_summary"], inherited["values"], ''))
     if inherited and kind != "relax": layers.append(("下游静态类型默认", {"NSW":"0", "IBRION":"-1"}, ''))
     if local.get("preset") == "basic":
-        layers.append(("阶段预设", {"IBRION": "2", "ISIF": "2"} if kind == "relax" else {"NSW": "0", "IBRION": "-1"}, ''))
+        layers.append(("旧版预设", {"IBRION": "2", "ISIF": "2"} if kind == "relax" else {"NSW": "0", "IBRION": "-1"}, ''))
     # Atom/element tables are node settings too; they outrank shared raw tags.
     if local.get('moments'): layers.append(('节点磁矩表', {'MAGMOM':None}, ''))
     if local.get('hubbard'): layers.append(('节点 Hubbard 表', {k:None for k in ('LDAUL','LDAUU','LDAUJ')}, ''))
-    layers.append(("节点覆盖", local.get("values", {}), local.get('manualIncarText','')))
+    layers.append(node_layer)
     try:
         if complete:
             complete_text, values, malformed = incar_text.complete_values(local)
@@ -360,7 +361,7 @@ def _generate(project, node_id, context=None, *, live=False):
     effective_potcar_provenance = options.get('potcar_provenance_id') if options.get('potcar_id') else project.get('sharedPotcar', {}).get('provenance_id')
     if not inherited and source_plan["electronic_usage"] == "fixed" and parent and calculation_kind(parent, project) == "scf":
         parent_layer = parent["data"].get("parameters", {})
-        parent_values = dict(shared.get("values", {}))
+        parent_values = {**parent_layer.get("stageDefaults", {}), **shared.get("values", {})}
         parent_values.update(parent_layer.get("values", {}))
         for tag in ("XC_FUNCTIONAL", "ENCUT", "ISPIN", "LDAU", "LSORBIT", "LNONCOLLINEAR", "SAXIS", "GGA_COMPAT"):
             if parent_values.get(tag) != values.get(tag):

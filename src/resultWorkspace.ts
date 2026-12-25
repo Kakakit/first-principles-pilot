@@ -28,10 +28,10 @@ export const taskTemplates=[
  {id:'relax-scf',name:'结构优化后自洽',description:'结构 → relax → SCF；下游绑定已完成的优化结果',kinds:['structure','relax','scf'],edges:[[0,1],[1,2]]},
  {id:'electronic',name:'能带与态密度',description:'结构 → SCF → bands / DOS；分支分别配置',kinds:['structure','scf','bands','dos'],edges:[[0,1],[1,2],[1,3]]}
 ] as const;
-export function taskProject(id:string,name?:string):Project {
+export function taskProject(id:string,name?:string,stages?:import('./stagePolicy').StageSettings):Project {
  const template=taskTemplates.find(t=>t.id===id);if(!template)throw new Error('未知任务模板');
  const project=newProject(name||template.name);
- project.nodes=template.kinds.map((kind,index)=>makeStep(kind as Kind,{x:60+index*270,y:kind==='dos'?340:140}));
+ project.nodes=template.kinds.map((kind,index)=>makeStep(kind as Kind,{x:60+index*270,y:kind==='dos'?340:140},undefined,stages));
  project.edges=template.edges.map(([a,b])=>({id:uid(),source:project.nodes[a].id,target:project.nodes[b].id}));
  return project;
 }

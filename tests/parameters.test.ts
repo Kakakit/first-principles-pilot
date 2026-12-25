@@ -7,7 +7,7 @@ const fixture=()=>JSON.parse(readFileSync(new URL('./fixtures/Si.structure.json'
 function sample(){const w=demoWorkspace();w.projects[0].nodes[0].data.structure=fixture();return w;}
 test('shared physics survives stage preset; node override and explicit unset have provenance',()=>{
  const w=sample(),p=w.projects[0],node=p.nodes[2];p.parameters={version:1,shared:{values:{ENCUT:'520',NSW:'100',ISPIN:'2'}}};node.data.parameters={values:{ENCUT:'600'},preset:'basic'};
- const e=effectiveParameters(p,node);assert.deepEqual(e.ENCUT,{value:'600',source:'节点覆盖'});assert.deepEqual(e.NSW,{value:'0',source:'阶段预设'});assert.equal(e.ISPIN.value,'2');
+ const e=effectiveParameters(p,node);assert.deepEqual(e.ENCUT,{value:'600',source:'节点覆盖'});assert.deepEqual(e.NSW,{value:'0',source:'旧版预设'});assert.equal(e.ISPIN.value,'2');
  node.data.parameters.values.ENCUT=null;assert.deepEqual(effectiveParameters(p,node).ENCUT,{value:null,source:'节点覆盖'});
  delete node.data.parameters.values.ENCUT;assert.deepEqual(effectiveParameters(p,node).ENCUT,{value:'520',source:'共享设置'});
 });
@@ -97,4 +97,31 @@ test('independent restart files drive recommendations and retain an explicit ove
  const dos=p.nodes.find(n=>n.data.kind==='dos')!;
  dos.data.sourceDraft={mode:'upstream',purpose:'charge',files:'charge',inherit_structure:false};
  assert.equal(effectiveParameters(p,dos).ICHARG.value,'11');
+});
+
+test('stage defaults follow new VASP and scan drafts, stay local and yield to explicit input',async()=>{
+ const {calculationDefaults}=await import('../src/scanNodes');
+ const {taskProject}=await import('../src/resultWorkspace');
+ const {copyDraftNode,typeSwitchPreview}=await import('../src/nodeTypes');
+ const stages={scf:{defaults:{ENCUT:'510',LCHARG:'false'}},relax:{defaults:{NSW:'80',IBRION:'1'}},dos:{defaults:{LORBIT:'10'}}};
+ const p=taskProject('electronic',undefined,stages),scf=p.nodes[1],dos=p.nodes[3];
+ stages.scf.defaults.ENCUT='900';
+ assert.deepEqual(effectiveParameters(p,scf).ENCUT,{value:'510',source:'阶段默认值'});
+ assert.equal(effectiveParameters(p,scf).LCHARG.value,'false');
+ assert.equal(effectiveParameters(p,copyDraftNode(p,dos)).LORBIT.value,'10');
+ assert.equal(effectiveParameters(p,dos).ENCUT.value,null);
+ const scan=makeStep('scan',undefined,undefined,stages);
+ assert.equal(effectiveParameters(p,scan).ENCUT.value,'900');
+ const preview=typeSwitchPreview(p,scf,'relax',stages.relax.defaults);
+ assert.deepEqual(preview.changes.find(c=>c.tag==='ENCUT'),{tag:'ENCUT',before:'510',after:null});
+ for(const switched of [calculationDefaults(scan,'relax',stages.relax.defaults),preview.node]){
+  const next=effectiveParameters(p,switched);
+  assert.equal(next.NSW.value,'80');assert.equal(next.IBRION.value,'1');assert.equal(next.ENCUT.value,null);
+ }
+ p.parameters={version:1,shared:{values:{ENCUT:'610'}}};
+ assert.equal(effectiveParameters(p,scf).ENCUT.value,'610');
+ scf.data.parameters!.values.ENCUT=null;
+ const saved=parseWorkspace(JSON.stringify({projects:[p],activeId:p.id})).projects[0];
+ assert.equal(effectiveParameters(saved,saved.nodes[1]).ENCUT.value,null);
+ assert.equal(saved.nodes[1].data.parameters?.stageDefaults?.ENCUT,'510');
 });

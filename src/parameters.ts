@@ -6,7 +6,7 @@ import type {StructureDocument} from './structure';
 import catalog from '../resources/vasp-parameter-catalog.json';
 export type ParameterValue=string|null;
 export type HubbardRow={l:string;u:string;j:string};
-export type ParameterLayer={values:Record<string,ParameterValue>;preset?:'none'|'basic';moments?:Record<string,ParameterValue>;hubbard?:Record<string,HubbardRow>;confirmed_custom_tags?:string[];manualIncarText?:string;incarMode?:'overlay'|'complete';completeIncarText?:string;completeIncarFilename?:string};
+export type ParameterLayer={stageDefaults?:Record<string,string>;values:Record<string,ParameterValue>;preset?:'none'|'basic';moments?:Record<string,ParameterValue>;hubbard?:Record<string,HubbardRow>;confirmed_custom_tags?:string[];manualIncarText?:string;incarMode?:'overlay'|'complete';completeIncarText?:string;completeIncarFilename?:string};
 export type ParameterProject={version:1;shared:ParameterLayer;templates?:{name:string;layer:ParameterLayer}[]};
 export type Definition={tag:string;label:string;unit?:string;type:'number'|'integer'|'enum'|'ediffg'|'vector3'|'locproj';choices?:[string,string][];allow_positive_integer?:boolean;positive?:boolean;min?:number;help:string;url:string;applies_to?:string[]};
 export const definitions:Definition[]=catalog.definitions as Definition[];
@@ -25,6 +25,10 @@ export function ionicCriterion(mode:string,magnitude:string):string|null {
 export function validateLayer(value:unknown):asserts value is ParameterLayer {
  const p=value as ParameterLayer;const text=(v:unknown)=>v===null||(typeof v==='string'&&v.length<=200);
  if(!p||!p.values||Array.isArray(p.values)||typeof p.values!=='object'||Object.keys(p.values).length>100||!Object.entries(p.values).every(([tag,v])=>text(v)||tag==='LOCPROJ'&&typeof v==='string'&&v.length<=8192)||p.preset!==undefined&&!['none','basic'].includes(p.preset))throw new Error('参数草稿格式无效。');
+ if(p.stageDefaults!==undefined){
+  if(!p.stageDefaults||typeof p.stageDefaults!=='object'||Array.isArray(p.stageDefaults)||Object.values(p.stageDefaults).some(v=>typeof v!=='string'))throw new Error('阶段默认值格式无效。');
+  validateLayer({values:p.stageDefaults});
+ }
  if(p.manualIncarText!==undefined&&(typeof p.manualIncarText!=='string'||new TextEncoder().encode(p.manualIncarText).length>262144))throw new Error('手动 INCAR 文本须不超过 256 KiB。');
  if(p.incarMode!==undefined&&!['overlay','complete'].includes(p.incarMode))throw new Error('INCAR 输入方式无效。');
  if(p.completeIncarText!==undefined&&(typeof p.completeIncarText!=='string'||new TextEncoder().encode(p.completeIncarText).length>262144||p.completeIncarText.includes('\0')))throw new Error('完整 INCAR 须为不超过 256 KiB 的普通文本。');
@@ -33,14 +37,16 @@ export function validateLayer(value:unknown):asserts value is ParameterLayer {
  if(p.moments&&(!Object.values(p.moments).every(text)||Object.keys(p.moments).length>1500))throw new Error('磁矩草稿格式无效。');
  if(p.hubbard&&(!Object.entries(p.hubbard).every(([k,v])=>/^[A-Z][a-z]?$/.test(k)&&v&&['l','u','j'].every(x=>typeof v[x as keyof HubbardRow]==='string'&&v[x as keyof HubbardRow].length<=200))))throw new Error('DFT+U 草稿格式无效。');
 }
-export type Effective={value:ParameterValue;source:'共享设置'|'阶段预设'|'节点覆盖'|'自动推荐'|'未设置'};
+export type Effective={value:ParameterValue;source:'共享设置'|'阶段默认值'|'旧版预设'|'节点覆盖'|'自动推荐'|'未设置'};
 export function effectiveParameters(project:Project,node:Step):Record<string,Effective> {
  const out:Record<string,Effective>={};const shared=project.parameters?.shared.values||{},local=node.data.parameters?.values||{};
  for(const d of definitions)out[d.tag]={value:null,source:'未设置'};
+ for(const [tag,value] of Object.entries(node.data.parameters?.stageDefaults||{}))out[tag]={value,source:'阶段默认值'};
  for(const [tag,value] of Object.entries(shared))out[tag]={value,source:'共享设置'};
+ // Retain the original input of legacy projects and imported recipes only.
  if(node.data.parameters?.preset==='basic'){
    const preset=calculationKind(node,project)==='relax'?{IBRION:'2',ISIF:'2'}:{NSW:'0',IBRION:'-1'};
-   for(const [tag,value] of Object.entries(preset))out[tag]={value,source:'阶段预设'};
+   for(const [tag,value] of Object.entries(preset))out[tag]={value,source:'旧版预设'};
  }
  for(const [tag,value] of Object.entries(local))out[tag]={value,source:'节点覆盖'};
  if(node.data.sourceDraft){

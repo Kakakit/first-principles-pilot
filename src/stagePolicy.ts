@@ -5,7 +5,13 @@ export const VASP_KINDS=['relax','scf','bands','dos','vasp-wannier'] as const;
 export function nextStageSequence(project:Project,kind:Kind){
   return project.stagePolicy==='kind-fixed-v1'?STAGE_SEQUENCES[kind]:Math.max(0,...project.nodes.map(n=>n.data.stageSequence||0))+1;
 }
-export function staticDefaults(kind:Kind):Record<string,string>{
+export type StageSettings=Record<string,{defaults?:Record<string,string>}>;
+export function staticDefaults(kind:Kind,defaults?:Record<string,string>):Record<string,string>{
+  const values=builtins(kind);
+  for(const tag of Object.keys(defaults??{}))delete values[tag];
+  return values;
+}
+function builtins(kind:Kind):Record<string,string>{
   if(kind==='relax')return {IBRION:'2'};
   return ['scf','bands','dos','vasp-wannier'].includes(kind)?{NSW:'0',IBRION:'-1',...(['bands','dos','vasp-wannier'].includes(kind)?{LORBIT:'11'}:{}),...(kind==='vasp-wannier'?{NCORE:'1',KPAR:'1',ISYM:'-1',LWANNIER90:'true',LWANNIER90_RUN:'false',LWRITE_MMN_AMN:'true'}:{})}:{};
 }

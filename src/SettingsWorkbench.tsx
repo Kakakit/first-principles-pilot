@@ -1,3 +1,4 @@
+import IncarTemplateSettings,{type TemplateProps} from './IncarTemplateSettings';
 import FailureRuleSettings from './FailureRuleSettings';
 import RecordPlaceholder from './RecordPlaceholder';
 import SetupChecklist,{checkedHost,rememberCheck,forgetCheck,useSetupData} from './SetupChecklist';
@@ -39,15 +40,16 @@ const shortcuts=[
  ['server','服务器工具环境','server-tools','PyW90 Wannier Python MPI 程序路径'],
  ['data','目录和备份恢复','backup-recovery','数据 路径 默认 工作区 备份 导入 导出 回收站 检查点'],
  ['data','高级运行环境','local-runtime','端口 缓存 耗时 诊断 Python 解释器 研究目录'],
- ['parameter-modules','INCAR 参数模块','modules-scf','INCAR 参数 模块 布局 阶段 分类'],
+ ['parameter-modules','INCAR 参数模块','modules-scf','INCAR 参数 模块 布局 阶段 默认值 tag 分类'],
+ ['incar-templates','个人 INCAR 模板','incar-templates','个人 模版 模板 参数 新建 导入'],
  ['config','POTCAR 库','potcar-settings','POTCAR 赝势 导入 维护'],
  ['operations','任务与监控','worker-settings','后台 自动 推进 周期 刷新 核数 并发 配额 上限'],
  ['extensions','扩展与环境','extension-settings','扩展 插件 安装 更新 环境'],
 ] as const;
 type Connection={workspace?:{ready:boolean};resolved:Record<string,string>;connected?:boolean;note:string;python?:{path:string;version:number[]}};
-type Props={workspacePath:string;onGuide:(focus?:string,alias?:string)=>void;onNewProject:(root:string)=>void;section:string;context?:SettingsContext;focus?:string;onSection:(id:string,focus?:string)=>void;
+type Props=TemplateProps & {workspacePath:string;onGuide:(focus?:string,alias?:string)=>void;onNewProject:(root:string)=>void;section:string;context?:SettingsContext;focus?:string;onSection:(id:string,focus?:string)=>void;
  onContext:(alias:string,program:string,replace?:boolean)=>void;onBack:()=>void;backup:ReactNode};
-export default function SettingsWorkbench({workspacePath,onGuide,onNewProject,section,context,focus,onSection,onContext,onBack,backup}:Props){
+export default function SettingsWorkbench({project,onTemplates,workspacePath,onGuide,onNewProject,section,context,focus,onSection,onContext,onBack,backup}:Props){
  const scroll=usePanelTransition<HTMLDivElement>(section);
  const requests=useRequestScope('settings');
  const [profiles,setProfiles]=useState<RegisteredProfile[]>([]),[settings,setSettings]=useState<WorkbenchSettings>(emptySettings),[base,setBase]=useState<ServerConfig>({});
@@ -206,6 +208,7 @@ export default function SettingsWorkbench({workspacePath,onGuide,onNewProject,se
  {section==='appearance'&&<><div id="theme-preferences"><AppearancePanel/></div>{defaultsFeedback}<section className="input-submit-card"><h3>显示偏好</h3><label>列表初始显示条数<select disabled={!defaultsLoaded} value={settings.history_limit} onChange={async e=>{const n=Number(e.target.value);try{setSettings(await requestJson('/api/workbench-settings',{history_limit:n},'PUT'));localStorage.setItem('fpilot-history-limit',String(n));window.dispatchEvent(new Event('fpilot:settings-changed'));setMessage('列表显示偏好已应用');}catch(e){setError(errorMessage(e));}}}>{[3,5,10].map(n=><option key={n}>{n}</option>)}</select></label><p>影响列表首次展开时的显示条数。</p></section></>}
  {section==='data'&&<><nav className="settings-jump" aria-label="数据与恢复分区"><button className="text-button" onClick={()=>onSection('data','data-directories')}>目录</button><button className="text-button" onClick={()=>onSection('data','backup-recovery')}>备份恢复</button><button className="text-button" onClick={()=>onSection('data','data-diagnostics')}>诊断</button></nav><div id="data-directories"><LocalSetup/>{defaultsLoaded?<p>新项目默认计算目录 · <code>{settings.workspace_root||'尚未设置'}</code> <button className="text-button" onClick={()=>guide(profile?'directory':'connection')}>前往服务器设置</button></p>:defaultsFeedback}</div><section className="input-submit-card" id="backup-recovery"><h3>工作区备份与恢复</h3>{backup}<button className="button" onClick={openRecycleBin}>打开回收站</button></section><details id="data-diagnostics" className="workbench-disclosure"><DisclosureLabel title="诊断和缓存"/><RemotePerformance/></details></>}
  {section==='failure-rules'&&<FailureRuleSettings key={focus} seedId={focus?.startsWith('failure-seed-')?focus.slice(13):undefined}/>}
+ {section==='incar-templates'&&<IncarTemplateSettings project={project} onTemplates={onTemplates}/>}
  {section==='parameter-modules'&&<PersonalModuleSettings key={focus} initialStage={focus?.replace(/^modules-/,'')}/>}
  {section==='config'&&<section className="input-submit-card" id="potcar-settings"><div id="setup-potcar"><h3>POTCAR 库</h3><PotcarLibrary maintenance species={[]} functional={null} onApply={()=>{}}/></div></section>}
  {section==='server'&&<>{defaultsFeedback}<div className="server-detail-heading"><div><h3>服务器与脚本</h3><p>选择服务器，依次检查连接、默认计算目录和运行脚本。</p></div></div><div data-action-field="settings.server" className="server-settings-layout"><aside className="server-list" aria-label="服务器列表">{profiles.map(p=><button className={config?.alias===p.alias?'selected':''} key={p.alias} disabled={busy} aria-pressed={config?.alias===p.alias} onClick={()=>select(p.alias,program)}><strong>{p.alias}</strong><span>{p.scheduler.toUpperCase()} · {p.runtime_complete?'已有登记方式':'使用导入脚本'}</span></button>)}<button className="button" disabled={busy} onClick={()=>setAdding(true)}>添加服务器</button><ServerRegistrationActions alias={config?.alias} disabled={busy} onChanged={value=>{if(config)forget(config.alias);requests.cancel('servers');setProfiles(value.registered_profiles);setBase(value.config);setLoaded(true);setServerError('');setMessage('服务器登记已更新；已有任务和脚本保留');}}/></aside><div className="server-detail">{serverError?<div><p role="alert" className="structure-error">服务器登记读取失败。{serverError}</p><button className="button" onClick={()=>void loadServers()}>重试读取服务器</button></div>:!loaded&&<RecordPlaceholder layout="list" label="正在读取服务器登记"/>}{missingServer?<p role="status">原服务器 <strong>{context?.alias}</strong> 已不在登记列表中。请选择另一台服务器，或恢复原登记。</p>:loaded&&!config&&<p>尚未登记服务器，请点击“添加服务器”，或恢复已移除的登记。</p>}{config&&<>

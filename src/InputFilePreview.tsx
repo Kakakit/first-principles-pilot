@@ -2,7 +2,10 @@ import {useIssueField} from './useActionCheck';
 import {useImperativeHandle,useMemo,useRef,useState} from 'react';
 import ParameterMatches from './ParameterMatches';
 import {indexIncar,incarMatches} from './parameterSearch';
-import type {ParameterLayer} from './parameters';
+import type {ParameterLayer,ParameterProject} from './parameters';
+import type {IncarTemplate} from './parameterModules';
+import {readIncarFile} from './incarDocument';
+import {openSettings} from './submissionDefaults';
 import type {Draft} from './InputPanel';
 import type {StructureDocument} from './structure';
 
@@ -11,8 +14,8 @@ export type FileReport={
  species?:string[];potcar_source?:string;potcar?:{records:{element:string;titel:string;enmax?:number}[]};
 };
 export type OpenIncar=(search?:string)=>void;
-type Props={openIncarRef?:React.Ref<OpenIncar>;personalFields?:Record<string,{label:string}>;report:FileReport|null;busy:boolean;error:string;layer:ParameterLayer;structure?:StructureDocument;draft:Draft;
- onLayer:(layer:ParameterLayer)=>void;onDraft:(update:(draft:Draft)=>Draft)=>void;bands:boolean};
+type Props={templates?:IncarTemplate[];projectTemplates?:ParameterProject['templates'];openIncarRef?:React.Ref<OpenIncar>;personalFields?:Record<string,{label:string}>;report:FileReport|null;busy:boolean;error:string;layer:ParameterLayer;structure?:StructureDocument;draft:Draft;
+ onLayer:(layer:ParameterLayer,remember?:boolean)=>void;onDraft:(update:(draft:Draft)=>Draft)=>void;bands:boolean};
 
 function constraintRows(structure:StructureDocument, poscar?:string){
  if(poscar){
@@ -75,9 +78,22 @@ export function meshFields(text:string,bands:boolean):Partial<Draft>{
  if(lines.length<4||lines.length>5||lines[1]!=='0'||!/^([gm])/i.test(lines[2])||grid.length!==3||grid.some(x=>!/^\d+$/.test(x)||Number(x)<1||Number(x)>1000)||shift.length!==3||shift.some(x=>!Number.isFinite(Number(x))))throw Error('需要 Gamma 或 Monkhorst-Pack 网格、三个正整数及可选的三分量位移。');
  return {weighted_kpoints:undefined,grid:grid.join(' '),center:/^g/i.test(lines[2])?'Gamma':'Monkhorst-Pack',mesh_shift:shift.join(' '),kmesh_info:undefined};
 }
-export default function InputFilePreview({openIncarRef,personalFields={},report,busy,error,layer,onLayer,structure,draft,onDraft,bands}:Props){
+export default function InputFilePreview({templates=[],projectTemplates=[],openIncarRef,personalFields={},report,busy,error,layer,onLayer,structure,draft,onDraft,bands}:Props){
  const [file,setFile]=useState('INCAR'),[query,setQuery]=useState(''),[message,setMessage]=useState('');
  useIssueField(field=>{if(field==="parameter.incar")setFile("INCAR");if(field==="input.constraints"||field==="input.poscar")setFile("POSCAR");if(field==="input.kpoints-edit")setFile("KPOINTS");});
+ const [applied,setApplied]=useState<{name:string;before:ParameterLayer;after:ParameterLayer}|null>(null);
+ function applyTemplate(key:string){
+  if(key==='manage'){openSettings('incar-templates');return;}
+  const [source,index]=key.split('/');
+  const item=source==='personal'?templates[Number(index)]:projectTemplates[Number(index)];
+  if(!item)return;
+  const after:ParameterLayer='incar' in item
+   ?{...layer,incarMode:'complete',completeIncarText:item.incar,completeIncarFilename:item.name}
+   :{...structuredClone(item.layer),stageDefaults:layer.stageDefaults};
+  setMessage('');setQuery('');setSearchOpen(false);
+  setApplied({name:item.name,before:layer,after});
+  onLayer(after,true);
+ }
  const [mode,setMode]=useState<'find'|'add'>('find');
  const [searchOpen,setSearchOpen]=useState(false);
  const searchInput=useRef<HTMLInputElement>(null);
@@ -146,7 +162,16 @@ export default function InputFilePreview({openIncarRef,personalFields={},report,
     if(searchOpen&&mode==='find'&&matches.length)selectTag(matches[0].tag);
     else setSearchOpen(true);
    }
-  }}/><button className="text-button" onClick={()=>upload.current?.click()}>导入 INCAR</button><input hidden ref={upload} type="file" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{if(f.size>262144)throw Error('文件超过 256 KiB。');const raw=await f.text();if(!raw.trim())throw Error('文件为空。');write(raw,f.name);}catch(err){setMessage(String(err));}}}/></div>
+  }}/><button className="text-button" onClick={()=>upload.current?.click()}>导入 INCAR</button>
+  <select className="template-picker" aria-label="应用个人模板" title="选择后应用到当前节点" value="" onChange={e=>applyTemplate(e.target.value)}>
+   <option value="" disabled>个人模板</option>
+   {templates.map((t,i)=><option key={i} value={'personal/'+i}>{t.name}</option>)}
+   {projectTemplates.length>0&&<optgroup label="原项目模板">{projectTemplates.map((t,i)=><option key={i} value={'project/'+i}>{t.name}</option>)}</optgroup>}
+   <option value="manage">新建或管理模板…</option>
+  </select>
+  <input hidden ref={upload} type="file" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{write(await readIncarFile(f),f.name);}catch(err){setMessage(String(err));}}}/>
+ </div>
+ {applied&&layer===applied.after&&<small role="status">已应用「{applied.name}」 <button className="text-button" onClick={()=>{onLayer(applied.before);setApplied(null);}}>撤销应用</button></small>}
  {searchOpen&&<div className="incar-search-results">
   {existing&&<div className="parameter-search-empty">第 {existing.line} 行已有 {query.trim().toUpperCase()}。<button type="button" className="text-button" onClick={()=>selectTag(query.trim().toUpperCase(),'find')}>去定位</button></div>}
   {!canSearch?<small>输入参数名，例如 ADDGRID。</small>

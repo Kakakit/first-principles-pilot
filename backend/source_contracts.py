@@ -548,7 +548,8 @@ def draft_differences(project, node_id, bundle_id):
     # Even invalid drafts must explain changes such as a PEAD conflict.
     if not current:
         node = next(n for n in project['nodes'] if n['id'] == node_id)
-        current = {k: {'value': str(v)} for k, v in {**project.get('parameters', {}).get('shared', {}).get('values', {}),
+        current = {k: {'value': str(v)} for k, v in {**node['data'].get('parameters', {}).get('stageDefaults', {}),
+                                                   **project.get('parameters', {}).get('shared', {}).get('values', {}),
                                                    **node['data'].get('parameters', {}).get('values', {})}.items() if v is not None}
     differences = []
     for name in sorted(set(current) | set(manifest.get('incar_tags', {}))):

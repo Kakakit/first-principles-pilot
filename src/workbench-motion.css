@@ -70,7 +70,7 @@
 
   /* Keep native details semantics. Older engines still toggle immediately. */
   @supports selector(details::details-content) and (interpolate-size:allow-keywords) {
-    .green-workbench details:not(.configuration-presets,.project-menu,.recent-visits,.workflow-templates) {
+    .green-workbench details:not(.project-menu,.recent-visits,.workflow-templates) {
       &::details-content {
         interpolate-size:allow-keywords;
         overflow:clip;

@@ -31,6 +31,25 @@ class InputTests(unittest.TestCase):
         for sequence, node in enumerate(self.project['nodes'], 1):
             node['data'].update(executionMode='vasp', stageSequence=sequence, stageSlug=node['data']['kind'])
 
+    def test_stage_defaults_enter_chain_and_frozen_files_without_overriding_manual_values(self):
+        from backend import chain_runs
+        layer = self.project['nodes'][1]['data']['parameters']
+        layer['stageDefaults'] = {'ENCUT':'500', 'NELM':'95', 'LWAVE':'false', 'LASPH':'true'}
+        layer['values']['LASPH'] = None
+        workflow, changes = chain_runs._workflow_project(self.project, ['c'])
+        preview = inputs.generate(workflow, 'c')
+        self.assertNotIn('LWAVE', changes['c'])
+        self.assertIn('LWAVE = .FALSE.', preview['files']['INCAR'])
+        self.assertEqual(preview['parameters']['NELM']['source'], '阶段默认值')
+        frozen = inputs.freeze(self.project, 'c', '默认值')
+        layer['stageDefaults']['NELM'] = '120'
+        text = inputs.frozen_preview(frozen['id'], 'p', 'c')['files']['INCAR']
+        self.assertIn('NELM = 95', text)
+        self.assertIn('ENCUT = 400', text)
+        self.assertNotIn('LASPH', text)
+        layer.update(incarMode='complete',completeIncarText='ENCUT = 777\n')
+        self.assertEqual(inputs.generate(self.project, 'c', live=True)['files']['INCAR'], 'ENCUT = 777\n')
+
     def test_preview_reads_saved_text_even_after_draft_and_library_change(self):
         result = inputs.freeze(self.project, 'c', '原始设置')
         self.project['parameters']['shared']['values']['ENCUT'] = '525'

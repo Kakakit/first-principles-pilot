@@ -170,7 +170,7 @@ def preview(project, source_batch_id, selections, name='后续 SCF', incar='', g
                      'stageSequence': 8 if project.get('stagePolicy') == 'kind-fixed-v1' else max(n['data']['stageSequence'] for n in project['nodes']) + 1,
                      'stageSlug': 'scf-followup', 'scanSpec': {'calculationKind': 'scf'}, 'continuationBatchId': key,
                      'sourceDraft': {'mode': 'upstream', 'purpose': 'charge', 'files': files, 'read_charge': files != 'structure'},
-                     'parameters': {'preset': 'basic', 'values': {'NSW': '0', 'IBRION': '-1'}, 'manualIncarText': incar}}}
+                     'parameters': {'values': {'NSW': '0', 'IBRION': '-1'}, 'manualIncarText': incar}}}
     request = {'id': key, 'project': project, 'source_batch_id': source_batch_id, 'selections': selections,
                'node': node, 'edge': {'id': uuid.uuid4().hex, 'source': parent['id'], 'target': node_id},
                'options': {'grid': grid.strip(), 'center': center, 'files': files, 'acknowledge_differences': acknowledge_differences}}

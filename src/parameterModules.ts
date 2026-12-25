@@ -3,19 +3,20 @@ import {requestJson,errorMessage} from './apiClient';
 
 export type PersonalField = {tag:string; label:string; kind:'text'|'boolean'|'list'; choices:[string,string][]};
 export type PersonalModule = {id:string; name:string; tags:string[]};
-export type Layout = {shown:string[]; hidden:string[];order?:string[];members?:Record<string,string[]>};
-export type Library = {modules:PersonalModule[];fields:Record<string,PersonalField>;stages:Record<string,Layout>};
+export type IncarTemplate={name:string;incar:string};
+export type Layout = {defaults?:Record<string,string>;shown:string[]; hidden:string[];order?:string[];members?:Record<string,string[]>};
+export type Library = {templates?:IncarTemplate[];modules:PersonalModule[];fields:Record<string,PersonalField>;stages:Record<string,Layout>};
 const empty:Library={modules:[],fields:{},stages:{}};
 export const defaultLayout:Layout={shown:[],hidden:[]};
 const endpoint='/api/workbench-settings';
 const listeners=new Set<()=>void>();
-let state={library:empty,revision:0,ready:false,busy:false,message:''};
+let state={library:empty,workspaceRoot:'$HOME/fpilot',revision:0,ready:false,busy:false,message:''};
 function publish(next:Partial<typeof state>){
  state={...state,...next};listeners.forEach(fn=>fn());
 }
 function subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn);};}
-function accept(saved:{parameter_modules?:Library;parameter_modules_revision?:number}){
- publish({library:saved.parameter_modules??empty,revision:saved.parameter_modules_revision??0,ready:true});
+function accept(saved:{workspace_root?:string;parameter_modules?:Library;parameter_modules_revision?:number}){
+ publish({workspaceRoot:saved.workspace_root||'$HOME/fpilot',library:saved.parameter_modules??empty,revision:saved.parameter_modules_revision??0,ready:true});
 }
 export async function reloadLibrary(){
  if(state.busy)return;
@@ -25,7 +26,13 @@ export async function reloadLibrary(){
  finally{publish({busy:false});}
 }
 export function useModuleLibrary(){
- useEffect(()=>{void reloadLibrary();const focus=()=>{void reloadLibrary();};window.addEventListener('focus',focus);return ()=>window.removeEventListener('focus',focus);},[]);
+ useEffect(()=>{
+  if(!state.ready)void reloadLibrary();
+  const refresh=()=>{void reloadLibrary();};
+  window.addEventListener('focus',refresh);
+  window.addEventListener('fpilot:settings-changed',refresh);
+  return ()=>{window.removeEventListener('focus',refresh);window.removeEventListener('fpilot:settings-changed',refresh);};
+ },[]);
  return useSyncExternalStore(subscribe,()=>state);
 }
 export async function updateLibrary(change:(lib:Library)=>Library,baseRevision=state.revision){
@@ -47,7 +54,7 @@ export function legacyLibrary():Library|null{
 }
 export function importLegacy(lib:Library,legacy:Library):Library{
  const modules=[...lib.modules,...legacy.modules.filter(m=>!lib.modules.some(global=>global.id===m.id))];
- return {modules,fields:{...legacy.fields,...lib.fields},stages:{...legacy.stages,...lib.stages}};
+ return {...lib,modules,fields:{...legacy.fields,...lib.fields},stages:{...legacy.stages,...lib.stages}};
 }
 export function toggleMember(values:string[],value:string){
  return values.includes(value)?values.filter(item=>item!==value):[...values,value];
@@ -84,7 +91,11 @@ export function copyStageLayout(lib:Library,source:string,targets:string[]):Libr
  }
  const stages={...lib.stages};
  for(const target of targets){
-  if(target!==source)stages[target]=structuredClone({...layout,members});
+  if(target===source)continue;
+  const copy=structuredClone({...layout,members});
+  delete copy.defaults;
+  if(stages[target]?.defaults)copy.defaults=stages[target].defaults;
+  stages[target]=copy;
  }
  return {...lib,stages};
 }

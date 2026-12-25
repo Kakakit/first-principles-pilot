@@ -51,3 +51,15 @@ class PersonalModuleSettingsTests(unittest.TestCase):
         tags, duplicates, malformed = incar_text.parse(output)
         self.assertEqual((tags['LOCPROJ'], duplicates, malformed), (value, [], []))
         self.assertIsNone(parameter_catalog.projection_sites('1 : d : Pr\nENCUT = 10'))
+
+    def test_stage_defaults_and_named_templates(self):
+        template = {'name':'自洽', 'incar':'ENCUT = 510\nLCHARG = .FALSE.\n'}
+        layout = {'shown':[], 'hidden':[], 'defaults':{'ENCUT':'500','LCHARG':'false'}}
+        library = {'modules':[], 'fields':{}, 'stages':{'scf':layout}, 'templates':[template]}
+        with tempfile.TemporaryDirectory() as temp, patch.object(workbench_settings, 'ROOT', Path(temp)):
+            app.workbench_settings_save({'parameter_modules_revision':0, 'parameter_modules':library})
+            for change in [{'templates':[template,template]}, {'templates':[dict(template,incar=' ')]},
+                           {'stages':{'scf':dict(layout, defaults={'ENCUT':'2\nNSW=5'})}}]:
+                with self.assertRaises(HTTPException):
+                    app.workbench_settings_save({'parameter_modules_revision':1,'parameter_modules':{**library,**change}})
+            self.assertEqual(app.workbench_settings_read()['parameter_modules'],library)

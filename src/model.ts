@@ -35,8 +35,11 @@ export const uid = () => crypto.randomUUID();
 export function slugify(value:string):string {
   return value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64);
 }
-export function makeStep(kind: Kind, position = { x: 80, y: 80 }, stageSequence=STAGE_SEQUENCES[kind]): Step {
-  return { id: uid(), type: 'step', position, data: { kind, label: catalog[kind].label, note: '', executionMode:kind==='analysis'?'analysis':kind==='program'?'program':kind==='scan'?'scan':kind==='wannier90'?'wannier90':'vasp', stageSequence, stageSlug:kind, ...(kind==='scan'?{scanSpec:{calculationKind:'scf'},parameters:{values:staticDefaults('scf')}}:{}), ...(Object.keys(staticDefaults(kind)).length?{parameters:{values:staticDefaults(kind)}}:{}), params: kind==='program'||kind==='analysis'?{}:kind === 'structure' ? { material: '未指定' } : { functional: 'PBE', encut: '', kmesh: '', spin: '未设置' } } };
+export function makeStep(kind: Kind, position = { x: 80, y: 80 }, stageSequence=STAGE_SEQUENCES[kind],stages?:import('./stagePolicy').StageSettings): Step {
+  const stage=kind==='scan'?'scf':kind;
+  const defaults=stages?.[stage]?.defaults;
+  const parameters=defaults?{values:staticDefaults(stage,defaults),stageDefaults:{...defaults}}:{values:staticDefaults(stage)};
+  return { id: uid(), type: 'step', position, data: { kind, label: catalog[kind].label, note: '', executionMode:kind==='analysis'?'analysis':kind==='program'?'program':kind==='scan'?'scan':kind==='wannier90'?'wannier90':'vasp', stageSequence, stageSlug:kind, ...(kind==='scan'?{scanSpec:{calculationKind:'scf'}}:{}), ...(defaults||Object.keys(parameters.values).length?{parameters}:{}), params: kind==='program'||kind==='analysis'?{}:kind === 'structure' ? { material: '未指定' } : { functional: 'PBE', encut: '', kmesh: '', spin: '未设置' } } };
 }
 export function newProject(name: string, demo = false): Project {
   const nodes = demo ? [makeStep('structure', {x: 40, y: 190},1), makeStep('relax', {x: 310, y: 190},2), makeStep('scf', {x: 580, y: 190},3), makeStep('bands', {x: 850, y: 85},4), makeStep('dos', {x: 850, y: 295},5)] : [makeStep('structure',undefined,1)];
@@ -139,7 +142,7 @@ export function mergeWorkspace(current: Workspace, imported: Workspace, workspac
   const projects = imported.projects.map(p=>{
     const ids = new Map(p.nodes.map(n=>[n.id,uid()]));
     const id=uid(),base=(p.remoteSlug||slugify(p.name)||'project').slice(0,55).replace(/-+$/,'');
-    return {...p,id,remotePathPolicy:COMPACT_PATH_POLICY,remoteWorkspaceRoot:workspaceRoot,remoteDirectories:{},stagePolicy:'kind-fixed-v1' as const,remoteSlug:`${base}-${id.slice(0,8)}`,name:`${p.name.slice(0,190)} · 导入`,nodes:p.nodes.map(n=>{const data=clearExecutionBindings(n.data);if(Object.keys(staticDefaults(data.kind)).length)data.parameters={...data.parameters,values:{...staticDefaults(data.kind),...data.parameters?.values}};data.stageSequence=STAGE_SEQUENCES[data.kind];const origin=data.structureOrigin as StructureOrigin|undefined,originNode=typeof data.structureOriginNodeId==='string'?data.structureOriginNodeId:origin?.project_id===p.id?origin.node_id:undefined;if(originNode&&ids.has(originNode))data.structureOriginNodeId=ids.get(originNode);else delete data.structureOriginNodeId;return {...n,id:ids.get(n.id)!,data};}),edges:p.edges.map(e=>({...e,id:uid(),source:ids.get(e.source)!,target:ids.get(e.target)!}))};
+    return {...p,id,remotePathPolicy:COMPACT_PATH_POLICY,remoteWorkspaceRoot:workspaceRoot,remoteDirectories:{},stagePolicy:'kind-fixed-v1' as const,remoteSlug:`${base}-${id.slice(0,8)}`,name:`${p.name.slice(0,190)} · 导入`,nodes:p.nodes.map(n=>{const data=clearExecutionBindings(n.data);if(Object.keys(staticDefaults(data.kind)).length)data.parameters={...data.parameters,values:{...staticDefaults(data.kind,data.parameters?.stageDefaults),...data.parameters?.values}};data.stageSequence=STAGE_SEQUENCES[data.kind];const origin=data.structureOrigin as StructureOrigin|undefined,originNode=typeof data.structureOriginNodeId==='string'?data.structureOriginNodeId:origin?.project_id===p.id?origin.node_id:undefined;if(originNode&&ids.has(originNode))data.structureOriginNodeId=ids.get(originNode);else delete data.structureOriginNodeId;return {...n,id:ids.get(n.id)!,data};}),edges:p.edges.map(e=>({...e,id:uid(),source:ids.get(e.source)!,target:ids.get(e.target)!}))};
   });
   if(current.projects.length+projects.length>100) throw new Error('最多保存 100 个项目，请先导出备份并整理。');
   return {...current,activeId:projects[0].id,projects:[...current.projects,...projects]};

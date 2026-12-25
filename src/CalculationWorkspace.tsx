@@ -18,8 +18,7 @@ type Part='physics'|'source'|'files';
 type Props={
   onContinuationCreated?:(result:ContinuationCreated)=>void;
   onProject:(project:Project)=>void;project:Project;nodeId:string;view:'config'|'run';bundleId?:string;configPart?:Part;
-  onLayer:(nodeId:string|null,layer:ParameterLayer)=>void;
-  onTemplates:(templates:NonNullable<NonNullable<Project['parameters']>['templates']>)=>void;
+  onLayer:(nodeId:string|null,layer:ParameterLayer,remember?:boolean)=>void;
   onSource:(nodeId:string,value:SourceDraft)=>void;
   onDraft:NonNullable<Parameters<typeof InputPanel>[0]['onDraft']>;
   onSharedPotcar:NonNullable<Parameters<typeof InputPanel>[0]['onSharedPotcar']>;

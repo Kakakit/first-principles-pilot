@@ -10,13 +10,11 @@ from .storage import ROOT
 
 def resolve_functional(shared, node):
     """Use the input generator's precedence and INCAR parser, without file I/O."""
-    from .incar_text import resolve, complete, complete_values
+    from .incar_text import resolve, complete, complete_values, form_layers
     if complete(node):
         _, values, _ = complete_values(node)
         return {'functional': values.get('XC_FUNCTIONAL'), 'source': '完整手动 INCAR'}
-    layers = [(label, layer.get('values', {}), layer.get('manualIncarText', ''))
-              for label, layer in [('共享设置', shared), ('节点覆盖', node)]]
-    values, origins, _, _ = resolve(layers)
+    values, origins, _, _ = resolve(form_layers(shared, node))
     return {'functional': values.get('XC_FUNCTIONAL'),
             'source': origins.get('XC_FUNCTIONAL', '未设置')}
 

@@ -90,7 +90,9 @@ def inheritance(project, node):
         values[tag] = raw
     old_project = ex.frozen_project(record['bundle_id'])
     old_node = next(n for n in old_project['nodes'] if n['id'] == record['node_id'])
-    function = old_node['data'].get('parameters', {}).get('values', {}).get('XC_FUNCTIONAL') or old_project.get('parameters', {}).get('shared', {}).get('values', {}).get('XC_FUNCTIONAL')
+    layer = old_node['data'].get('parameters', {})
+    function = {**layer.get('stageDefaults', {}), **old_project.get('parameters', {}).get('shared', {}).get('values', {}),
+                **layer.get('values', {})}.get('XC_FUNCTIONAL')
     if function: values['XC_FUNCTIONAL'] = function
     species = manifest.get('species') or list(dict.fromkeys(a['element'] for a in sources.structure_geometry(files.get('POSCAR', files.get('POSCAR.reference')))['atoms']))
     def sequence(tag):

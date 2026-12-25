@@ -19,12 +19,16 @@ export function copyCalculationDraft(data:Step['data']):Step['data'] {
  if(data.wannierDrafts){clean.wannierDrafts=structuredClone(data.wannierDrafts);clean.activeWannierDraft=data.activeWannierDraft;}
  return clean;
 }
-export function calculationDefaults(node:Step,kind:CalculationKind):Step{
+export function calculationDefaults(node:Step,kind:CalculationKind,stageDefaults?:Record<string,string>):Step{
  const values={...node.data.parameters?.values};
- if(kind==='relax'){if(!(Number(values.NSW)>0))values.NSW=null;if(!['1','2','3'].includes(values.IBRION||''))values.IBRION='2';}
- else Object.assign(values,staticDefaults(kind));
+ if(kind==='relax'){
+  if(stageDefaults?.NSW&&(values.NSW===undefined||values.NSW==='0'))delete values.NSW;
+  else if(!(Number(values.NSW)>0))values.NSW=null;
+  if(stageDefaults?.IBRION&&(values.IBRION===undefined||values.IBRION==='-1'))delete values.IBRION;
+  else if(!['1','2','3'].includes(values.IBRION||''))values.IBRION='2';
+ }else Object.assign(values,staticDefaults(kind,stageDefaults));
  const data=clearExecutionBindings(node.data);
- return {...node,data:{...data,scanSpec:{calculationKind:kind},parameters:{...data.parameters,values}}};
+ return {...node,data:{...data,scanSpec:{calculationKind:kind},parameters:{...data.parameters,stageDefaults,values}}};
 }
 export function upgradeScan(project:Project,node:Step):Project {
  const parents=project.edges.filter(e=>e.target===node.id);

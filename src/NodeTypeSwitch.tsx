@@ -7,7 +7,7 @@ import type {VaspKind} from './nodeTypes';
 import {VASP_KINDS} from './stagePolicy';
 
 type Eligibility={can_switch:boolean;reasons:string[]};
-export default function NodeTypeSwitch({project,node,disabled,onApply,onCopy}:{project:Project;node:Step;disabled:boolean;onApply:(node:Step)=>void;onCopy:()=>void}){
+export default function NodeTypeSwitch({stages,project,node,disabled,onApply,onCopy}:{stages?:import('./stagePolicy').StageSettings;project:Project;node:Step;disabled:boolean;onApply:(node:Step)=>void;onCopy:()=>void}){
   const [eligibility,setEligibility]=useState<Eligibility|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[target,setTarget]=useState<VaspKind|null>(null);
   const mounted=useRef(true),context=useRef('');
   context.current=project.id+':'+project.updatedAt+':'+node.id;
@@ -28,7 +28,7 @@ export default function NodeTypeSwitch({project,node,disabled,onApply,onCopy}:{p
     document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus();};
   },[target,busy]);
   if(!VASP_KINDS.includes(node.data.kind as VaspKind))return null;
-  const preview=target?typeSwitchPreview(project,node,target):null;
+  const preview=target?typeSwitchPreview(project,node,target,stages?.[target]?.defaults):null;
   const apply=async()=>{
     if(!preview||disabled||busy)return;
     setBusy(true);setError('');

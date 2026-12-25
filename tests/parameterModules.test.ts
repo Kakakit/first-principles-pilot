@@ -47,3 +47,10 @@ test('moving across modules deduplicates the destination and retains stage indep
  assert.equal(cleaned.stages.dos.members?.['custom:mine'],undefined);
  assert.deepEqual(base.stages.dos.members?.['0'],['ENCUT','EDIFF','NELM']);
 });
+
+test('copy layout never transfers or removes stage defaults',()=>{
+ const source={...base,stages:{scf:{...base.stages.scf,defaults:{ENCUT:'520'}},dos:{...base.stages.dos,defaults:{ENCUT:'400'}}}};
+ const result=copyStageLayout(source,'scf',['dos','bands']);
+ assert.deepEqual(result.stages.dos.defaults,{ENCUT:'400'});
+ assert.equal(result.stages.bands.defaults,undefined);
+});

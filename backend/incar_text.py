@@ -44,6 +44,13 @@ def semantic(tag, value):
     return value.strip()
 
 
+def form_layers(shared, node):
+    """The node snapshots stage defaults, so saved and frozen drafts never read live settings."""
+    return [('阶段默认值', node.get('stageDefaults', {}), ''),
+            ('共享设置', shared.get('values', {}), shared.get('manualIncarText', '')),
+            ('节点覆盖', node.get('values', {}), node.get('manualIncarText', ''))]
+
+
 def resolve(layers):
     """(label, form values, optional text), in increasing layer precedence."""
     values, origins, active, documents = {}, {}, {}, []

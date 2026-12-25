@@ -286,9 +286,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .parameter-workspace p{line-height:1.6}
 .parameter-workspace label{display:flex;flex-direction:column;gap:6px}
 .parameter-workspace input,.parameter-workspace select{padding:8px;border:1px solid var(--color-border);background:var(--color-surface);border-radius:var(--radius);font:inherit;min-width:0;width:100%;color:var(--color-text)}
-.parameter-presets{display:flex;gap:20px;align-items:center;margin:18px 0;padding:14px;background:var(--color-surface-raised);border-radius:var(--radius)}
-.personal-templates{padding:14px;border:1px solid var(--color-border);border-radius:var(--radius);margin-bottom:16px}
-.personal-templates .button{margin:8px 8px 0 0}
 .text-button{background:none;border:0;padding:4px;cursor:pointer;color:var(--color-accent);white-space:nowrap}
 .parameter-card summary{color:var(--color-muted-text);font-size:var(--font-secondary);cursor:pointer}
 .parameter-tables{margin-top:22px}
@@ -300,7 +297,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .criterion{display:flex;gap:8px;flex-wrap:wrap}
 .criterion>select,.criterion>label{flex:1;min-width:150px}
 @media(max-width:1000px){.parameter-grid{grid-template-columns:1fr}
-.parameter-presets{display:block}
 .parameter-workspace{padding:14px}
 }
 .crystal-legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px 16px;background:var(--color-surface)}
@@ -580,9 +576,6 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .parameter-heading h2,.input-workspace h2{font-size:var(--ui-title);margin:0 0 8px}
 .parameter-workspace p,.input-workspace p{line-height:1.65}
 .parameter-workspace small,.parameter-origin,.parameter-card details{font-size:var(--font-secondary)}
-.configuration-presets{margin:8px 0 14px}
-.configuration-presets .parameter-presets{margin:12px 0;padding:12px}
-.configuration-presets .personal-templates{margin:10px 0}
 .parameter-workspace details>summary,.input-workspace details>summary{cursor:pointer;font-size:var(--font-size);padding:9px 10px;background:var(--color-accent-soft);border-radius:var(--radius)}
 .parameter-workspace details>p{padding:0 10px}
 .input-workspace{padding:20px 22px}
@@ -739,7 +732,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--color-border);bo
 .parameter-group-nav button{border:1px solid var(--color-border);background:var(--color-surface-raised);border-radius:var(--radius);padding:9px 13px;font-size:var(--font-size);min-height:38px}
 .parameter-group-nav button.active{color:var(--color-accent);border-color:var(--color-border);background:var(--color-accent-soft);font-weight:600}
 .parameter-card-title strong{font-size:var(--font-size)}
-.parameter-origin,.parameter-card details,.configuration-presets,.parameter-checks p,.parameter-tables p{font-size:var(--font-secondary);line-height:1.7}
+.parameter-origin,.parameter-card details,.parameter-checks p,.parameter-tables p{font-size:var(--font-secondary);line-height:1.7}
 .parameter-card summary{font-size:var(--font-secondary);padding:6px 0}
 .parameter-error-summary{padding:13px 16px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-warning-soft);margin:12px 0}
 .parameter-error-summary .text-button{display:block;text-align:left;white-space:normal}

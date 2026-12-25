@@ -38,3 +38,11 @@ export function changeAssignment(text:string,tag:string,value:string|null){
  }).join('');
  return found||written===null?result:result+(result&&!result.endsWith('\n')?'\n':'')+name+' = '+written+'\n';
 }
+
+export async function readIncarFile(file:File){
+ if(file.size>262144)throw Error('文件超过 256 KiB。');
+ const raw=await file.text();
+ if(!raw.trim())throw Error('文件为空。');
+ if(raw.includes('\0'))throw Error('请输入普通文本。');
+ return raw;
+}

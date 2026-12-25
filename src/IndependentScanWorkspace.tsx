@@ -1,3 +1,4 @@
+import {useModuleLibrary} from './parameterModules';
 import DisclosureLabel from './DisclosureLabel';
 import {useEffect,useRef,useState} from 'react';
 import type {Project} from './model';
@@ -13,13 +14,14 @@ import ScanPanel from './ScanPanel';
 
 export default function IndependentScanWorkspace(props:Parameters<typeof CalculationWorkspace>[0]){
  const {project,nodeId,view,onProject}=props,node=project.nodes.find(n=>n.id===nodeId)!;
+ const {library}=useModuleLibrary();
  const independent=independentScan(node),kind=calculationKind(node,project);
  const [editable,setEditable]=useState(false),[error,setError]=useState(''),[copy,setCopy]=useState(''),[proposed,setProposed]=useState<Project|null>(null);
  const dialog=useRef<HTMLDialogElement>(null),cancel=useRef<HTMLButtonElement>(null);
  useEffect(()=>{let active=true;const load=()=>{setEditable(false);void requestJson(`/api/projects/${encodeURIComponent(project.id)}/node-editability`,{project}).then(r=>{if(active)setEditable(Boolean(r.nodes[nodeId]?.can_switch_scan));}).catch(e=>{if(active)setError(errorMessage(e));});};load();window.addEventListener('fpilot:history-changed',load);return()=>{active=false;window.removeEventListener('fpilot:history-changed',load);};},[project.id,nodeId,kind]);
  useEffect(()=>{if(proposed){dialog.current?.showModal();cancel.current?.focus();}else dialog.current?.close();},[proposed]);
  const proposeUpgrade=()=>{try{setProposed(upgradeScan(project,node));setError('');}catch(e){setError(errorMessage(e));}};
- const changeKind=(next:CalculationKind)=>{if(!editable){setError('已有冻结、批次或来源引用，请复制迭代节点后修改计算类型');return;}onProject({...project,nodes:project.nodes.map(n=>n.id===nodeId?calculationDefaults(n,next):n)});};
+ const changeKind=(next:CalculationKind)=>{if(!editable){setError('已有冻结、批次或来源引用，请复制迭代节点后修改计算类型');return;}onProject({...project,nodes:project.nodes.map(n=>n.id===nodeId?calculationDefaults(n,next,library.stages[next]?.defaults):n)});};
  const copySettings=()=>{const source=project.nodes.find(n=>n.id===copy);if(!source)return;const target=calculationKind(source,project) as CalculationKind;if(!editable&&target!==kind){setError('已有历史，只能复制相同计算类型的设置');return;}const clean=copyCalculationDraft(source.data);setProposed({...project,nodes:project.nodes.map(n=>n.id===nodeId?{...n,data:{...clean,kind:'scan',executionMode:'scan',scanSpec:{calculationKind:target},label:n.data.label,note:n.data.note,stageSequence:n.data.stageSequence,stageSlug:n.data.stageSlug,scanDraft:n.data.scanDraft,windowScanDraft:n.data.windowScanDraft}}:n)});};
  const proposedData=proposed?.nodes.find(n=>n.id===nodeId)?.data;
  const proposedInput=proposedData?.inputDraft as Record<string,string>|undefined;

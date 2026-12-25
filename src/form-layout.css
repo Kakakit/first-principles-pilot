@@ -56,7 +56,7 @@
   padding:var(--space-6) var(--page-inset) var(--space-8);
   background:var(--color-surface);
 }
-.green-workbench .parameter-workspace :is(.configuration-presets,.advanced-parameters)>summary {
+.green-workbench .parameter-workspace .advanced-parameters>summary {
   background:transparent;color:var(--ui-muted);font-size:var(--ui-control);padding:8px 0;
 }
 .green-workbench .parameter-workspace .advanced-parameters {
@@ -293,7 +293,6 @@
 }
 .green-workbench .disclosure-action {flex:none;white-space:nowrap}
 .green-workbench .settings-content .workbench-disclosure>:not(summary) {margin-inline:16px}
-.green-workbench .parameter-workspace .configuration-presets>:not(summary) {margin-inline:16px}
 
 /* A two-column field row wraps within its own available width, including dialogs. */
 .green-workbench label.workbench-field-line:not([hidden]) {
@@ -656,7 +655,14 @@
  color:var(--color-accent);
 }
 .layout-canvas .layout-grip:active {cursor:grabbing}
-.layout-grip svg,.layout-canvas .layout-preview {pointer-events:none}
+.layout-grip svg {pointer-events:none}
+.stage-defaults {margin-bottom:12px}
+.stage-defaults button {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vasp-file-preview .file-tools .template-picker {width:auto;max-width:min(100%,10em);min-width:0}
+.incar-templates .layout-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:10px}
+.incar-templates textarea {box-sizing:border-box;width:100%;min-height:14em;font-family:var(--font-mono,monospace);resize:vertical}
+.incar-templates .template-row {border-top:1px solid var(--color-border);padding-top:10px}
+.incar-templates .template-row strong {flex:1;overflow-wrap:anywhere}
 .layout-canvas [data-layout-drop="before"] {box-shadow:inset 0 3px var(--color-accent)}
 .layout-canvas [data-layout-drop="after"] {box-shadow:inset 0 -3px var(--color-accent)}
 /* Source selection stays next to the editable INCAR rows. */
@@ -691,7 +697,7 @@
 .green-workbench .configuration-section .parameter-workspace.parameter-embedded {
   display:flex;flex-direction:column;gap:9px;padding-top:14px;min-width:0;
 }
-.green-workbench .vasp-configuration .parameter-workspace :is(.parameter-heading,.parameter-tools,.personal-active,.parameter-view-options,.configuration-presets) {
+.green-workbench .vasp-configuration .parameter-workspace :is(.parameter-heading,.parameter-tools,.personal-active,.parameter-view-options) {
   margin:0;padding-block:0;min-width:0;
 }
 .green-workbench .vasp-configuration :is(.parameter-heading,.parameter-tools,.parameter-shortcuts) {
@@ -701,9 +707,8 @@
 .green-workbench .parameter-tools .parameter-search input {width:100%}
 .green-workbench .vasp-configuration .parameter-group>h3 {margin:10px 0 6px}
 .green-workbench .vasp-configuration .parameter-shortcuts {font-size:var(--ui-control)}
-.parameter-shortcuts>details[open],.parameter-shortcuts>div:has(>.configuration-presets[open]) {flex:1 0 100%;min-width:0}
-.green-workbench .parameter-shortcuts details.configuration-presets {border:0;margin:0}
-.green-workbench .vasp-configuration .parameter-shortcuts :is(.personal-active,.configuration-presets)>summary {
+.parameter-shortcuts>details[open] {flex:1 0 100%;min-width:0}
+.green-workbench .vasp-configuration .parameter-shortcuts .personal-active>summary {
   font-size:var(--ui-control);background:transparent;padding:4px 0;min-height:32px;
 }
 .vasp-configuration .parameter-shortcuts :is(.disclosure-action>span,.parameter-view-options>span) {display:none}

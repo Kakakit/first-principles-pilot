@@ -18,7 +18,7 @@ export default function CalculationFields({workspace:props,slots,batchBaseline=f
    initialNodeId={nodeId} embedded view="config" batchBaseline onDraft={props.onWannierDraft}
    previewHost={preview} onShowFiles={showPreview} reviewFooter={footer}/>;
  return <>
-   <ParameterPanel key={nodeId} layoutEditor={editor} previewHost={preview} onShowFiles={showPreview} onFileDraft={props.onDraft} continuous onSource={value=>props.onSource(nodeId,value)} project={project} initialNodeId={nodeId} embedded onLayer={props.onLayer} onTemplates={props.onTemplates} onNumWann={props.onNumWann} onProjections={props.onProjections}/>
+   <ParameterPanel key={nodeId} layoutEditor={editor} previewHost={preview} onShowFiles={showPreview} onFileDraft={props.onDraft} continuous onSource={value=>props.onSource(nodeId,value)} project={project} initialNodeId={nodeId} embedded onLayer={props.onLayer} onNumWann={props.onNumWann} onProjections={props.onProjections}/>
    <InputPanel batchBaseline={batchBaseline} reviewFooter={batchBaseline?null:footer} project={project} initialNodeId={nodeId} embedded onDraft={props.onDraft} onSharedPotcar={props.onSharedPotcar} onReview={batchBaseline?undefined:onReview}/>
  </>;
 }

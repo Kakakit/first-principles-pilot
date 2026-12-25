@@ -187,16 +187,16 @@ def _workflow_project(project, ordered):
         item = nodes[key]
         kind = item['data']['kind']
         values = item['data'].setdefault('parameters', {'values': {}}).setdefault('values', {})
-        shared = result.get('parameters', {}).get('shared', {}).get('values', {})
-        before = {tag: values.get(tag, shared.get(tag)) for tag in ('LWAVE', 'LCHARG')}
+        shared = result.get('parameters', {}).get('shared', {})
         from . import incar_text
-        layer=item['data']['parameters']
-        explicit,_,_,_=incar_text.resolve([('共享',shared,result.get('parameters',{}).get('shared',{}).get('manualIncarText','')),('节点',values,layer.get('manualIncarText',''))])
+        layer = item['data']['parameters']
+        differences[key] = {}
         if not incar_text.complete(layer):
-            for tag in ('LWAVE','LCHARG'):
-                if tag not in explicit:values[tag]='true' if kind in ('relax','scf') else 'false'
-        differences[key] = {tag: {'before': before[tag], 'after': values.get(tag)}
-                            for tag in before if before[tag] != values.get(tag)}
+            explicit, _, _, _ = incar_text.resolve(incar_text.form_layers(shared, layer))
+            for tag in ('LWAVE', 'LCHARG'):
+                if tag not in explicit:
+                    values[tag] = 'true' if kind in ('relax', 'scf') else 'false'
+                    differences[key][tag] = {'before': None, 'after': values[tag]}
         direct_parent=next((e['source'] for e in result['edges'] if e['target']==key),None)
         if kind == 'bands' and nodes.get(direct_parent,{}).get('data',{}).get('kind')!='scan':
             upstream = key

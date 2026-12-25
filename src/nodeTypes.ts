@@ -6,37 +6,41 @@ export type VaspKind=typeof VASP_KINDS[number];
 export function copyDraftNode(project:Project,node:Step):Step {
   const data=clearExecutionBindings(node.data);
   delete data.batchMember;
-  if(Object.keys(staticDefaults(data.kind)).length)data.parameters={...data.parameters,values:{...staticDefaults(data.kind),...data.parameters?.values}};
+  if(Object.keys(staticDefaults(data.kind)).length)data.parameters={...data.parameters,values:{...staticDefaults(data.kind,data.parameters?.stageDefaults),...data.parameters?.values}};
   data.label=`${node.data.label} 副本`.slice(0,100);
   if(project.stagePolicy==='kind-fixed-v1')data.stageSequence=STAGE_SEQUENCES[data.kind];
   return {...structuredClone(node),id:uid(),selected:false,position:{x:node.position.x+55,y:node.position.y+185},data};
 }
-export function typeSwitchPreview(project:Project,node:Step,kind:Kind){
+export function typeSwitchPreview(project:Project,node:Step,kind:Kind,stageDefaults?:Record<string,string>){
   if(!VASP_KINDS.includes(node.data.kind as VaspKind)||!VASP_KINDS.includes(kind as VaspKind))throw new Error('仅支持 VASP 计算类型之间切换');
   const data=clearExecutionBindings(node.data),values={...data.parameters?.values};
-  const before={...values};
+  const before={...data.parameters?.stageDefaults,...project.parameters?.shared.values,...values};
   if(kind!=='relax'&&node.data.kind==='relax'){values.NSW='0';values.IBRION='-1';}
   if(kind==='relax'&&node.data.kind!=='relax'){
     const nsw=values.NSW??project.parameters?.shared.values.NSW;
-    values.NSW=nsw!==null&&nsw!==undefined&&Number(nsw)>0?nsw:null;
+    if(stageDefaults?.NSW&&(values.NSW===undefined||values.NSW==='0'))delete values.NSW;
+    else values.NSW=nsw!==null&&nsw!==undefined&&Number(nsw)>0?nsw:null;
     const ibrion=values.IBRION??project.parameters?.shared.values.IBRION;
-    values.IBRION=['1','2','3'].includes(ibrion||'')?ibrion!:'2';
+    if(stageDefaults?.IBRION&&(values.IBRION===undefined||values.IBRION==='-1'))delete values.IBRION;
+    else values.IBRION=['1','2','3'].includes(ibrion||'')?ibrion!:'2';
   }
-  if(kind==='vasp-wannier')values.NCORE='1';
+  if(kind==='vasp-wannier')for(const [tag,value] of Object.entries(staticDefaults(kind,stageDefaults)))if(tag==='NCORE'||!Object.hasOwn(values,tag))values[tag]=value;
   if(kind!=='relax'){
     if(!Object.hasOwn(values,'NSW'))values.NSW='0';
     if(!Object.hasOwn(values,'IBRION'))values.IBRION='-1';
   }
-  data.parameters={...data.parameters,values};
+  data.parameters={...data.parameters,stageDefaults,values};
   data.kind=kind;
   if(project.stagePolicy==='kind-fixed-v1')data.stageSequence=STAGE_SEQUENCES[kind];
   if(data.stageSlug===node.data.kind)data.stageSlug=kind;
   const next={...node,data};
-  const changes=Object.keys(values).filter(tag=>before[tag]!==values[tag]).map(tag=>({tag,before:before[tag]??project.parameters?.shared.values[tag]??null,after:values[tag]}));
+  const after={...stageDefaults,...project.parameters?.shared.values,...values};
+  const changes=Object.keys({...before,...after}).filter(tag=>(before[tag]??null)!==(after[tag]??null))
+    .map(tag=>({tag,before:before[tag]??null,after:after[tag]??null}));
   return {node:next,changes,issues:inspectFlow({...project,nodes:project.nodes.map(n=>n.id===node.id?next:n)}).filter(i=>i.level==='error'),label:catalog[kind].label};
 }
 
-export function relatedVaspDraft(project:Project,source:Step,name:string,scfAttemptId?:string,baselineAttemptId?:string){
+export function relatedVaspDraft(project:Project,source:Step,name:string,scfAttemptId?:string,baselineAttemptId?:string,stageDefaults?:Record<string,string>){
   if(!VASP_KINDS.includes(source.data.kind as VaspKind)||!name.trim()||name.trim().length>100)throw new Error('请填写 1 至 100 字的计算节点名称');
   if(scfAttemptId&&source.data.kind!=='scf')throw new Error('DOS 需要以上游 SCF 为来源');
   const parents=scfAttemptId?[source.id]:project.edges.filter(e=>e.target===source.id).map(e=>e.source);
@@ -48,7 +52,7 @@ export function relatedVaspDraft(project:Project,source:Step,name:string,scfAtte
     node.data.stageSlug='dos';
     node.data.stageSequence=nextStageSequence(project,'dos');
     const layer=node.data.parameters;
-    node.data.parameters={...layer,values:{...staticDefaults('dos'),...layer?.values,NSW:'0',IBRION:'-1',ISTART:'0',ICHARG:'11'}};
+    node.data.parameters={...layer,stageDefaults,values:{...staticDefaults('dos',stageDefaults),...layer?.values,NSW:'0',IBRION:'-1',ISTART:'0',ICHARG:'11'}};
     node.data.sourceDraft={mode:'upstream',purpose:'charge',files:'charge',read_charge:true,attempt_id:scfAttemptId};
     node.position={x:source.position.x+270,y:source.position.y+185};
   }else{
