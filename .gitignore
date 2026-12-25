@@ -16,7 +16,8 @@ First Principles 工作台.app/
 
 # Machine-only cluster registration and personal scheduler scripts
 resources/preflight/hpc_cluster_registry.json
-resources/templates/*/
+resources/templates/*
+!resources/templates/README.md
 resources/jobs/wannier90/*
 !resources/jobs/wannier90/README.md
 .env
