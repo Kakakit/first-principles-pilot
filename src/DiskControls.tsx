@@ -26,8 +26,8 @@ export default function DiskControls({disk,workspace,legacyRaw,onAppend}:Props) 
  const checkpoint=async()=>{setBusy(true);setNotice('');setError('');try{await disk.checkpoint(label);setLabel('');await read();setNotice('检查点已建立');}catch(e){setError(errorMessage(e));}finally{setBusy(false);}};
  const recover=()=>{const project=preview?.projects.find(p=>p.id===selected);if(!project)return;onAppend({activeId:project.id,projects:[project]});setPreview(null);setNotice('已恢复为新项目，原项目仍保留');};
  return <section className="disk-controls workspace-recovery">
-  <div className="workspace-recovery-actions"><span role="status">{disk.status}</span><button className="button" disabled={!disk.ready||busy} onClick={()=>void disk.flush(true)}>立即保存 · ⌘/Ctrl S</button></div>
-  <div className="workspace-checkpoint-create"><input aria-label="检查点备注（选填）" placeholder="检查点备注（选填）" value={label} maxLength={200} onChange={event=>setLabel(event.target.value)}/><button className="button" disabled={!disk.ready||busy} onClick={()=>void checkpoint()}>建立检查点</button></div>
+  <div className="workspace-recovery-actions"><span role="status">{disk.status}</span><button className="button" disabled={!workspace.projects.length||!disk.ready||busy} onClick={()=>void disk.flush(true)}>立即保存 · ⌘/Ctrl S</button></div>
+  <div className="workspace-checkpoint-create"><input aria-label="检查点备注（选填）" placeholder="检查点备注（选填）" value={label} maxLength={200} onChange={event=>setLabel(event.target.value)}/><button className="button" disabled={!workspace.projects.length||!disk.ready||busy} onClick={()=>void checkpoint()}>建立检查点</button></div>
   <div className="workspace-history-heading"><h3>恢复检查点</h3><button className="text-button" disabled={loading||busy} onClick={()=>void read()}>{loading?'正在读取…':'刷新'}</button></div>
   <p>自动检查点间隔至少 10 分钟，纯布局变化不生成。保留最近 30 个，合计最多 64 MiB；当前草稿始终保留。</p>
   <div className="workspace-recovery-feedback" aria-live="polite">{error||notice||disk.error}</div>

@@ -31,6 +31,8 @@ export async function workspaceRequest(init?:RequestInit, timeoutMs=15_000):Prom
 export function workspaceSerializer(){
   const cache=new WeakMap<Workspace,string>();
   return (workspace:Workspace)=>{
+    // Revision zero has no stored project. Match the server's null on a lost first receipt.
+    if(!workspace.projects.length)return 'null';
     let body=cache.get(workspace);
     if(body===undefined){body=JSON.stringify(cleanWorkspace(workspace));cache.set(workspace,body);}
     return body;

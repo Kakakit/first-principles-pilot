@@ -39,6 +39,12 @@ export function preferredLocation(manifest:Pick<ExtensionManifest,'execution'>):
 export function supportedLocation(manifest:Pick<ExtensionManifest,'execution'>,choice:string):string {
  return manifest.execution?.locations?.includes(choice)&&['local','ssh'].includes(choice)?choice:preferredLocation(manifest)||choice;
 }
+// Remote calculation files do not require remote execution. Only a user's choice
+// is sticky; an automatic fallback must not become a preference for another package.
+export function analysisLocation(manifest:Pick<ExtensionManifest,'execution'>|undefined,choice:string,host?:string,runtimes:EnvironmentData['runtimes']={}){
+ const automatic=host&&runtimes[host]?.python?'ssh':'local';
+ return manifest?supportedLocation(manifest,choice||automatic):choice||automatic;
+}
 export function environmentVersion(doctor:EnvironmentDoctor):string {
  return [doctor.python_version&&`Python ${doctor.python_version}`,doctor.version&&`版本 ${doctor.version}`,...Object.entries(doctor.versions||{}).map(([name,version])=>`${name} ${version}`)].filter(Boolean).join(' · ');
 }

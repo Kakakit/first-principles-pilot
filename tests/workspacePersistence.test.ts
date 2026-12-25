@@ -93,3 +93,20 @@ test('serial polling continues after a temporary status read failure', {timeout:
  assert.equal(reads,2);
  assert.deepEqual(errors,[failure]);
 });
+
+test('an empty first launch has no project to persist and an interrupted first creation can retry',async()=>{
+ const serialize=workspaceSerializer(),first=initial(),writes:number[]=[];
+ const persistence=new WorkspacePersistence(async init=>{
+  if(!init)return {workspace:null,revision:0};
+  const body=JSON.parse(init.body as string);
+  writes.push(body.expected_revision);
+  if(writes.length===1)throw new WorkspaceRequestError('offline',true);
+  return {revision:1};
+ });
+ persistence.initialize(serialize({activeId:'',projects:[]}),0);
+ await persistence.save(serialize({activeId:'',projects:[]}));
+ assert.deepEqual(writes,[]);
+ await assert.rejects(persistence.save(first),/offline/);
+ await persistence.save(first);
+ assert.deepEqual(writes,[0,0]);assert.equal(persistence.saved,first);
+});

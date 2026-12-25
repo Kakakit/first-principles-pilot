@@ -37,20 +37,23 @@ export function useDiskWorkspace(workspace:Workspace,setWorkspace:Dispatch<SetSt
       else {
         if(legacyError)throw new Error('旧浏览器存档不可读。请先导出原存档并恢复，暂不迁移演示内容。');
         w=cleanWorkspace(latest.current);
-        await checkedWorkspace(w);
-        const migrated=await workspaceRequest({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace:w,expected_revision:0,reason:'migration'}),signal:controller.signal});
-        result.revision=migrated.revision;
+        // Only migrate real browser projects. The first explicit creation saves revision 1.
+        if(w.projects.length){
+          await checkedWorkspace(w);
+          const migrated=await workspaceRequest({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace:w,expected_revision:0,reason:'migration'}),signal:controller.signal});
+          result.revision=migrated.revision;
+        }else result.revision=0;
       }
       if(!active)return;
       persistence.current.initialize(serialize.current(w),result.revision);paused.current=false;failures.current=0;
       savedWorkspace.current=w;dirtySince.current=null;
       setFirstWorkspace(!result.workspace&&!result.recycled_empty);
-      setWorkspace(w);setPath(result.path);setReady(true);setStatus('已保存到本机工作区');
+      setWorkspace(w);setPath(result.path);setReady(true);setStatus(w.projects.length?'已保存到本机工作区':'尚未创建项目');
     })().catch(e=>{if(active){const detail=e instanceof DOMException||e instanceof TypeError?'无法连接本机工作台；请确认工作台启动窗口仍在运行。':(e as Error).message;setError(detail);setStatus('工作区未连接');}});
     return()=>{active=false;controller.abort();};
   },[retry,legacyError,setWorkspace]);
   const flush=useCallback((manual=false):Promise<void>=>{
-    if(!ready)return Promise.resolve();
+    if(!ready||!latest.current.projects.length)return Promise.resolve();
     clearTimeout(timer.current);
     if(manual){paused.current=false;drain.current=true;setError('');}
     if(paused.current)return Promise.resolve();
@@ -85,7 +88,7 @@ export function useDiskWorkspace(workspace:Workspace,setWorkspace:Dispatch<SetSt
     running.current=Promise.resolve().then(save);return running.current;
   },[ready]);
   flushLatest.current=flush;
-  useEffect(()=>{if(!ready)return;if(workspace===savedWorkspace.current&&persistence.current.pendingBody===null&&!running.current){dirtySince.current=null;setStatus('已保存到本机工作区');return;}dirtySince.current??=Date.now();setStatus('有修改待保存');timer.current=setTimeout(()=>void flush(),autosaveDelay(dirtySince.current,Date.now()));return()=>clearTimeout(timer.current);},[workspace,ready,flush]);
+  useEffect(()=>{if(!ready||!workspace.projects.length)return;if(workspace===savedWorkspace.current&&persistence.current.pendingBody===null&&!running.current){dirtySince.current=null;setStatus('已保存到本机工作区');return;}dirtySince.current??=Date.now();setStatus('有修改待保存');timer.current=setTimeout(()=>void flush(),savedWorkspace.current?.projects.length?autosaveDelay(dirtySince.current,Date.now()):0);return()=>clearTimeout(timer.current);},[workspace,ready,flush]);
   const finishEditing=useCallback(()=>{drain.current=true;void flush();},[flush]);
   useEffect(()=>{const hidden=()=>{if(document.hidden)finishEditing();};document.addEventListener('visibilitychange',hidden);return()=>document.removeEventListener('visibilitychange',hidden);},[finishEditing]);
   useEffect(()=>{const save=(event:KeyboardEvent)=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='s'){event.preventDefault();void flush(true);}};window.addEventListener('keydown',save);return()=>window.removeEventListener('keydown',save);},[flush]);

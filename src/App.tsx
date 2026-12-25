@@ -94,12 +94,15 @@ const FlowCanvas=lazy(()=>import('./FlowCanvas'));
 
 import type {Connection,Viewport} from '@xyflow/react';
 import { Palette, Activity, ArrowDownToLine, ArrowUpFromLine, Atom, Box, Check, CheckCheck, ChevronDown, ChevronRight, CircleHelp, Copy, Database, FileText, FlaskConical, FolderOpen, GitBranch, Layers, Link2, PanelRightClose, PanelRightOpen, Play, Plus, RotateCcw, Save, Search, Server, Settings2, Trash2, Undo2, X } from 'lucide-react';
-import { STORAGE_KEY, catalog, kinds, makeStep, initialWorkspace, newProject, cleanWorkspace, parseWorkspace, inspectFlow, mergeWorkspace, canConnect, slugify, uid } from './model';
+import { STORAGE_KEY, catalog, kinds, makeStep, newProject, cleanWorkspace, parseWorkspace, inspectFlow, mergeWorkspace, canConnect, slugify, uid } from './model';
 import type { Workspace, Step, Kind, Issue, Project } from './model';
 
+// Rendering settings before the first project must not allocate a project ID or directory.
+const noProject:Project={id:'',name:'',nodes:[],edges:[],updatedAt:''};
 function boot(): {workspace:Workspace; error:string; raw:string;fresh?:boolean} {
-  try { const raw=localStorage.getItem(STORAGE_KEY); return {workspace:raw?parseWorkspace(raw):initialWorkspace(),fresh:!raw,error:'',raw:''}; }
-  catch(e) { let raw=''; try {raw=localStorage.getItem(STORAGE_KEY)||'';} catch {} return {workspace:initialWorkspace(),error:`本地存档未能读取：${(e as Error).message}。原存档未覆盖。`,raw}; }
+  const empty:Workspace={activeId:'',projects:[]};
+  try { const raw=localStorage.getItem(STORAGE_KEY); return {workspace:raw?parseWorkspace(raw):empty,fresh:!raw,error:'',raw:''}; }
+  catch(e) { let raw=''; try {raw=localStorage.getItem(STORAGE_KEY)||'';} catch {} return {workspace:empty,error:`本地存档未能读取：${(e as Error).message}。原存档未覆盖。`,raw}; }
 }
 function download(name:string, text:string) {const a=document.createElement('a');const url=URL.createObjectURL(new Blob([text],{type:'application/json;charset=utf-8'}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
@@ -109,10 +112,12 @@ export default function App() {
   const disk=useDiskWorkspace(workspace,setWorkspace,storageError);const saveState=disk.status;
   const [recoveryOpen,setRecoveryOpen]=useState(false);
   const [syncReadOnly,setSyncReadOnly]=useState(false);
-  useEffect(()=>{let active=true;const update=()=>{requestJson(`/api/projects/${workspace.activeId}/sync`).then(s=>{if(active)setSyncReadOnly(Boolean(s.draft_read_only??(s.local&&s.local.mode!=='ACTIVE')));}).catch(()=>{});};setSyncReadOnly(false);update();window.addEventListener('fpilot:project-sync-changed',update);return()=>{active=false;window.removeEventListener('fpilot:project-sync-changed',update);};},[workspace.activeId]);
+  useEffect(()=>{if(!workspace.activeId)return;let active=true;const update=()=>{requestJson(`/api/projects/${workspace.activeId}/sync`).then(s=>{if(active)setSyncReadOnly(Boolean(s.draft_read_only??(s.local&&s.local.mode!=='ACTIVE')));}).catch(()=>{});};setSyncReadOnly(false);update();window.addEventListener('fpilot:project-sync-changed',update);return()=>{active=false;window.removeEventListener('fpilot:project-sync-changed',update);};},[workspace.activeId]);
   const nav=useWorkbenchNavigation({projectId:initial.workspace.activeId,page:'flow',nodeId:null,attemptId:'',runScope:'node'});
   const navigation=nav.entry.route;
-  const {page:tab,nodeId:selected,attemptId:resultAttemptId,runScope}=navigation;
+  const {nodeId:selected,attemptId:resultAttemptId,runScope}=navigation;
+  const hasProject=workspace.projects.length>0;
+  const tab=hasProject||navigation.page==='settings'||navigation.page==='problems'?navigation.page:'empty';
   const navigate=(target:TaskDestination,replace=false)=>{
     if(target.page!=='flow'&&target.page!=='overview')setFocusNode(undefined);
     nav.navigate({...target,projectId:target.projectId??(nav.current().projectId||stateRef.current.activeId)},replace);
@@ -190,12 +195,12 @@ export default function App() {
   const [deletingNode,setDeletingNode]=useState<{projectId:string;nodeId:string;label:string;plan:CleanupPlan}|null>(null);
   const deleteProbe=useRef(false);
   const stateRef=useRef(workspace); stateRef.current=workspace;
-  const project=workspace.projects.find(p=>p.id===(navigation.projectId||workspace.activeId))||workspace.projects.find(p=>p.id===workspace.activeId)||workspace.projects[0];
+  const project=workspace.projects.find(p=>p.id===(navigation.projectId||workspace.activeId))||workspace.projects.find(p=>p.id===workspace.activeId)||workspace.projects[0]||noProject;
   const groups=useMemo(()=>taskTimeline(attemptProjectId===project.id?attemptRows:[]),[attemptProjectId,project.id,attemptRows]);
   useEffect(()=>{setTaskFilter('recent');setPanel('tasks');},[project.id]);
   const initialized=useRef(false);
   const pageIsProject=projectPages.some(page=>page===tab);
-  const missingProject=Boolean(navigation.projectId&&!workspace.projects.some(p=>p.id===navigation.projectId));
+  const missingProject=hasProject&&Boolean(navigation.projectId&&!workspace.projects.some(p=>p.id===navigation.projectId));
   const missingNode=Boolean(selected&&pageIsProject&&!project.nodes.some(node=>node.id===selected));
   const canvasColumn=useRef<HTMLElement>(null);
   useVisitScroll(canvasColumn,nav.entry.id,nav.view,nav.remember);
@@ -203,11 +208,12 @@ export default function App() {
     if(!disk.ready)return;
     if(!initialized.current){
       initialized.current=true;
-      if(disk.firstWorkspace&&!nav.explicit&&nav.entry.position===0&&tab==='flow'&&initial.fresh){
+      if(disk.firstWorkspace&&!hasProject&&tab==='empty'&&initial.fresh){
         navigate({page:'settings',section:'setup'},true);return;
       }
       if(!nav.explicit&&nav.entry.position===0&&tab==='flow'&&navigation.projectId!==workspace.activeId){navigate({page:'flow',projectId:workspace.activeId,nodeId:null},true);return;}
     }
+    if(!hasProject)return;
     if(missingProject){setMessage('原项目已移入回收站或不存在，已打开当前项目流程。');navigate({page:'flow',projectId:project.id,nodeId:null},true);return;}
     if(missingNode){setMessage('原节点已不存在，已返回该项目的流程页。');navigate({page:'flow',projectId:project.id,nodeId:null},true);return;}
     if(navigation.projectId&&workspace.activeId!==project.id)setWorkspace(w=>({...w,activeId:project.id}));
@@ -305,12 +311,12 @@ export default function App() {
       route.page==='settings'?settingsSections.find(([id])=>id===route.section)?.[1]:detail[route.subpage||''],
       route.alias,route.program,route.attemptId&&['run','results'].includes(route.page)?'所选运行':''].filter(Boolean).join(' / ');
   };
-  const snapshot=()=>setHistory(h=>rememberWorkspace(h,stateRef.current));
+  const snapshot=()=>{const current=stateRef.current;if(current.projects.length)setHistory(h=>rememberWorkspace(h,current));};
   const changeProject=(fn:(p:Project)=>Project, remember=true)=>{if(syncReadOnly){setMessage('项目已交接或待核验，请先下载并接管后编辑');return;}if(remember)snapshot();setWorkspace(w=>({...w,projects:w.projects.map(p=>p.id===project.id?{...fn(p),updatedAt:new Date().toISOString()}:p)}));setIssues([]);};
   const toast=(m:string)=>setMessage(m);
   const undo=()=>{if(!history.length)return;const previous=history[history.length-1].workspace;setWorkspace(previous);setHistory(h=>h.slice(0,-1));navigate({projectId:previous.activeId,page:'flow',nodeId:null},true);setCanvasSelectedIds([]);setEdgeId(null);setIssues([]);toast('已撤销上一步');};
   useEffect(()=>{if(!message)return;const t=setTimeout(()=>setMessage(''),4200);return()=>clearTimeout(t);},[message]);
-  useEffect(()=>{const controller=new AbortController();setAttemptStatus('loading');
+  useEffect(()=>{if(!project.id)return;const controller=new AbortController();setAttemptStatus('loading');
     let timer:ReturnType<typeof setTimeout>,watch=true;
     const refresh=()=>{if(document.hidden&&tab==='flow'){timer=setTimeout(refresh,12000);return;}
     void requestJson(`/api/projects/${encodeURIComponent(project.id)}/task-summary`,undefined,undefined,{signal:controller.signal})
@@ -435,7 +441,10 @@ export default function App() {
   const [guideStructure,setGuideStructure]=useState('');
   const [guideSlot,setGuideSlot]=useState<HTMLDivElement|null>(null);
   const [guideNew,setGuideNew]=useState(false);
-  const guiding=guideProject===project.id&&pageIsProject;
+  const openNewProject=(guided=false,root=defaultWorkspaceRoot)=>{
+    setGuideNew(guided);setNewName('');setNewRemoteSlug('');setNewRemoteRoot(root);setModal('project');
+  };
+  const guiding=hasProject&&guideProject===project.id&&pageIsProject;
   const {structure:guideInput,calculation:guideScf,connected:guideLinked}=guiding?firstRoute(project,guideStructure,selected||undefined):{structure:undefined,calculation:undefined,connected:false};
   function beginGuide(p:Project){
     const selectedStructure=p.nodes.find(n=>n.data.kind==='structure'&&(n.id===selected||p.edges.some(e=>e.source===n.id&&e.target===selected)));
@@ -459,17 +468,17 @@ export default function App() {
       <div className="brand"><SidebarToggle expanded toggle={toggle}/><div className="brand-mark">f<span>p</span></div><div><strong>First Principles</strong><small>个人计算工作台</small></div></div>
       <div className="workspace-label">WORKSPACE <span>本地</span></div>
       <button className="nav-current" onClick={()=>{setTab('overview');closeOverlay();}}><FlaskConical size={19}/>计算项目 <span>{workspace.projects.length}</span></button>
-      <div className="section-heading">我的项目<button className="icon-btn" aria-label="新建项目" onClick={()=>{setGuideNew(false);setNewName('');setNewRemoteSlug('');setNewRemoteRoot(defaultWorkspaceRoot);setModal('project');}}><Plus size={17}/></button></div>
+      <div className="section-heading">我的项目<button className="icon-btn" aria-label="新建项目" onClick={()=>openNewProject()}><Plus size={17}/></button></div>
       <label className="search"><Search size={15}/><input aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <div className="project-list">{workspace.projects.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())).map(p=><div key={p.id} className="project-list-entry"><div className="project-list-row"><button className={`project-item ${p.id===project.id?'active':''}`} title={p.name} onClick={()=>selectProject(p.id)}><ChevronDown size={14}/><FolderOpen size={17}/><span>{p.name}</span></button><details className="project-menu"><summary className="icon-btn" aria-label={'项目操作 · '+p.name}>⋯</summary><div>
             <button className="text-button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');navigate({page:'properties',projectId:p.id,nodeId:null});closeOverlay();}}>项目属性</button>
             <button className="text-button" onClick={()=>download(p.remoteSlug+'-project.json',JSON.stringify(cleanWorkspace({activeId:p.id,projects:[p]})))}>导出当前项目</button>
             <RecipeControls project={p} disabled={!disk.ready} onImport={importRecipe} mode="export"/>
             <button className="text-button" onClick={()=>setDeletingProject(p)}>删除项目</button>
-          </div></details></div></div>)}{!workspace.projects.some(p=>p.name.toLowerCase().includes(query.toLowerCase()))&&<p className="empty-search">没有匹配的项目</p>}</div>
+          </div></details></div></div>)}{!workspace.projects.some(p=>p.name.toLowerCase().includes(query.toLowerCase()))&&<p className="empty-search">{hasProject?'没有匹配的项目':'尚未创建项目'}</p>}</div>
       <button className="help-button" aria-current={tab==='settings'&&navigation.section==='setup'?'page':undefined} onClick={()=>{navigate({page:'settings',section:'setup'});closeOverlay();}}><CheckCheck size={17}/>首次配置</button>
-      <button className="help-button" disabled={!cardEditable} onClick={()=>beginGuide(project)}><Play size={17}/>首次计算引导</button>
-      <button className="help-button" aria-current={tab==='datasets'?'page':undefined} onClick={()=>{navigate({page:'datasets',focus:''});closeOverlay();}}><Database size={17}/>数据集</button>
+      <button className="help-button" disabled={!cardEditable} onClick={()=>hasProject?beginGuide(project):openNewProject(true)}><Play size={17}/>首次计算引导</button>
+      <button className="help-button" aria-current={tab==='datasets'?'page':undefined} disabled={!hasProject} onClick={()=>{navigate({page:'datasets',focus:''});closeOverlay();}}><Database size={17}/>数据集</button>
       <button className="help-button" aria-current={tab==='problems'?'page':undefined} onClick={()=>{navigate({page:'problems',focus:''});closeOverlay();}}><FileText size={17}/>问题记录</button>
       <button className="help-button" onClick={openRecycleBin}><Trash2 size={17}/>回收站</button><div className="sidebar-bottom"><div className="local-card"><Server size={18}/><div><strong>本机工作区</strong></div></div><button className="help-button" onClick={()=>{navigate({page:'settings',section:'extensions'});}}><Settings2 size={17}/>扩展管理</button><button className="help-button" onClick={()=>{navigate({page:'settings',section:'appearance'});}}><Palette size={17}/>外观设置</button><button className="help-button" onClick={()=>setModal('help')}><CircleHelp size={17}/>使用说明</button></div>
     </ProjectSidebar>
@@ -496,7 +505,15 @@ export default function App() {
   }}>批量审查与派发…</button>{analysisBatchIds.length>0&&<button className="button" disabled={!cardEditable} onClick={()=>setAnalysisBatch({projectId:project.id,batch:analysisBatchIds.includes(activeBatch)?activeBatch:analysisBatchIds[0],selection:[]})}>批量后处理…</button>}<button className="button" onClick={()=>setResultBatch({project:project.id,batch:memberOf(project.nodes.find(n=>memberOf(n)?.member===expandedMember))?.batch||Array.from(batchGroups.keys())[0]})}>批量结果表</button></div>}<WorkflowTaskStrip groups={groups} active={sideOpen&&panel==='tasks'?taskFilter:undefined} choose={showTasks}/></>}
 
           <WorkbenchErrorBoundary key={`${project.id}:${tab}:${nav.traversal}`} onReturn={()=>setTab('overview')}>
-          <Suspense fallback={<RecordPlaceholder layout="workspace" label="正在载入工作区"/>}>{(!disk.ready||missingProject||missingNode)?<RecordPlaceholder layout="workspace" label="正在定位页面"/>:tab==='flow'?<div className="flow-surface" data-action-field="project.flow"><div className="canvas-caption"><span className="canvas-pill">流程草稿</span><span>Ctrl/⌘ 点选 · Shift 框选 · 拖动选中组</span></div>{canvasSelectedIds.length>1&&<div className="canvas-multi-actions"><span>已选 {canvasSelectedIds.length} 个节点</span><button className="button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={()=>setBatchDraft({projectId:project.id,selection:[...canvasSelectedIds]})}>应用到多个结构…</button><button className="button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={()=>setCopyPlan({projectId:project.id,template:'',selection:[...canvasSelectedIds]})}>批量连接副本…</button>{project.nodes.some(n=>n.data.kind==='analysis'&&canvasSelectedIds.includes(n.id))&&<button className="button" disabled={!cardEditable} onClick={()=>setAnalysisBatch({projectId:project.id,batch:'',selection:[...canvasSelectedIds]})}>批量后处理…</button>}<button className="button primary" onClick={compareSelected}>比较结果</button><button className="text-button" onClick={()=>{setCanvasSelectedIds([]);setSelected(null);}}>清除选择</button></div>}
+          <Suspense fallback={<RecordPlaceholder layout="workspace" label="正在载入工作区"/>}>{(!disk.ready||missingProject||missingNode)?<RecordPlaceholder layout="workspace" label="正在定位页面"/>:tab==='empty'?
+          <div className="structure-empty"><h2>新建第一个计算项目</h2>
+            <p>创建时可以设置项目名称、远端目录名和工作区根目录。</p>
+            <div className="button-row">
+             <button className="button primary" onClick={()=>openNewProject(true)}>新建项目</button>
+             <button className="button" onClick={()=>navigate({page:'settings',section:'setup'})}>首次配置</button>
+             <button className="text-button" onClick={()=>navigate({page:'settings',section:'data'})}>导入已有项目</button>
+            </div>
+          </div>:tab==='flow'?<div className="flow-surface" data-action-field="project.flow"><div className="canvas-caption"><span className="canvas-pill">流程草稿</span><span>Ctrl/⌘ 点选 · Shift 框选 · 拖动选中组</span></div>{canvasSelectedIds.length>1&&<div className="canvas-multi-actions"><span>已选 {canvasSelectedIds.length} 个节点</span><button className="button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={()=>setBatchDraft({projectId:project.id,selection:[...canvasSelectedIds]})}>应用到多个结构…</button><button className="button" disabled={!disk.ready||!!disk.error||syncReadOnly} onClick={()=>setCopyPlan({projectId:project.id,template:'',selection:[...canvasSelectedIds]})}>批量连接副本…</button>{project.nodes.some(n=>n.data.kind==='analysis'&&canvasSelectedIds.includes(n.id))&&<button className="button" disabled={!cardEditable} onClick={()=>setAnalysisBatch({projectId:project.id,batch:'',selection:[...canvasSelectedIds]})}>批量后处理…</button>}<button className="button primary" onClick={compareSelected}>比较结果</button><button className="text-button" onClick={()=>{setCanvasSelectedIds([]);setSelected(null);}}>清除选择</button></div>}
  {resultBatch?.project===project.id&&<StructureBatchResults monitor={(chainId,nodeId)=>{setResultBatch(null);navigate({page:'run',nodeId,chainId,runScope:'chain',attemptId:''});}} projectId={project.id} initial={resultBatch.batch} batches={Array.from(batchGroups,([id,g],i)=>({id,name:'批次 '+(i+1)+' · '+g.size+' 个材料'}))} close={()=>setResultBatch(null)} open={(node,attempt)=>{setResultBatch(null);openWorkspace('results',node,attempt);}} compare={(a,b)=>{setResultBatch(null);pendingComparison.current=JSON.stringify([project.id,a.attempt,b.attempt]);navigate({page:'results',nodeId:b.node,attemptId:b.attempt,subpage:'compare',comparisonNodes:[a.node,b.node].join(','),baselineId:a.attempt});}}/>}
  {analysisBatch?.projectId===project.id&&<BatchAnalysisDialog key={analysisBatch.batch} project={project} batch={analysisBatch.batch}
    batches={analysisBatchIds.map(id=>({id,label:'批次 '+([...batchGroups.keys()].indexOf(id)+1)+' · '+batchGroups.get(id)!.size+' 个结构'}))}
@@ -575,15 +592,15 @@ export default function App() {
             onTemplates={templates=>changeProject(p=>({...p,parameters:{...p.parameters,version:1,shared:p.parameters?.shared||{values:{}},templates}}))}
             workspacePath={disk.path}
             onGuide={(focus,alias)=>navigate({page:'settings',section:!focus?'setup':focus==='setup-potcar'?'config':'server',focus,alias,program:'vasp_std'})}
-            onNewProject={root=>{setGuideNew(true);setNewName('');setNewRemoteSlug('');setNewRemoteRoot(root);setModal('project');}}
+            onNewProject={root=>openNewProject(true,root)}
             section={navigation.section||'appearance'} context={navigation.alias?{section:navigation.section||'appearance',alias:navigation.alias,program:navigation.program}:undefined}
-            focus={navigation.focus} onBack={()=>nav.returnToOrigin({page:'flow',projectId:project.id,nodeId:null})}
+            focus={navigation.focus} onBack={()=>hasProject?nav.returnToOrigin({page:'flow',projectId:project.id,nodeId:null}):navigate({page:'flow',projectId:'',nodeId:null})}
             onSection={(section,focus)=>navigate({page:'settings',section,focus,alias:navigation.alias,program:navigation.program})}
             onContext={(alias,program,replace)=>{if(nav.isCurrent(nav.entry.id))navigate({page:'settings',section:'server',alias,program,focus:replace?navigation.focus:undefined},replace);}}
             backup={<><DiskControls disk={disk} workspace={workspace} legacyRaw={initial.raw} onAppend={w=>{
               const merged=mergeWorkspace(stateRef.current,w,defaultWorkspaceRoot);snapshot();setWorkspace(merged);
               navigate({page:'flow',projectId:merged.activeId,nodeId:null});setIssues([]);toast('已追加恢复，原项目保留');
-            }}/><div className="action-row"><button className="button" onClick={()=>{download(`fpilot-workspace-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(cleanWorkspace(workspace)));toast('已导出全部项目备份');}}><ArrowDownToLine size={16}/>导出全部项目</button>
+            }}/><div className="action-row"><button className="button" disabled={!hasProject} onClick={()=>{download(`fpilot-workspace-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(cleanWorkspace(workspace)));toast('已导出全部项目备份');}}><ArrowDownToLine size={16}/>导出全部项目</button>
              <button className="button" onClick={()=>importRef.current?.click()}><ArrowUpFromLine size={16}/>导入工作区备份</button><input ref={importRef} hidden type="file" accept=".json,application/json" onChange={e=>void importFile(e.target.files?.[0])}/>
             </div></>}/>
 :tab==='structure'?<StructurePanel key={project.id} targetNodeId={node?.data.kind==='structure'?node.id:undefined} onTargetChange={id=>{if(guiding)setGuideStructure(id);setSelected(id);setCanvasSelectedIds([id]);setFocusNode({id,sequence:Date.now()});}} projectId={project.id} nodes={project.nodes} onImport={(id,structure)=>changeProject(p=>({...p,nodes:p.nodes.map(n=>n.id===id?{...n,data:{...n.data,structure,...(n.data.structureOrigin&&(n.data.structureOrigin as {sha256:string}).sha256!==structure.source.sha256?{structureOrigin:undefined}:{}),params:{...n.data.params,material:structure.formula.slice(0,200)}}}:n)}))}/>:<NodeResults baselineId={navigation.baselineId} consumeComparison={(base,run)=>{

@@ -76,7 +76,7 @@ export default function SetupChecklist({data,profiles,alias,base,settings,proof,
  </div>;
  return <section className="setup-list" aria-label="首次使用配置清单">
   <div className="setup-intro"><span>First Principles Pilot</span><h2>{!loading&&!error&&!next?'基础配置已完成':'准备第一次 VASP 计算'}</h2>
-  <p>选择一台计算服务器，完成以下四项设置。随时可以离开，之后从侧栏继续。</p></div>
+  <p>建议先设置服务器和默认计算目录，再新建项目。也可以先创建项目，稍后继续配置。</p></div>
   {profiles.length>0&&<label>计算服务器 <select value={profile?.alias||''} onChange={e=>select(e.target.value)}>
    {!profile&&<option value="" disabled>选择已登记的服务器</option>}
    {profiles.map(p=><option key={p.alias} value={p.alias}>{p.alias}</option>)}</select></label>}
@@ -93,7 +93,8 @@ export default function SetupChecklist({data,profiles,alias,base,settings,proof,
    </div>;
   })}
   <div className="setup-footer"><button className="text-button" onClick={skip}>{next?'暂时跳过':'返回工作区'}</button>
-   {next?<button className="text-button" disabled={loading} onClick={retry}>重新检查</button>:action}</div>
+   {next?<><button className="text-button" disabled={loading} onClick={retry}>重新检查</button>
+    <button className="button" disabled={busy||loading} onClick={finish}>新建项目</button></>:action}</div>
   <p>这里只检查基础配置。实际提交前还会核对结构所需的赝势、输入文件和计算资源。</p>
  </section>;
 }

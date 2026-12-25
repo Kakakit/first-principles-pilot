@@ -1,6 +1,6 @@
 import {cardRunIds} from './analysisCards';
 import {analysisRequest,analysisSources,analysisOptions,reportRequirement,extensionDraftKey,extensionDrafts} from './analysisPreset';
-import {runtimeChoice,supportedLocation,type ExtensionManifest,type EnvironmentData} from './extensionModel';
+import {runtimeChoice,analysisLocation,type ExtensionManifest,type EnvironmentData} from './extensionModel';
 import type {SourceCandidate} from './extensionSourceSelection';
 import {analysisCalculationIds,memberOf,hasReportInput,legacyReportHint} from './structureBatch';
 import {calculationKind} from './scanNodes';
@@ -58,7 +58,7 @@ export function prepareCard(project:Project,card:Step,catalog:Catalog,choice:Cho
     return blocked('附加来源重复或已不可用');
   const draft=extensionDrafts.get<Record<string,Record<string,unknown>>>(key,{})[id];
   const options=analysisOptions(manifest,card.data.analysisPreset,draft,primary.stage);
-  const location=choice.location||supportedLocation(manifest,extensionDrafts.get(key+':location','ssh'));
+  const location=choice.location||analysisLocation(manifest,extensionDrafts.get(key+':location',''),primary.alias,catalog.environment.runtimes);
   if(!location||!manifest.execution.locations.includes(location))return blocked('请检查扩展的运行位置');
   const alias=location==='ssh'?extensionDrafts.get(key+':alias','')||primary.alias:'';
   if(location==='ssh'&&selected.some(k=>catalog.attempts.find(r=>r.id===k)?.alias!==alias))

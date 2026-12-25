@@ -98,3 +98,15 @@ test('only explicitly approved previews can launch; existing and uncertain recei
   card.data.analysisBinding={runIds:['old']};
   assert.equal(attachReceipts(p,receipts),p);
 });
+
+test('a remote source without a registered runtime uses local Python only when allowed',()=>{
+ const {p,card,catalog,manifest}=scene();
+ catalog.environment.runtimes={other:{python:'/elsewhere',inherited:true}};
+ manifest.execution.preferred_location='ssh';
+ const local=prepareCard(p,card,catalog);
+ assert.equal(local.reason,'');assert.equal(local.request?.location,'local');
+ assert.equal(local.request?.alias,'');assert.equal(local.request?.runtime_python,'/local');
+ assert.match(prepareCard(p,card,catalog,{location:'ssh'}).reason,/Python/);
+ manifest.execution.locations=['ssh'];
+ assert.match(prepareCard(p,card,catalog).reason,/Python/);
+});

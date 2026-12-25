@@ -6,7 +6,7 @@ import {preferredLocation,runtimeChoice,environmentVersion} from './extensionMod
 import type {ExtensionManifest,EnvironmentData,EnvironmentDoctor} from './extensionModel';
 export default function ExtensionRuntimeSettings({item,environments,onChanged}:{item:ExtensionManifest;environments:EnvironmentData;onChanged:()=>Promise<void>}){
  useIssueField(field=>{const target=readRuntimeIssueField(field);if(target?.id===item.id){setLocation(target.location);if(target.alias)setAlias(target.alias);}});
- const [location,setLocation]=useState(()=>preferredLocation(item)||'local'),[alias,setAlias]=useState(Object.keys(environments.runtimes)[0]||''),[mode,setMode]=useState('default'),[python,setPython]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[doctor,setDoctor]=useState<EnvironmentDoctor|null>(null);
+ const [location,setLocation]=useState(()=>!Object.keys(environments.runtimes).length&&item.execution.locations.includes('local')?'local':preferredLocation(item)||'local'),[alias,setAlias]=useState(Object.keys(environments.runtimes)[0]||''),[mode,setMode]=useState('default'),[python,setPython]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[doctor,setDoctor]=useState<EnvironmentDoctor|null>(null);
  const chosen=runtimeChoice(item.id,location,alias,environments),persistedMode=chosen?.inherited?'default':'custom';
  const signature=JSON.stringify([location,alias,chosen?.python]);const current=useRef(signature);current.current=signature;
  useEffect(()=>{setMode(chosen?.inherited?'default':'custom');setPython(chosen?.python||'');setDoctor(null);setError('');setNotice('');},[signature]);

@@ -18,7 +18,7 @@ import ExtensionResult from './ExtensionResult';
 import ExtensionSourcePicker from './ExtensionSourcePicker';
 import {sourceCaption,retainedSourceFiles} from './extensionSourceSelection';
 import type {SourceCandidate} from './extensionSourceSelection';
-import {intervalIssues,manageExtensions,runningAnalysis,analysisLabel,supportedLocation,sourceRuntime,readableSource,runtimeChoice,environmentVersion} from './extensionModel';
+import {intervalIssues,manageExtensions,runningAnalysis,analysisLabel,analysisLocation,sourceRuntime,readableSource,runtimeChoice,environmentVersion} from './extensionModel';
 import type {Analysis,ExtensionSource,ExtensionManifest,ResolvedSource,EnvironmentData,EnvironmentDoctor} from './extensionModel';
 const ExtensionForm=lazy(()=>import('./ExtensionForm'));
 const api=async(path:string,body?:unknown)=>readJson(await fetch('/api/extension-host'+path,body===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
@@ -27,19 +27,22 @@ export default function ExtensionPanel({page,cardRuns,source,projectId,defaultNo
  const [runNote,setRunNote]=useSubmissionDraft(draftKey+':note',defaultNote,extensionDrafts);
  const [savedOptions,saveOptions]=useSubmissionDraft<Record<string,Record<string,unknown>>>(draftKey,{},extensionDrafts);
  const [extensions,setExtensions]=useState<ExtensionManifest[]>([]),[resolved,setResolved]=useState<ResolvedSource[]>([]),[draftExtension,setSelected]=useSubmissionDraft(draftKey+':selected',initialExtension,extensionDrafts),[options,setOptions]=useState<Record<string,unknown>>({}),[extra,setExtra]=useSubmissionDraft<string[]>(draftKey+':extra',[],extensionDrafts),[roleFiles,setRoleFiles]=useSubmissionDraft<Record<string,Record<string,string>>>(draftKey+':files',{},extensionDrafts);
- const [attempts,setAttempts]=useState<SourceCandidate[]>([]),[records,setRecords]=useState<Analysis[]>([]),[runtimes,setRuntimes]=useState<Record<string,any>>({}),[location,setLocation]=useSubmissionDraft(draftKey+':location',source.kind==='attempt'?'ssh':'local',extensionDrafts),[alias,setAlias]=useSubmissionDraft(draftKey+':alias','',extensionDrafts);
+ const [attempts,setAttempts]=useState<SourceCandidate[]>([]),[records,setRecords]=useState<Analysis[]>([]),[locationPreference,setLocation]=useSubmissionDraft<string>(draftKey+':location','',extensionDrafts),[selectedAlias,setAlias]=useSubmissionDraft(draftKey+':alias','',extensionDrafts);
  const [busy,setBusy]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState(''),[check,setCheck]=useState<{key:string;status:string;reason:string;preview_id?:string;files?:string[];script?:string}|null>(null);
  const [historySearch,setHistorySearch]=useState(''),[historyState,setHistoryState]=useState('all'),[uncertain,setUncertain]=useState<{id?:string}|null>(null);
  const [environmentData,setEnvironmentData]=useState<EnvironmentData>({local:{python:'',inherited:true},runtimes:{},overrides:{}}),[environmentDoctor,setEnvironmentDoctor]=useState<EnvironmentDoctor|null>(null),[environmentRevision,setEnvironmentRevision]=useState(0);
  const creating=useRef(false);
  const historySequence=useRef(0);
- const locationPreference=useRef(location);
+ const {runtimes}=environmentData;
  const identity=source.kind==='attempt'?source.attempt_id:source.poscar;
  const currentSource=useRef('');currentSource.current=JSON.stringify([identity,projectId]);
  const sources=analysisSources(source,extra,roleFiles);
  const selected=cardId?initialExtension:draftExtension;
  const currentRequest=useRef('');
  const selectionKey=JSON.stringify(sources),manifest=extensions.find(e=>e.id===selected);
+ const host=source.kind==='attempt'?resolved[0]?.alias:undefined;
+ const location=analysisLocation(manifest,locationPreference,host,runtimes);
+ const alias=location==='local'?'':selectedAlias&&runtimes[selectedAlias]?selectedAlias:sourceRuntime(host,runtimes);
  const choices=analysisChoices(manifest);
  const choice=choices?.items.find(item=>item.value===options[choices.field]);
  const chooseAnalysis=(next:string)=>{
@@ -50,7 +53,7 @@ export default function ExtensionPanel({page,cardRuns,source,projectId,defaultNo
  const chosenRuntime=runtimeChoice(selected,location,alias,environmentData);
  const formSchema=manifest?analysisFormSchema(manifest,resolved):{};
  const requirement=manifest?reportRequirement(manifest):'';
- const {runtime_python,...request}=analysisRequest(projectId,selected,sources,options,location,alias,chosenRuntime?.python||manifest?.runtime?.python);
+ const {runtime_python,...request}=analysisRequest(projectId,selected,sources,options,location,alias,chosenRuntime?.python);
  const payload=runtime_python?{...request,runtime_python}:request;
  currentRequest.current=JSON.stringify(payload);
  const history=():Promise<void>=>{
@@ -63,17 +66,15 @@ export default function ExtensionPanel({page,cardRuns,source,projectId,defaultNo
  const historyCallback=useRef(history);historyCallback.current=history;
  useEffect(()=>()=>{historySequence.current++;},[identity,projectId]);
  useEffect(()=>{setAttempts([]);setRecords([]);},[identity,projectId]);
- useEffect(()=>{let live=true;void api('/runtimes').then(data=>{if(live){setRuntimes(data.runtimes);setEnvironmentData(data);}}).catch(e=>{if(live)setError(errorMessage(e));});return()=>{live=false;};},[identity,projectId]);
+ useEffect(()=>{let live=true;void api('/runtimes').then(data=>{if(live){setEnvironmentData(data);}}).catch(e=>{if(live)setError(errorMessage(e));});return()=>{live=false;};},[identity,projectId]);
  useEffect(()=>{let live=true;if(source.kind==='attempt'&&projectId)void api(`/sources?project_id=${encodeURIComponent(projectId)}`).then(data=>{if(live)setAttempts(data.attempts);}).catch(e=>{if(live)setError(errorMessage(e));});return()=>{live=false;};},[identity,projectId]);
- useEffect(()=>{let live=true;setLoading(extensions.length===0);void api('/context',{selection_only:true,project_id:projectId,sources,location,alias}).then(data=>{if(live){setExtensions(data.extensions);setResolved(data.sources);setSelected(old=>data.extensions.some((e:ExtensionManifest)=>e.id===old)?old:'');setError('');}}).catch(e=>{if(live)setError(errorMessage(e));}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[selectionKey,location,alias,projectId,contextVersion,environmentRevision]);
+ useEffect(()=>{let live=true;setLoading(true);void api('/context',{selection_only:true,project_id:projectId,sources,location,alias}).then(data=>{if(live){setExtensions(data.extensions);setResolved(data.sources);setSelected(old=>data.extensions.some((e:ExtensionManifest)=>e.id===old)?old:'');setError('');}}).catch(e=>{if(live)setError(errorMessage(e));}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[selectionKey,location,alias,projectId,contextVersion,environmentRevision]);
  useEffect(()=>{
    setOptions(manifest?analysisOptions(manifest,preset,savedOptions[selected],resolved[0]?.stage):{});
  },[selected,manifest?.id,manifest?.version,preset,resolved[0]?.stage]);
- useEffect(()=>{if(manifest)setLocation(supportedLocation(manifest,locationPreference.current));},[selected,JSON.stringify(manifest?.execution)]);
- useEffect(()=>{setAlias(old=>old&&runtimes[old]?old:sourceRuntime(resolved[0]?.alias,runtimes));},[resolved[0]?.alias,JSON.stringify(Object.keys(runtimes))]);
  useEffect(()=>{void history().catch(e=>setError(errorMessage(e)));},[identity,projectId,JSON.stringify(resolved.map(s=>s.id))]);
  useEffect(()=>{setEnvironmentDoctor(null);},[selected,location,alias,chosenRuntime?.python]);
- const refreshEnvironment=async()=>{setBusy('environment');setError('');try{const data=await api('/runtimes');setRuntimes(data.runtimes);setEnvironmentData(data);setEnvironmentDoctor(null);setEnvironmentRevision(v=>v+1);}catch(e){setError(errorMessage(e));}finally{setBusy('');}};
+ const refreshEnvironment=async()=>{setBusy('environment');setError('');try{const data=await api('/runtimes');setEnvironmentData(data);setEnvironmentDoctor(null);setEnvironmentRevision(v=>v+1);}catch(e){setError(errorMessage(e));}finally{setBusy('');}};
  const refreshSources=async()=>{const signature=currentRequest.current;setBusy('sources');setError('');try{const data=await api('/context',{selection_only:true,project_id:projectId,sources,location,alias,refresh_sources:true});if(signature===currentRequest.current){setExtensions(data.extensions);setResolved(data.sources);}}catch(e){if(signature===currentRequest.current)setError(errorMessage(e));}finally{setBusy('');}};
  const inheritSite=async()=>{
   const host=resolved[0]?.alias;
@@ -169,8 +170,8 @@ export default function ExtensionPanel({page,cardRuns,source,projectId,defaultNo
    disabled={busy==='run'||!!uncertain} onChange={event=>setRunNote(event.target.value)}/>
  </label>;
  return <section ref={metadataElement} className="extension-workspace"><div className="extension-heading"><div><h3>{title}</h3></div><button className="button" onClick={manageExtensions}>扩展管理</button></div>
- <div className="extension-selection">{page!=='config'&&<><label>运行位置<select data-action-field="extension.location" aria-label="运行位置" value={location} onChange={e=>{locationPreference.current=e.target.value;setLocation(e.target.value);}}>{(manifest?.execution.locations||['local','ssh']).filter(mode=>mode==='local'||mode==='ssh').map(mode=><option key={mode} value={mode}>{{local:'本地运行',ssh:'服务器运行 · 直接命令行'}[mode]||mode}</option>)}</select></label>{location!=='local'&&<label>已有运行时<select aria-label="已有运行时" value={alias} onChange={e=>{setAlias(e.target.value);}}><option value="">先在扩展管理登记</option>{Object.keys(runtimes).map(key=><option key={key}>{key}</option>)}</select></label>}</>}{page!=='run'&&<label>扩展<select data-action-field="extension.choice" aria-label="扩展" value={selected} onChange={e=>{setSelected(e.target.value);onExtensionChange?.(e.target.value);}}><option value="">选择适用的扩展</option>{[false,true].map(blocked=>{const items=extensions.filter(e=>Boolean(e.blockers?.length)===blocked);return items.length?<optgroup key={String(blocked)} label={blocked?'需补全或不适用':'可选扩展'}>{items.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</optgroup>:null;})}</select></label>}</div>
- {page!=='config'&&location!=='local'&&!alias&&resolved[0]?.alias&&<div><button className="button" disabled={!!busy} onClick={()=>void inheritSite()}>使用 {resolved[0].alias} 已有 Python</button><button className="text-button" onClick={manageExtensions}>指定其他环境</button></div>}
+ <div className="extension-selection">{(page!=='config'||manifest)&&<><label>运行位置<select data-action-field="extension.location" aria-label="运行位置" value={location} onChange={e=>setLocation(e.target.value)}>{(manifest?.execution.locations||['local','ssh']).filter(mode=>mode==='local'||mode==='ssh').map(mode=><option key={mode} value={mode}>{{local:'本地运行',ssh:'服务器运行 · 直接命令行'}[mode]||mode}</option>)}</select></label>{location!=='local'&&<label>已有运行时<select aria-label="已有运行时" value={alias} onChange={e=>{setAlias(e.target.value);}}><option value="">先在扩展管理登记</option>{Object.keys(runtimes).map(key=><option key={key}>{key}</option>)}</select></label>}</>}{page!=='run'&&<label>扩展<select data-action-field="extension.choice" aria-label="扩展" value={selected} onChange={e=>{setSelected(e.target.value);onExtensionChange?.(e.target.value);}}><option value="">选择适用的扩展</option>{[false,true].map(blocked=>{const items=extensions.filter(e=>Boolean(e.blockers?.length)===blocked);return items.length?<optgroup key={String(blocked)} label={blocked?'需补全或不适用':'可选扩展'}>{items.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</optgroup>:null;})}</select></label>}</div>
+ {location!=='local'&&!alias&&resolved[0]?.alias&&<div><button className="button" disabled={!!busy} onClick={()=>void inheritSite()}>使用 {resolved[0].alias} 已有 Python</button><button className="text-button" onClick={manageExtensions}>指定其他环境</button></div>}
  <div className="button-row"><button className="text-button" disabled={!!busy||loading} data-action-field="extension.source-refresh" onClick={()=>void refreshSources()}>{busy==='sources'?'正在刷新来源…':'刷新来源文件清单'}</button></div>{page!=='config'&&<details className="extension-runtime-choice"><DisclosureLabel>运行环境与检查</DisclosureLabel><p>{chosenRuntime?.python?'选定 Python：'+chosenRuntime.python+' · '+(chosenRuntime.inherited?'继承默认环境':'扩展单独指定'):'先登记来源服务器的已有 Python，填写参数不受影响。'}</p><div className="button-row"><button className="text-button" onClick={manageExtensions}>{location==='local'?'配置本地 Python':'登记服务器 Python'}</button><button className="text-button" disabled={!!busy||!manifest||!chosenRuntime?.python} onClick={()=>void inspectEnvironment()}>检查所选环境</button><button className="text-button" disabled={!!busy} onClick={()=>void refreshEnvironment()}>刷新环境设置</button></div>{environmentDoctor&&<p className={environmentDoctor.ready?'extension-notice':'handoff-warning'} role="status">所选环境：{environmentDoctor.ready?'可用':'不可用'}{environmentVersion(environmentDoctor)&&` · ${environmentVersion(environmentDoctor)}`} · {environmentDoctor.missing?.join('、')||environmentDoctor.reason}</p>}</details>}
  {loading&&<RemoteProgress label="正在读取来源文件和适用扩展"/>}{error&&<p className="structure-error" role="alert">{error}</p>}{!loading&&!extensions.length&&<p className="extension-empty">当前没有已启用且适用于此阶段的扩展。打开扩展管理，导入并启用所需工具。</p>}
  {uncertain&&<div className="action-error" role="alert"><strong>本次分析的创建回执未确认</strong><p>{uncertain.id?'已记录本次分析；再次读取该记录即可恢复。':'先核对分析历史与原任务，当前不会重复创建。'}</p><button className="button" disabled={!!busy} onClick={()=>void verifyReceipt()}>{uncertain.id?'读取原分析记录':'核对分析历史'}</button>{!uncertain.id&&<button className="text-button" disabled={!!busy} onClick={()=>{setUncertain(null);}}>已核对历史，允许另建分析</button>}</div>}{manifest&&page!=='run'&&<><details className="extension-help"><DisclosureLabel>扩展说明</DisclosureLabel><p>{manifest.description}</p></details> {choices&&<fieldset className="analysis-choices" disabled={!!busy||loading||!!uncertain}>
