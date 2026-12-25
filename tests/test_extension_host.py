@@ -573,9 +573,8 @@ class ExtensionHostTests(unittest.TestCase):
             remote.stage(record,dest,request)
         command=ssh.call_args.args[1]
         self.assertEqual(command.count('ln -- /workspace/seed.mmn'),1)
-        self.assertIn('cp --reflink=always',command)
-        self.assertNotIn('cp -- ',command)
-        self.assertNotIn('cp --reflink=auto',command)
+        self.assertNotIn('cp --reflink=always',command)
+        self.assertIn('cp --reflink=auto',command)
         subprocess.run(['bash','-n'],input=command,text=True,check=True)
         record.update(state='DISPATCHING',remote_dir_planned=folder)
         runs.save(record)
@@ -584,20 +583,11 @@ class ExtensionHostTests(unittest.TestCase):
             self.assertFalse(ssh.call_args.kwargs['mutating'])
             self.assertEqual(runs.get(record['id'])['state'],'DISPATCHING')
 
-    def test_wannier_staging_without_bwrap_or_clone(self):
+    def stage_files(self,key,items,shim):
         dest=self.root/'local'
-        (dest/'package').mkdir(parents=True)
+        (dest/'package').mkdir(parents=True,exist_ok=True)
         (dest/'launch.sh').write_text('fixture')
-        record={'runtime':{'alias':'fixture','python':sys.executable},'remote_analysis_root':str(self.root/'remote')}
-        # Simulate GNU cp on a filesystem without cloning, also on macOS.
-        shim = """
-bwrap() { return 1; }
-cp() {
-    test "$1" = --reflink=auto || return 1
-    shift 2
-    command cp "$1" "$2"
-}
-"""
+        record={'id':key*32,'runtime':{'alias':'fixture','python':sys.executable},'remote_analysis_root':str(self.root/'remote')}
         if sys.platform == 'darwin':
             shim += """
 stat() {
@@ -607,29 +597,81 @@ stat() {
         def execute(alias,command,data,**kwargs):
             proc=subprocess.run(['bash','-c',shim+command],input=data,capture_output=True)
             return dict(exit_code=proc.returncode,stdout=proc.stdout.decode(),stderr=proc.stderr.decode())
-        for index,name in enumerate(('wannier90.2_hr.dat','wannier90.1_tb.dat')):
-            record['id']=str(index)*32
-            source=self.root/name
-            with source.open('wb') as stream:
-                stream.write(b'hamiltonian')
-                stream.truncate(artifacts.MAX_PULL_BYTES+1)
-            original=source.stat()
-            item=dict(source_id='third',name=name,remote_path=str(source),size_bytes=original.st_size,mtime_epoch=int(original.st_mtime))
-            with patch.object(ex,'ssh',side_effect=execute):
-                folder=remote.stage(record,dest,{'sources':[{'id':k} for k in ('a','b','third')],
-                    'options':{'note':'__WORKDIR__'},'inputs':{'hamiltonian':[item]}})
-            target=Path(folder)/'inputs'/'source_03'/name
-            delivered=json.loads((Path(folder)/'request.json').read_text())
-            self.assertEqual(delivered['inputs']['hamiltonian'][0]['path'],str(target))
-            self.assertEqual(delivered['options']['note'],'__WORKDIR__')
+        with patch.object(ex,'ssh',side_effect=execute):
+            return Path(remote.stage(record,dest,{'sources':[{'id':k} for k in ('a','b','third')],
+                'options':{'note':'__WORKDIR__'},'inputs':{i['name']:[i] for i in items}}))
+
+    def stage_item(self,name,external=False):
+        source=self.root/name
+        source.write_bytes(b'input-data')
+        source.chmod(0o664)
+        return dict(source_id='third',name=name,remote_path=str(source),size_bytes=source.stat().st_size,
+                    mtime_epoch=int(source.stat().st_mtime),external=external)
+
+    def test_all_server_inputs_without_bwrap_or_clone(self):
+        # GNU cp on a non-cloning filesystem. Any attempt at an unprotected ln fails the test.
+        shim = """
+bwrap() { return 1; }
+ln() { exit 42; }
+cp() {
+    if test "$1" = --help; then echo --reflink; return; fi
+    test "$1" = --reflink=auto || return 1
+    command cp "$3" "$4"
+}
+"""
+        items=[self.stage_item(n) for n in ('LOCPROJ','wannier90.2_hr.dat','wannier90.1_tb.dat','other.bin','x.amn','x.mmn')]
+        with patch.object(artifacts,'MAX_PULL_BYTES',5):
+            folder=self.stage_files('1',items,shim)
+        self.assertFalse((folder/'.readonly-inputs').exists())
+        delivered=json.loads((folder/'request.json').read_text())
+        self.assertEqual(delivered['options']['note'],'__WORKDIR__')
+        for item in items:
+            name=item['name'];source=self.root/name
+            target=folder/'inputs'/'source_03'/name
+            self.assertEqual(delivered['inputs'][name][0]['path'],str(target))
             self.assertFalse(target.samefile(source))
             self.assertEqual(target.stat().st_mode & 0o777,0o400)
-            self.assertEqual(source.stat().st_mode,original.st_mode)
+            self.assertEqual(source.stat().st_mode & 0o777,0o664)
             self.assertEqual(target.read_bytes(),source.read_bytes())
-        record['id']='f'*32
         item['mtime_epoch']-=1
-        with patch.object(ex,'ssh',side_effect=execute), self.assertRaisesRegex(ValueError,'来源 1.*修改时间'):
-            remote.stage(record,dest,{'sources':[{'id':'third'}],'inputs':{'hamiltonian':[item]}})
+        with self.assertRaisesRegex(ValueError,'来源 3.*修改时间'):
+            self.stage_files('2',[item],shim)
+
+    def test_protected_link_and_independent_copies_in_one_analysis(self):
+        shim = """
+bwrap() { return 0; }
+ln() {
+    case "$2" in */cross.mmn) return 1;; */internal.amn) command ln "$2" "$3";; *) exit 42;; esac
+}
+cp() {
+    test "$1" = -- || return 1
+    command cp "$2" "$3"
+}
+"""
+        items=[self.stage_item('internal.amn'),self.stage_item('cross.mmn'),
+               self.stage_item('external.amn',external=True),self.stage_item('POSCAR')]
+        folder=self.stage_files('3',items,shim)
+        self.assertTrue((folder/'.readonly-inputs').is_file())
+        for item in items:
+            source=Path(item['remote_path']);target=folder/'inputs'/'source_03'/source.name
+            self.assertEqual(source.stat().st_mode & 0o777,0o664)
+            self.assertEqual(target.samefile(source),source.name=='internal.amn')
+            self.assertEqual(target.read_bytes(),source.read_bytes())
+        copied=self.stage_files('4',[items[1]],shim)
+        self.assertFalse((copied/'.readonly-inputs').exists())
+
+    def test_copy_failure_reports_input_and_does_not_retry_partial_file(self):
+        shim = """
+bwrap() { return 1; }
+cp() {
+    if test "$1" = --help; then echo --reflink; return; fi
+    if test "$1" != --reflink=auto; then exit 42; fi
+    echo partial > "$4"; echo "Disk quota exceeded" >&2; return 1
+}
+"""
+        with self.assertRaisesRegex(ValueError,'Disk quota exceeded.*\\n来源 3.*x.mmn.*配额'):
+            self.stage_files('5',[self.stage_item('x.mmn')],shim)
+        self.assertEqual((self.root/'x.mmn').read_bytes(),b'input-data')
 
     def test_partial_staging_records_frozen_location_before_first_write(self):
         payload=self.remote_payload('ssh')

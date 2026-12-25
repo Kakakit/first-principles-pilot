@@ -91,7 +91,7 @@ def preflight(payload):
     binding['project'] = payload.get('project_id')
     from .site_registration import connection_identity
     aliases = sorted({s['alias'] for s in sources if s.get('alias')} | ({runtime['alias']} if location=='ssh' else set()))
-    identity = remote_cache.key('preflight-inputs-v3',[binding, [connection_identity(a) for a in aliases],
+    identity = remote_cache.key('preflight-inputs-v4',[binding, [connection_identity(a) for a in aliases],
                                 [[s.get('stage'),s.get('state'),s.get('evidence')] for s in sources]])
     with remote_cache.singleflight('extension-preflight', identity):
         cached = remote_cache.read('extension-preflight', identity, max_age=120)
@@ -111,17 +111,16 @@ def preflight(payload):
         if result['status'] != 'NOT_APPLICABLE':
             preview = runs.preview_plan(plan, manifest, compact=True)
             result.update(preview_id=preview['preview_id'],script=preview.get('script'))
-            result['files'], fallback_bytes = delivery_summary(binding, manifest)
-            if fallback_bytes:
-                result['reason'] += (f" 若无法链接或写时复制，服务器将在分析目录创建哈密顿量独立副本"
-                                     f"（约 {fallback_bytes / 1024**2:.1f} MiB）。")
+            result['files'], copy_bytes = delivery_summary(binding, manifest)
+            if copy_bytes >= 1024**2:
+                result['reason'] += f" 若全部输入都需独立复制，服务器分析目录约需 {copy_bytes / 1024**2:.1f} MiB。"
         return remote_cache.write('extension-preflight', identity, result)
 
 
 def delivery_summary(binding, manifest):
     """Describe exactly the selected files without opening them or probing the server."""
     titles = {r['role']: r['title'] for r in manifest['inputs']}
-    lines, fallback = [], {}
+    lines, copies = [], {}
     for number, source in enumerate(binding['sources'], 1):
         for role, item in source['inputs'].items():
             label = f"来源 {number} · {titles[role]}"
@@ -133,16 +132,15 @@ def delivery_summary(binding, manifest):
                 method = '结构快照'
             elif binding['location'] == 'local':
                 method = '回传本机'
-            elif source.get('external'):
-                method = '服务器独立副本（保留外部原件）'
-            elif runs.remote.hamiltonian_copy_fallback(item):
-                method = '优先只读复用，可在服务器独立复制'
-                fallback[path] = item['size_bytes']
-            elif runs.remote.linked_input(item):
-                method = '需只读链接或写时复制，准备时核验'
             else:
-                method = '服务器独立副本'
+                copies[path] = item['size_bytes']
+                if source.get('external'):
+                    method = '服务器独立副本（保留外部原件）'
+                elif runs.remote.linked_input(item):
+                    method = '优先只读硬链接，不可用时在服务器独立复制'
+                else:
+                    method = '服务器独立副本'
             size = item['size_bytes']
             display = f'{size/1024**2:.1f} MiB' if size >= 1024**2 else f'{size:,} B'
             lines.append(f'{label} · {path} · {display} · {method}')
-    return lines, sum(fallback.values())
+    return lines, sum(copies.values())

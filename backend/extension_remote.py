@@ -135,8 +135,20 @@ def linked_input(item):
     return item['size_bytes'] > artifacts.MAX_PULL_BYTES or item['name'].lower().endswith(('.amn', '.mmn'))
 
 
-def hamiltonian_copy_fallback(item):
-    return linked_input(item) and item['name'].lower().endswith(('_hr.dat', '_tb.dat'))
+# A hard link shares the calculation's inode. Probe the mounts used by the
+# runner, but only require that sandbox at launch if a link actually succeeded.
+_PROBE_READONLY = """can_link=no
+if command -v bwrap >/dev/null && mkdir -p .scratch &&
+   bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc \
+         --bind "$PWD/outputs" "$PWD/outputs" --bind "$PWD/.scratch" "$PWD/.scratch" \
+         -- true 2>/dev/null; then can_link=yes; fi"""
+
+# Choose the cp syntax once. Never retry a partial copy on quota or I/O errors.
+_COPY_INPUT = """if cp --help 2>&1 | grep -q -- '--reflink'; then
+    copy_input() { cp --reflink=auto -- "$1" "$2"; }
+else
+    copy_input() { cp -- "$1" "$2"; }
+fi"""
 
 
 def script(runtime, directory, entrypoint, mode, cores=None, timeout=300):
@@ -185,7 +197,7 @@ def stage(record,directory,request):
     runtime=record['runtime'];remote_dir=analysis_directory(record)
     request=copy.deepcopy(request)
     request['output_dir']='__WORKDIR__/outputs';request['result_file']='__WORKDIR__/outputs/result.json'
-    copies=[];existing={}
+    copies=[];existing={};probe_link=False
     numbers={s['id']:i for i,s in enumerate(request['sources'],1)}
     for role,items in request['inputs'].items():
         for item in items:
@@ -203,26 +215,23 @@ def stage(record,directory,request):
                     quoted=shlex.quote(target)
                     link = linked_input(item) and not item.get('external')
                     label = f"来源 {number} · {role} · {item['name']}"
+                    if not copies:
+                        copies.append(_COPY_INPUT)
+                    if link and not probe_link:
+                        copies.append(_PROBE_READONLY)
+                        probe_link=True
                     copies.append('mkdir -p -- '+shlex.quote(str(Path(target).parent)))
+                    failure = shlex.quote(label+' · 无法创建独立副本，请检查分析目录的可用空间、配额和读写权限。')
+                    prepare = (progress_marker('准备服务器独立副本 · '+label)+'; '
+                               'copy_input '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }; '
+                               'chmod 400 '+quoted)
                     if link:
-                        if not any('bwrap --ro-bind' in step for step in copies):
-                            copies.append('if command -v bwrap >/dev/null && bwrap --ro-bind / / --dev-bind /dev /dev -- true 2>/dev/null; then touch .readonly-inputs; mkdir -p .scratch; fi')
-                        failure = shlex.quote(item['name']+' 无法建立只读链接或写时复制引用。请检查服务器的 bwrap 权限及来源和分析目录的文件系统。')
-                        fallback = 'cp --reflink=always -- '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }'
-                        if hamiltonian_copy_fallback(item):
-                            failure = shlex.quote(item['name']+' 无法创建独立副本，请检查分析目录的可用空间、配额和读写权限。')
-                            # Never change permissions on a hard link to the calculation.
-                            fallback = (progress_marker('准备服务器独立副本 · '+item['name'])+'; '
-                                        'test ! -e '+quoted+'; test ! -L '+quoted+'; '
-                                        'cp --reflink=auto -- '+source+' '+quoted+' || { echo '+failure+' >&2; exit 1; }; '
-                                        'chmod 400 '+quoted)
-                        prepare = ('if test -f .readonly-inputs && ln -- '+source+' '+quoted+'; then :; '
-                                   'else '+fallback+'; fi')
-                    else:
-                        prepare = 'if cp --reflink=auto -- '+source+' '+quoted+'; then :; else cp -- '+source+' '+quoted+'; fi'
+                        prepare = ('if test "$can_link" = yes && ln -- '+source+' '+quoted+' 2>/dev/null; '
+                                   'then touch .readonly-inputs; else '+prepare+'; fi')
                     changed=shlex.quote(label+' · 来源大小或修改时间已变化，请刷新来源文件清单并重新预检。')
                     copies += [progress_marker(label), 'test -f '+source+' && test ! -L '+source+' || { echo "原始文件已移走或不是普通文件" >&2; exit 1; }',
                                'before=$(stat -c \'%s:%Y\' -- '+source+'); test "$before" = '+shlex.quote(expected)+' || { echo '+changed+' >&2; exit 1; }',
+                               'if test -e '+quoted+' || test -L '+quoted+'; then echo "输入目标已存在，停止准备" >&2; exit 1; fi',
                                prepare,
                                'test "$(stat -c \'%s:%Y\' -- '+source+')" = "$before" || { echo '+changed+' >&2; exit 1; }',
                                'test "$(stat -c %s -- '+quoted+')" = '+str(item['size_bytes'])]
@@ -251,7 +260,9 @@ with open('request.json','w') as f:
     json.dump(request,f)
 """
     command='set -e\ndest='+remote_paths.shell_path(remote_dir)+'\nmkdir -p -- "$(dirname -- "$dest")"\nmkdir -- "$dest"\ncd "$dest"\nprintf %s '+shlex.quote(record['id'])+' > .fpilot-analysis-owner\ntrap \'s=$?; if test "$s" -ne 0 && test -f .progress; then cat .progress >&2; fi\' EXIT\n'+progress_marker('上传扩展与运行配置')+'\ntar -xzf - -C "$dest"\nmkdir -p inputs outputs\n'+python+' -c '+shlex.quote(rewrite)+'\n'+'\n'.join(copies)+'\n'+progress_marker('输入已就绪，等待启动')+'\npwd -P\n'
-    receipt=ex.ssh(runtime['alias'],command,stream.getvalue(),timeout=180)
+    # Allow the same server-side copy window as calculation input staging.
+    copy_bytes=sum(identity[2] for identity in existing)
+    receipt=ex.ssh(runtime['alias'],command,stream.getvalue(),timeout=900 if copy_bytes>artifacts.MAX_PULL_BYTES else 180)
     if receipt.get('exit_code')!=0: raise ValueError('独立分析目录准备失败：'+receipt.get('stderr','')[-1000:])
     absolute=receipt['stdout'].strip().splitlines()[-1]
     if not absolute.startswith('/') or not absolute.endswith('/'+record['id']): raise ValueError('分析目录回执无效')

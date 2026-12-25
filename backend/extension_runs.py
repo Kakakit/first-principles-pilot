@@ -325,7 +325,7 @@ def blockers(manifest,sources,location='local',options=None):
             except ValueError as exc:reasons.add('extension.input-selection',label+' · '+str(exc)+'，请重新选择文件',field,page='results',subpage='post');continue
             if candidate is None and not role.get('required',True):continue
             if candidate and source['kind']=='attempt' and location=='local' and remote.linked_input(candidate):
-                reasons.add('extension.large-input',label+' · '+candidate['name']+' 请在来源服务器运行，以链接复用文件','extension.location',page='results',subpage='post')
+                reasons.add('extension.large-input',label+' · '+candidate['name']+' 不回传本机，请选择来源服务器运行','extension.location',page='results',subpage='post')
             if not candidate:
                 pending=source.get('needs_refresh') or source.get('files_incomplete')
                 detail='文件清单待更新，请刷新来源文件清单' if pending else '缺少有效文件，请核对 '+' / '.join(role['names'])
@@ -382,7 +382,7 @@ def _input_request(record,dest,*,report_progress=False):
                     target.write_bytes(source['poscar'].encode())
             elif record['location']=='local':
                 if remote.linked_input(fact):
-                    raise ValueError(name+' 需要在来源服务器链接复用，请选择服务器运行')
+                    raise ValueError(name+' 不回传本机，请选择来源服务器运行')
                 if report_progress:
                     record['progress_detail']='准备输入 · '+name;save(record)
                 identity=(source['id'],name)
@@ -421,7 +421,7 @@ def preview_binding(binding, manifest):
         manifest = p.selected_manifest(manifest, sources, binding.get('options'))
     normalized = []
     for source in sources:
-        item = {k: source[k] for k in ('id','kind','attempt_id','alias','remote_root','poscar','sha256') if k in source}
+        item = {k: source[k] for k in ('id','kind','attempt_id','alias','remote_root','external','poscar','sha256') if k in source}
         item['inputs'] = {}
         for role in manifest['inputs']:
             fact = selected_input(role, source)

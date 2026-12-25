@@ -22,6 +22,18 @@ class ExtensionPreflightTests(unittest.TestCase):
         self.payload = {'extension_id':'structure-volume-statistics','options':{'include_elements':True},
                         'sources':[{'kind':'structure','poscar':(FIXTURES/'Si.POSCAR').read_text()}]}
 
+    def test_server_copy_budget_counts_paths_once_and_preserves_external_origin(self):
+        manifest={'inputs':[dict(role=r,title=r,names=[name]) for r,name in
+                            [('projections','LOCPROJ'),('duplicate','LOCPROJ'),('structure','POSCAR')]]}
+        source={'id':'a','kind':'attempt','files':[{'name':'LOCPROJ','size_bytes':544888534},
+                                                    {'name':'POSCAR','size_bytes':1952}]}
+        binding=runs.preview_binding({'location':'ssh','sources':[source,dict(source,id='b',external=True)]},manifest)
+        lines,total=pre.delivery_summary(binding,manifest)
+        self.assertEqual(total,2*(544888534+1952))
+        self.assertIn('只读硬链接',lines[0])
+        self.assertIn('保留外部原件',lines[3])
+        self.assertNotIn('硬链接',lines[3])
+
     def test_two_windows_share_check_and_changed_options_invalidate(self):
         with patch.object(pre, 'probe', wraps=pre.probe) as probe:
             with ThreadPoolExecutor(2) as pool:
