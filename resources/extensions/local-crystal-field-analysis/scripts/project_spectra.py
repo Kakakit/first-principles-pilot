@@ -4,31 +4,74 @@ from pathlib import Path
 
 ORDER = ['dz2', 'dxz', 'dyz', 'dx2-y2', 'dxy']
 
-def load_eigenval(path):
-    with Path(path).open() as f:
-        for _ in range(5):
-            next(f)
-        _, nk, nb = map(int, next(f).split())
-        energies, weights, coords = [], [], []
-        for k in range(nk):
-            if next(f).strip():
-                raise ValueError('EIGENVAL k 点块边界无效')
-            x,y,z,w = map(float,next(f).split())
-            coords.append([x,y,z]); weights.append(w)
-            rows=np.array([list(map(float,next(f).split())) for _ in range(nb)])
-            if rows.shape != (nb,5) or not np.array_equal(rows[:,0],np.arange(1,nb+1)):
-                raise ValueError('需共线双自旋 EIGENVAL 和连续能带编号')
-            energies.append(rows[:,1:3])
-    weights=np.asarray(weights)
-    if not np.allclose(weights,1/nk,rtol=1e-5,atol=1e-10) or len(np.unique(np.round(np.mod(coords,1),7),axis=0))!=nk:
-        raise ValueError('需要完整均匀 k 网格和等权重')
-    energies=np.asarray(energies).transpose(2,0,1)
-    if not np.isfinite(energies).all():raise ValueError('EIGENVAL 含非有限能量')
-    return energies, weights/weights.sum()
+def dimensions(path):
+    with Path(path).open('rb') as stream:
+        header=stream.readline().split(b'#')[0].split()
+    if len(header)!=4 or not all(v.isdigit() for v in header):
+        raise ValueError('LOCPROJ 文件头缺少自旋、k 点、能带或投影数')
+    ns,nk,nb,nproj=map(int,header)
+    if ns!=2 or min(nk,nb,nproj)<1:
+        raise ValueError('局域 d-PDOS 需要共线双自旋的非空 LOCPROJ')
+    return ns,nk,nb,nproj
+
+
+def read_energies(path,shape):
+    # Determine the spectral range without retaining the large amplitude array.
+    ns,nk,nb=shape
+    values=np.empty(shape)
+    count=0
+    with Path(path).open('rb') as stream:
+        for row in stream:
+            if not row.lstrip().startswith(b'orbital'):continue
+            fields=row.split()
+            spin,index=divmod(count,nk*nb)
+            k,band=divmod(index,nb)
+            if spin>=ns or len(fields)<6 or tuple(map(int,fields[1:4]))!=(spin+1,k+1,band+1):
+                raise ValueError('LOCPROJ 的自旋、k 点或能带编号不连续')
+            values[spin,k,band]=float(fields[4])
+            count+=1
+    if count!=values.size or not np.isfinite(values).all():
+        raise ValueError('LOCPROJ 逐态能量缺失或含非有限值')
+    return values
+
+
+def check_eigenval(path,energies):
+    """Compare energy distributions, never pair IBZ indices with full mesh indices."""
+    if path is None:return {'eigenval_check':'未提供'}
+    ns,nk,nb=energies.shape
+    with Path(path).open() as stream:
+        for _ in range(5):next(stream)
+        _,nir,bands=map(int,next(stream).split())
+        if not 0<nir<=nk or bands!=nb:
+            raise ValueError('EIGENVAL 与 LOCPROJ 能带数或网格不匹配')
+        ref=np.empty((ns,nir,nb))
+        multiplicities=[]
+        for k in range(nir):
+            if next(stream).strip():raise ValueError('EIGENVAL k 点块边界无效')
+            x,y,z,w=map(float,next(stream).split())
+            mult=round(w*nk)
+            if mult<1 or abs(w*nk-mult)>1e-4:
+                raise ValueError('EIGENVAL 权重无法还原完整均匀网格')
+            multiplicities.append(mult)
+            for band in range(nb):
+                row=next(stream).split()
+                if len(row)!=5 or int(row[0])!=band+1:
+                    raise ValueError('需共线双自旋 EIGENVAL 和连续能带编号')
+                ref[:,k,band]=row[1:3]
+    if sum(multiplicities)!=nk or not np.isfinite(ref).all():
+        raise ValueError('EIGENVAL 总权重或能量无效')
+    expanded=np.repeat(ref,multiplicities,axis=1)
+    error=float(np.max(np.abs(np.sort(expanded,axis=1)-np.sort(energies,axis=1))))
+    if error>1e-4:raise ValueError('EIGENVAL 加权能谱与 LOCPROJ 不一致，请核对来源或取消可选核验')
+    return {'eigenval_check':'按自旋和能带核对加权能谱','eigenval_nk':nir,'max_energy_error_ev':error}
 
 def project(path,eigen,frames,fermi,*,compact=False):
     from scipy.ndimage import gaussian_filter1d
-    energies,weights=load_eigenval(eigen)
+    ns,nk,nb,nproj=dimensions(path)
+    energies=read_energies(path,(ns,nk,nb))
+    try:audit=check_eigenval(eigen,energies)
+    except StopIteration as exc:raise ValueError('EIGENVAL 文件截断') from exc
+    if not np.isfinite(fermi):raise ValueError('DOSCAR 费米能无效')
     width=.08
     step=.01
     lower=np.floor((energies.min()-fermi-6*width)/step)*step
@@ -42,10 +85,11 @@ def project(path,eigen,frames,fermi,*,compact=False):
     upper_i,upper_j=np.triu_indices(5)
     cross_bins=np.zeros((nspin,len(sites),len(upper_i),len(grid))) if compact else None
     max_error=0.
+    raw_weight=np.zeros(bins.shape[:-1])
+    raw_first=np.zeros_like(raw_weight)
     with Path(path).open() as f:
         header=f.readline().split('#')[0].split()
-        ns,nk1,nb1,nproj=map(int,header[:4])
-        if (ns,nk1,nb1)!=(nspin,nk,nb):raise ValueError('LOCPROJ 与 EIGENVAL 的自旋、k 点、能带数不同')
+        if tuple(map(int,header))!=(ns,nk,nb,nproj):raise ValueError('LOCPROJ 文件头发生变化')
         rows=[]
         line=f.readline()
         while line and not line.lstrip().startswith('ISITE'):line=f.readline()
@@ -65,10 +109,10 @@ def project(path,eigen,frames,fermi,*,compact=False):
                 for band in range(nb):
                     while line and not line.strip():line=f.readline()
                     fields=line.split()
-                    if len(fields)<6 or fields[0]!="orbital" or tuple(map(int,fields[1:4]))!=(spin+1,k+1,band+1) or abs(float(fields[4])-energies[spin,k,band])>1e-4:
-                        raise ValueError('逐态能量或编号与 EIGENVAL 不一致')
+                    if len(fields)<6 or fields[0]!="orbital" or tuple(map(int,fields[1:4]))!=(spin+1,k+1,band+1) or float(fields[4])!=energies[spin,k,band]:
+                        raise ValueError('LOCPROJ 逐态能量或编号发生变化')
                     for j in range(nproj):
-                        fields=next(f).split()
+                        fields=f.readline().split()
                         if len(fields)!=3 or int(fields[0])!=j+1:
                             raise ValueError("LOCPROJ 投影序号或复数列不完整")
                         amps[band,j]=complex(float(fields[1]),float(fields[2]))
@@ -85,17 +129,29 @@ def project(path,eigen,frames,fermi,*,compact=False):
                     pairs=(c[:,:,upper_i]*c[:,:,upper_j].conj()).real
                     for a in range(len(sites)):
                         for m in range(len(upper_i)):
-                            w=pairs[:,a,m]*weights[k]
+                            w=pairs[:,a,m]/nk
                             np.add.at(cross_bins[spin,a,m],left,w*(1-frac))
                             np.add.at(cross_bins[spin,a,m],left+1,w*frac)
                     continue
                 for basis,vals in enumerate((g,loc)):
+                    raw_weight[basis,spin]+=vals.sum(axis=0)/nk
+                    raw_first[basis,spin]+=np.einsum('b,bam->am',energies[spin,k]-fermi,vals)/nk
                     for a in range(len(sites)):
                         for m in range(5):
-                            w=vals[:,a,m]*weights[k]
+                            w=vals[:,a,m]/nk
                             np.add.at(bins[basis,spin,a,m],left,w*(1-frac))
                             np.add.at(bins[basis,spin,a,m],left+1,w*frac)
         if line.strip() or any(l.strip() for l in f):raise ValueError('LOCPROJ 尾部存在未解析记录')
     if max_error>1e-8:raise ValueError('逐态 d 壳权重不守恒')
     spectra=gaussian_filter1d(cross_bins if compact else bins,width/step,axis=-1,mode='constant',truncate=5)/step
-    return grid,spectra,{'nk':nk,'nbands':nb,'spin':ns,'state_trace_error':max_error,'sigma_ev':width,'step_ev':step}
+    if not compact:
+        weight=spectra.sum(axis=-1)*step
+        first=np.einsum('...e,e->...',spectra,grid)*step
+        if not (np.allclose(weight,raw_weight,atol=1e-10,rtol=1e-9) and
+                np.allclose(first,raw_first,atol=1e-9,rtol=1e-9)):
+            raise ValueError('展宽谱的积分或一阶矩与 LOCPROJ 逐态求和不符')
+        mask=raw_weight>1e-10
+        delta=first[mask]/weight[mask]-raw_first[mask]/raw_weight[mask]
+        audit.update(max_weight_error=float(np.max(abs(weight-raw_weight))),
+                     max_centroid_error_ev=float(np.max(abs(delta))) if delta.size else None)
+    return grid,spectra,{**audit,'energy_source':'LOCPROJ','nk':nk,'nbands':nb,'spin':ns,'state_trace_error':max_error,'sigma_ev':width,'step_ev':step}

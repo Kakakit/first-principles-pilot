@@ -2,7 +2,7 @@
   "schema": "fpilot.extension.v2",
   "id": "local-crystal-field-analysis",
   "name": "轨道电子结构分析",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "description": "按计算节点选择占据矩阵、PDOS 重心或 Wannier 能级。每次只读取当前计算的原始文件。",
   "entrypoint": "scripts/cli.py",
   "contexts": [
@@ -141,7 +141,7 @@
     },
     {
       "role": "dos-eigenvalues",
-      "title": "同来源 EIGENVAL",
+      "title": "EIGENVAL（可选，核验加权能谱）",
       "names": [
         "EIGENVAL"
       ],
@@ -246,7 +246,7 @@
         "type": "boolean",
         "title": "计算局域轴 d-PDOS",
         "default": false,
-        "description": "默认使用全局 DOSCAR。开启后需填写多面体，并提供同次计算的 LOCPROJ、EIGENVAL、KPOINTS。"
+        "description": "默认使用全局 DOSCAR。开启后需填写多面体，并提供同次计算的 完整网格 LOCPROJ 和 KPOINTS。EIGENVAL 可选，允许不可约 k 点。"
       },
       "wf_character": {
         "type": "boolean",
@@ -332,7 +332,9 @@
               "field": "local_pdos",
               "require": [
                 "locproj",
-                "dos-mesh",
+                "dos-mesh"
+              ],
+              "include": [
                 "dos-eigenvalues"
               ]
             }

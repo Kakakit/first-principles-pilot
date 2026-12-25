@@ -1,13 +1,12 @@
 """Convert a collinear LOCPROJ calculation into the extension's PDOS model."""
 from pathlib import Path
-import re
 import numpy as np
 from pymatgen.core import Structure
 from onsite_core import rotation,neighbors
 from local_reference import inherit
 from polyhedron_types import parse_types,label
-from pdos_core import outcar_metadata
-from project_spectra import project,ORDER
+from pdos_core import outcar_metadata,spectral_moment
+from project_spectra import project,ORDER,dimensions
 
 def geometry(options,structure):
     options,reference,sites=inherit(options,structure)
@@ -36,13 +35,10 @@ def geometry(options,structure):
 
 def read_settings(outcar):
     settings=outcar_metadata(outcar)
-    sym=None
-    with Path(outcar).open(errors='replace') as f:
-        for line in f:
-            match=re.match(r'^\s*ISYM\s*=\s*(-?\d+)',line)
-            if match:sym=int(match[1])
-    if not settings['program_finished'] or not settings['ediff_reached'] or settings['spin']!=2 or settings['noncollinear'] or settings['nsw']!=0 or sym!=-1:
-        raise ValueError('此模式需要静态共线 ISPIN=2、ISYM=-1、程序正常结束且达到 EDIFF 的 DOS 计算')
+    if not settings['program_finished']:raise ValueError('OUTCAR 缺少正常结束标记')
+    if not settings['ediff_reached']:raise ValueError('OUTCAR 缺少 EDIFF 收敛标记')
+    if settings['spin']!=2 or settings['noncollinear']:raise ValueError('局域 d-PDOS 需要共线 ISPIN=2；SOC 可查看 DOSCAR 全局谱')
+    if settings['nsw']!=0:raise ValueError('局域 d-PDOS 需要静态计算 NSW=0')
     return settings
 
 def analyze(locproj,eigen,mesh,dos,structure,outcar,options,source,check=False):
@@ -58,22 +54,30 @@ def analyze(locproj,eigen,mesh,dos,structure,outcar,options,source,check=False):
         for _ in range(6):row=next(f)
         fermi=float(row.split()[3])
     if str(locproj).endswith('.npz'):
+        if eigen is None:raise ValueError('旧版谱矩阵需要 EIGENVAL 核对来源，也可直接选择 LOCPROJ')
         if check:return []
         from compact_locproj import rotate
         files=dict(EIGENVAL=eigen,POSCAR=structure,KPOINTS=mesh,DOSCAR=dos,OUTCAR=outcar)
         grid,pdos,audit=rotate(locproj,files,frames,fermi)
     else:
-        with Path(locproj).open() as f:header=f.readline().split()
-        if int(header[1])!=np.prod(divisions):raise ValueError('LOCPROJ k 点数与完整均匀网格不一致')
+        _,nk,_,_=dimensions(locproj)
+        if nk!=np.prod(divisions):raise ValueError(f'LOCPROJ 有 {nk} 个 k 点，KPOINTS 完整网格需要 {np.prod(divisions)} 个。请核对来源或查看 DOSCAR 全局谱')
         if check:return []
         grid,pdos,audit=project(locproj,eigen,frames,fermi)
     if audit['nk']!=np.prod(divisions):raise ValueError('投影矩阵与完整 k 网格不匹配')
+    audit['dos_trace_error']=float(np.max(np.abs(pdos[0].sum(axis=2)-pdos[1].sum(axis=2))))
+    if not np.isfinite(pdos).all() or audit['dos_trace_error']>1e-8:
+        raise ValueError('局域旋转后 d 壳总谱未通过守恒检查')
     models=[]
     for basis,frame in [(1,'局域配位轴'),(0,'VASP 全局轴')]:
         atoms=[]
         for ia,atom in enumerate(frames):
             g,poly=geometries[atom]
-            spins=[dict(label=name,density=pdos[basis,si,ia].tolist()) for si,name in enumerate(('↑','↓'))]
+            spins=[]
+            for si,name in enumerate(('↑','↓')):
+                curves=pdos[basis,si,ia]
+                moments=[spectral_moment(grid,y,grid[0],grid[-1]) for y in curves]
+                spins.append(dict(label=name,density=curves.tolist(),full_range_moments=moments))
             atoms.append(dict(atom=atom,element=crystal[atom-1].specie.symbol,geometry=g,polyhedron=poly,shells=[dict(l=2,labels=ORDER,spins=spins)]))
         models.append(dict(mode='pdos',source=source,pdos_frame=frame,energy_ev=grid.tolist(),fermi_ev=fermi,energy_reference='E − E_F',atoms=atoms,settings=settings,evidence={**audit,'method':'LOCPROJ Pr','frame':frame,'reference_source':ref.get('source') if ref else None},warnings=['同一 PAW 径向投影的复振幅，按完整 k 网格权重累积，高斯展宽 σ = 0.08 eV。与常规 DOSCAR 的径向投影、积分方法可不同。','局域 x′、y′、z′ 是配位几何的一种右手轴约定，轴列及周期配体见位点证据。']))
     return models

@@ -42,8 +42,9 @@ def collect(request,parse=True):
             dos=selected(request,'doscar',source,False);structure=selected(request,'structure',source);outcar=selected(request,'outcar',source)
             if choice=='local_pdos':
                 from locproj_model import analyze as local_pdos
-                roles=[selected(request,role,source) for role in ('locproj','dos-eigenvalues','dos-mesh','doscar')]
-                models=local_pdos(*roles,structure,outcar,request['options'],source,check=not parse)
+                roles=[selected(request,role,source,role!='dos-eigenvalues') for role in ('locproj','dos-eigenvalues','dos-mesh','doscar')]
+                try:models=local_pdos(*roles,structure,outcar,request['options'],source,check=not parse)
+                except ValueError as exc:raise InputNotApplicable(str(exc)) from exc
                 outputs.extend(models if parse else [{'mode':'pdos'}])
                 continue
             if choice not in ('auto','occupation','pdos'):raise InputNotApplicable('VASP分析内容选项无效')

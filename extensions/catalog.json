@@ -443,13 +443,13 @@
     {
       "id": "local-crystal-field-analysis",
       "name": "轨道电子结构分析",
-      "version": "2.8.1",
+      "version": "2.9.0",
       "schema": "fpilot.extension.v2",
       "install_mode": "workbench-v2",
       "source": "resources/extensions/local-crystal-field-analysis",
-      "package": "extensions/packages/local-crystal-field-analysis-2.8.1.zip",
-      "sha256": "093a60ca1f319d77daa565d22d214c1ffc5b0c10a7843484d4b1d7f9fa210b9e",
-      "size_bytes": 110270,
+      "package": "extensions/packages/local-crystal-field-analysis-2.9.0.zip",
+      "sha256": "d6f6ec9d8bb2a2492905ba71b39041f166bc88531744643e147c35f2e5e0bc5e",
+      "size_bytes": 112936,
       "files": [
         {
           "path": "ALGORITHM_REVIEW.md",
@@ -457,7 +457,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "4242507e2ffff2880977f14035905f6d7515593f885490fb69dadd5a16e8adad"
+          "sha256": "9b982b32cc7fd306d837c25c684a0e46aba687fc64bf6b349fbf07e637438061"
         },
         {
           "path": "extension.json",
@@ -465,7 +465,7 @@
         },
         {
           "path": "extension.manifest.json",
-          "sha256": "9d73e00e200381935594e0079f26a3eabdaf140b930be71f74eeb27f4bac2439"
+          "sha256": "178c49e36e882130ae56f13813818111e316fd00a41a0b0c8312f1c6b72cd39a"
         },
         {
           "path": "fixtures/pdos/DOSCAR",
@@ -505,7 +505,7 @@
         },
         {
           "path": "scripts/cli.py",
-          "sha256": "55bf688d924249b1c5487519612e9ee5f96d860eec609861a74e289a78451b01"
+          "sha256": "da30c511b438c649550986071eb5b303d9a6ad0e3f3b4d6c72e8f300d4dc5d62"
         },
         {
           "path": "scripts/compact_locproj.py",
@@ -521,7 +521,7 @@
         },
         {
           "path": "scripts/locproj_model.py",
-          "sha256": "7227d9ea75ea184815324c8d0dd16d616998536ed0830f5957ac3e3711524a59"
+          "sha256": "8595a32488cc85c4c589a97f858184c320235b28de0cec929cf45b12f9db8840"
         },
         {
           "path": "scripts/occupation_core.py",
@@ -541,7 +541,7 @@
         },
         {
           "path": "scripts/preflight.py",
-          "sha256": "52dc3d825b2783ae8198b47d77ef14448d8059c39d0ecfc6026979bc68f76448"
+          "sha256": "acf2791903f6ad409fffb02f529d4c5b2e5e0212c0a920c04296a5edbbb3b032"
         },
         {
           "path": "scripts/presentation.py",
@@ -549,7 +549,7 @@
         },
         {
           "path": "scripts/project_spectra.py",
-          "sha256": "8bb4be53edab6d214ae7a879a7e7e240a95950925d214be6c93af7ce4356fafa"
+          "sha256": "53144f40affb6e0ebe507f70875cef4356973311ec868fbeface477394d2c941"
         },
         {
           "path": "scripts/protocol_cli.py",
@@ -578,6 +578,10 @@
         {
           "path": "tests/test_local_reference.py",
           "sha256": "05ffb86371a2c628b541539d493f874c1459f43008e59f61505e4a080caf25f3"
+        },
+        {
+          "path": "tests/test_locproj_spectra.py",
+          "sha256": "890377195f026312a8fa7d939f41f5c72ee328f672a33fb4d5b1c4afef062707"
         },
         {
           "path": "tests/test_occupation_core.py",
