@@ -1,6 +1,6 @@
 {
   "version": "1.1.1",
-  "name": "Windows x64",
+  "name": "Windows x64 and Apple Silicon macOS",
   "prerelease": false,
   "macos_build": "1110"
 }
